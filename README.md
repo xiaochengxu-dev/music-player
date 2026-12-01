@@ -69,8 +69,8 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 | HTTP/3 | ✅ | 香港入口 `xiaozhai.dev.conf` 已 `listen 443 quic` + `Alt-Svc: h3=":443"; ma=3600`（443/udp 与 `00-sites.conf` 的 quic 监听共用套接字）。2026-12-01 用 aioquic 客户端实测：QUIC 握手 + ALPN `h3` + `GET /build.json` 返回 200，端到端可用。DNS 仍是 DNS-only，不经 CDN |
 | gzip / brotli | gzip ✅ / brotli ❌ | 站点 vhost 开 gzip；nginx 镜像没编 brotli 模块，要 brotli 得换镜像或走 CDN |
 
-> 注意：香港入口的 `hk/xiaozhai.dev.conf`（`D:\xiaozhai.dev\qcloud\xiaozhai-dev` 仓库副本）还是旧版，没有
-> `listen 443 quic` / `Alt-Svc` 两行——线上是直接改服务器生效的，仓库副本待同步，别照着副本回滚。
+> 同步状态（2026-12-01 实测）：香港入口 `hk/xiaozhai.dev.conf` 与 mf01 的 `mf01/nginx/conf.d/90-music-player.conf`
+> 都已和线上逐行核对一致（`listen 443 quic` / `Alt-Svc` / gzip 都在），回滚可以照仓库副本走。
 
 
 
