@@ -2948,3 +2948,28 @@ html[data-frameless="1"] .resize-frame {
 /* 试听曲目：弱化一档，避免被当成整曲 */
 .online-row.is-preview { opacity: .72; }
 .online-row.is-preview:hover { opacity: 1; }
+
+/* 播放条 / 正在播放：来源徽标（在线曲目才有，点它 = 换源） */
+.pb-source {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 2px;
+  padding: 0 6px;
+  height: 18px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: var(--t-micro-size);
+  line-height: 1;
+  cursor: pointer;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pb-source:hover { color: var(--accent); border-color: var(--accent); }
+.pb-source.is-preview { color: var(--warn); border-color: rgba(255, 176, 32, .35); }
+.pb-source.is-cached::before { content: "⚡"; margin-right: 3px; }
+.now-sub + .pb-source { margin-left: var(--s-2); }

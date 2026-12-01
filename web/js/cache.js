@@ -17,7 +17,7 @@
   var host = global.XPlayerHost || null;
   var DIR = "cache/media";
   var INDEX_KEY = "xplayer.cache.index";
-  var MAX_BYTES = 8 * 1024 * 1024 * 1024; // 索引统计上限提示用；不做硬淘汰
+  var MAX_BYTES = 2 * 1024 * 1024 * 1024; // 上限 2GB：超了按最旧的先删
 
   function has() {
     return !!(host && host.has &&
@@ -114,10 +114,51 @@
         emit();
         return true;
       })
+      .then(function (ok) {
+        return enforceLimit().then(function () { return ok; });
+      })
       .catch(function (e) {
         if (global.console) global.console.warn("[cache] 缓存失败（不影响播放）：" + track.title + " — " + (e && e.message));
         return false;
       });
+  }
+
+  /** 超过上限时按 at 从旧到新删，直到降回上限以下。 */
+  function enforceLimit() {
+    var idx = readIndex();
+    var items = Object.keys(idx).map(function (k) {
+      return { id: k, at: Number(idx[k] && idx[k].at) || 0, size: Number(idx[k] && idx[k].size) || 0 };
+    });
+    var total = items.reduce(function (s, x) { return s + x.size; }, 0);
+    if (total <= MAX_BYTES) return Promise.resolve({ removed: 0, freed: 0 });
+
+    items.sort(function (a, b) { return a.at - b.at; });
+    var g = grant();
+    var removed = 0;
+    var freed = 0;
+    var chain = Promise.resolve();
+
+    items.forEach(function (it) {
+      chain = chain.then(function () {
+        if (total - freed <= MAX_BYTES) return null;
+        if (!g) return null;
+        return host.call("fs.remove", { dir: g, rel: idx[it.id].rel }).catch(function () { return null; })
+          .then(function () {
+            delete idx[it.id];
+            freed += it.size;
+            removed += 1;
+          });
+      });
+    });
+
+    return chain.then(function () {
+      writeIndex(idx);
+      emit();
+      if (removed && global.console) {
+        global.console.log("[cache] 超出上限，已清理 " + removed + " 首（释放 " + Math.round(freed / 1048576) + "MB）");
+      }
+      return { removed: removed, freed: freed };
+    });
   }
 
   function forget(track) {
@@ -165,6 +206,8 @@
     store: store,
     forget: forget,
     stats: stats,
+    enforceLimit: enforceLimit,
+    maxBytes: MAX_BYTES,
     clear: clear
   };
 })(window);

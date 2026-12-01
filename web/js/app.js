@@ -1596,6 +1596,7 @@
     var format = /flac/i.test(mime) ? "FLAC" : /mp4|aac|m4a/i.test(mime || "") ? "M4A" : "MP3";
     return {
       id: t.id,
+      sourceId: t.sourceId,
       title: t.title,
       artist: t.artist || "未知艺术家",
       album: t.album || "在线",
@@ -1658,6 +1659,40 @@
         return true;
       });
     }).catch(function () { return false; });
+  }
+
+  /** 曲目来源名（本地/内置示例/各音源插件） */
+  function sourceNameOf(id) {
+    if (!id) return "";
+    if (id === "local") return "本地";
+    if (id === "demo") return "内置示例";
+    var list = (window.XPlayerSources && window.XPlayerSources.list) ? window.XPlayerSources.list() : [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === id) return list[i].name;
+    }
+    return id;
+  }
+
+  /** 播放条/正在播放的来源徽标：在线曲目才显示，点一下可换源 */
+  function sourceBadgeHtml(track) {
+    if (!track || !track.source || track.source === "local" || track.source === "demo") return "";
+    var parts = [sourceNameOf(track.source)];
+    if (track.previewOnly) parts.push("试听");
+    if (track.cached) parts.push("已缓存");
+    var cls = "pb-source" + (track.previewOnly ? " is-preview" : "") + (track.cached ? " is-cached" : "");
+    return '<button type="button" class="' + cls + ' js-source-switch" title="换源（在其它音源里找同款）">' +
+      escapeHtml(parts.join(" · ")) + "</button>";
+  }
+
+  /** 把当前播放的曲目交给「换源」流程 */
+  function switchSourceFromState() {
+    var st = player.getState();
+    var track = st.trackId ? repo.getTrack(st.trackId) : null;
+    if (!track || !track.source || track.source === "local" || track.source === "demo") {
+      toast("本地曲目不需要换源", { type: "warn" });
+      return;
+    }
+    switchSourcePlay(track);
   }
 
   function playOnlineTrack(t, opts) {
@@ -1815,7 +1850,7 @@
       '<div class="now-meta">' +
       '<h1 class="now-title">' + escapeHtml(track ? track.title : "未在播放") + "</h1>" +
       (track
-        ? '<span class="now-sub">' + escapeHtml(track.artist) + '<span>·</span><a class="tr-link js-album-link" data-album="' + track.albumId + '">' + escapeHtml(track.album) + "</a><span>·</span><span>" + track.format + "</span></span>"
+        ? '<span class="now-sub">' + escapeHtml(track.artist) + '<span>·</span><a class="tr-link js-album-link" data-album="' + track.albumId + '">' + escapeHtml(track.album) + "</a><span>·</span><span>" + track.format + "</span></span>" + sourceBadgeHtml(track)
         : '<span class="now-sub">从曲库挑一首歌开始吧</span>') +
       '<div class="now-actions">' +
       '<button type="button" class="btn btn-primary js-now-toggle">' + svgIcon(st.status === "playing" ? "pause" : "play", 16) + (st.status === "playing" ? "暂停" : "播放") + "</button>" +
@@ -2193,7 +2228,7 @@
     return '<div class="settings-row"><div class="settings-row-info">' +
       '<span class="settings-row-title">试听缓存</span>' +
       '<span class="settings-row-desc">已缓存 ' + s.count + " 首 · " + formatBytes(s.bytes) +
-      "；播过的在线曲目存在本机，二次播放不联网</span>" +
+      " / 上限 " + formatBytes(s.maxBytes) + "（超了自动删最旧的）；播过的在线曲目存在本机，二次播放不联网</span>" +
       '</div><div class="settings-actions">' +
       '<button type="button" class="btn btn-sm" data-cache-act="clear"' + (s.count ? "" : " disabled") + ">清理</button>" +
       "</div></div>";
@@ -2310,6 +2345,19 @@
 
   window.addEventListener("xplayer:plugins", function () {
     if (app.route && app.route.name === "settings") renderPluginsCard();
+  });
+
+  window.addEventListener("xplayer:cache", function () {
+    if (app.route && app.route.name === "settings") renderPluginsCard();
+  });
+
+  // 来源徽标 = 换源入口（播放条 / 正在播放页都可能出现）
+  document.addEventListener("click", function (e) {
+    if (e.target && e.target.closest && e.target.closest(".js-source-switch")) {
+      e.preventDefault();
+      e.stopPropagation();
+      switchSourceFromState();
+    }
   });
 
   /* ---------- 运行环境 / 宿主适配 ---------- */
@@ -2965,6 +3013,7 @@
       '<div class="pb-track-meta">' +
       '<span class="pb-title js-goto-now">' + escapeHtml(track.title) + "</span>" +
       '<span class="pb-artist">' + escapeHtml(track.artist) + "</span>" +
+      sourceBadgeHtml(track) +
       "</div></div>" +
 
       '<div class="pb-center">' +
