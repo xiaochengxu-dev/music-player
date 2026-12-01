@@ -138,6 +138,11 @@
 
   if (btnFull) {
     btnFull.addEventListener("click", function () {
+      var host = window.XPlayerHost;
+      if (host && isOverlayWindow() && host.has("win.close")) {
+        host.closeOverlay(chromeWindowId()).catch(function () {});
+        return;
+      }
       location.href = "index.html?view=main";
     });
   }
@@ -163,6 +168,20 @@
 
   setupResizeFrame();
   window.addEventListener("xplayer:host", setupResizeFrame);
+
+  // 作为壳里的独立迷你窗打开时：等示例曲库载入后自动选中第一首（不强制播放，按播放键即可）
+  if (isOverlayWindow()) {
+    var tryAdopt = function () {
+      var st = player.getState();
+      var tracks = repo.getTracks();
+      if (!st || st.trackId || !tracks.length) return false;
+      player.playTrack(tracks[0].id, tracks.map(function (t) { return t.id; }));
+      player.pause();
+      return true;
+    };
+    setTimeout(tryAdopt, 1600);
+    setTimeout(tryAdopt, 4200);
+  }
 
   /* =======================================================
    * 工具
@@ -889,8 +908,23 @@
     savePrefs();
   });
 
+  function chromeWindowId() {
+    var host = window.XPlayerHost;
+    return host && host.state && host.state.chrome && host.state.chrome.windowId
+      ? String(host.state.chrome.windowId)
+      : "";
+  }
+
+  function isOverlayWindow() {
+    return chromeWindowId().indexOf("overlay:") === 0;
+  }
+
   btnClose.addEventListener("click", function () {
     var host = window.XPlayerHost;
+    if (host && isOverlayWindow() && host.has("win.close")) {
+      host.closeOverlay(chromeWindowId()).catch(function () {});
+      return;
+    }
     if (host && host.has("win.chrome")) {
       host.closeWindow().catch(function () {});
       return;
@@ -902,11 +936,19 @@
   if (btnMin) {
     btnMin.addEventListener("click", function () {
       var host = window.XPlayerHost;
+      if (isOverlayWindow()) {
+        toast("浮层小窗不支持最小化，可直接关闭");
+        return;
+      }
       if (host && host.has("win.chrome")) {
         host.minimize().catch(function () {});
       } else {
         toast("最小化由壳提供（需要 XShell v0.2 无边框窗口）");
       }
+    });
+    if (isOverlayWindow()) btnMin.style.display = "none";
+    window.addEventListener("xplayer:host", function () {
+      if (isOverlayWindow() && btnMin) btnMin.style.display = "none";
     });
   }
 
@@ -922,8 +964,37 @@
       var node = e.target;
       if (node instanceof Element && node.closest("button")) return;
       var host = window.XPlayerHost;
+      if (host && isOverlayWindow() && host.has("win.set")) {
+        // 浮层窗口：用 win.set 改位置（物理像素，rAF 节流）
+        var dpr = window.devicePixelRatio || 1;
+        var sx = window.screenX;
+        var sy = window.screenY;
+        var startX = e.screenX;
+        var startY = e.screenY;
+        var pendingPos = null;
+        var rafId = 0;
+        function moveOverlay(ev) {
+          pendingPos = {
+            x: Math.round((sx + ev.screenX - startX) * dpr),
+            y: Math.round((sy + ev.screenY - startY) * dpr)
+          };
+          if (!rafId) {
+            rafId = requestAnimationFrame(function () {
+              rafId = 0;
+              if (pendingPos) host.setOverlay(chromeWindowId(), pendingPos).catch(function () {});
+            });
+          }
+        }
+        function upOverlay() {
+          document.removeEventListener("mousemove", moveOverlay);
+          document.removeEventListener("mouseup", upOverlay);
+        }
+        document.addEventListener("mousemove", moveOverlay);
+        document.addEventListener("mouseup", upOverlay);
+        return;
+      }
       if (host && host.has("win.chrome")) {
-        // 无边框壳窗口：交给宿主拖拽（window.moveTo 在 WebView2 里不可靠）
+        // 主窗口：交给宿主拖拽（window.moveTo 在 WebView2 里不可靠）
         host.startDrag().catch(function () {});
         return;
       }

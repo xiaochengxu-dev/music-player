@@ -1,0 +1,59 @@
+{
+  "name": "内置示例曲库",
+  "license": "Public domain (Wikimedia Commons)",
+  "generatedAt": "2026-12-01T03:56:55.955943+00:00",
+  "tracks": [
+    {
+      "title": "Gymnopédie No.1",
+      "artist": "Erik Satie",
+      "performer": "Michael Laucke",
+      "album": "公有领域 · 萨蒂钢琴小品",
+      "durationMs": 171912,
+      "format": "MP3",
+      "bitrate": 128,
+      "sampleRate": 44100,
+      "url": "demo/01-gymnopedie-1.mp3",
+      "source": "https://commons.wikimedia.org/wiki/File:Satie_Gymnopedie_No_1_performed_by_Michael_Laucke.flac",
+      "license": "Public domain"
+    },
+    {
+      "title": "Gymnopédie No.2",
+      "artist": "Erik Satie",
+      "performer": "Michael Laucke",
+      "album": "公有领域 · 萨蒂钢琴小品",
+      "durationMs": 147226,
+      "format": "MP3",
+      "bitrate": 128,
+      "sampleRate": 44100,
+      "url": "demo/02-gymnopedie-2.mp3",
+      "source": "https://commons.wikimedia.org/wiki/File:Satie_Gymnopedie_No_2_performed_by_Michael_Laucke.flac",
+      "license": "Public domain"
+    },
+    {
+      "title": "Gymnopédie No.3",
+      "artist": "Erik Satie",
+      "performer": "Michael Laucke",
+      "album": "公有领域 · 萨蒂钢琴小品",
+      "durationMs": 123115,
+      "format": "MP3",
+      "bitrate": 128,
+      "sampleRate": 44100,
+      "url": "demo/03-gymnopedie-3.mp3",
+      "source": "https://commons.wikimedia.org/wiki/File:Satie_Gymnopedie_No_3_performed_by_Michael_Laucke.flac",
+      "license": "Public domain"
+    },
+    {
+      "title": "Clair de Lune（铜管改编）",
+      "artist": "Claude Debussy",
+      "performer": "Wright Brass / USAF Band of Flight",
+      "album": "公有领域 · 德彪西",
+      "durationMs": 242077,
+      "format": "MP3",
+      "bitrate": 128,
+      "sampleRate": 44100,
+      "url": "demo/06-clair-de-lune.mp3",
+      "source": "https://commons.wikimedia.org/wiki/File:Clair_de_Lune_-_Wright_Brass_-_United_States_Air_Force_Band_of_Flight.mp3",
+      "license": "Public domain"
+    }
+  ]
+}

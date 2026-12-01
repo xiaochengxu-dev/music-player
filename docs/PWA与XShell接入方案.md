@@ -97,7 +97,14 @@ marktext 的版本识别依赖 Next 构建号（Vercel 注释 / Cloudflare 资�
 **限制**：File 句柄不跨会话，每次启动需重新选目录。壳 v0.2 的 `fs.dir.pick` 落地后，
 把 `pickDir` 换成 grant + `media.open`（`track.src` 换成壳返回的 URL），播放层不变。
 
-### 2.7 启动界面记忆
+### 2.7 内置示例曲库（公有领域）
+
+- `web/demo/` 放 4 首公有领域录音（Wikimedia Commons，ffmpeg 转码 128k MP3）+ `manifest.json` + `ATTRIBUTION.md`；
+- `library.js` 启动顺序：壳 grant 恢复成功 → 用你的曲库；否则 `fetch("demo/manifest.json")` 自动载入示例曲库；两者都没有才退回 mock 数据；
+- 曲目直接带 `track.src`（同源 URL），播放层不区分 demo / 本地文件 / 壳 grant；
+- 示例音频**不进 SW 预缓存**（避免安装时下 20MB+），首次播放走网络，之后浏览器缓存。
+
+### 2.8 启动界面记忆
 
 - `localStorage["xplayer.startupMode"]`：`last`（默认）/ `main` / `mini`；
 - `localStorage["xplayer.lastMode"]`：由两个页面各自写入；
@@ -243,7 +250,17 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 
 浏览器安装仍要求 HTTPS（localhost 例外）；离线能力由站内 SW 承担——壳不落地资源（XShell 已知限制）。
 
-### 3.10 桌面歌词浮层（win.create + ev.publish）
+### 3.10 迷你播放器窗（win.create 第二窗口）
+
+- 侧栏小窗图标 / 设置 → 迷你播放器窗 → `win.create("mini", "mini.html?win=1", {width:400,height:640,frameless:true,resizable:true,skip_taskbar:false})`；
+- 浮层窗口不能调 `win.chrome`（只对主窗口），所以：
+  - 拖拽 → `win.set {x,y}`（物理像素、rAF 节流）；
+  - 关闭 → `win.close(window_id)`；最小化按钮在浮层里隐藏（壳没有浮层最小化能力）；
+  - 「完整界面」→ 关闭迷你窗（主窗在任务栏 / 托盘）；
+- 启动时打开=迷你播放器：壳里主窗启动后自动创建迷你窗并最小化主窗；浏览器里仍是同窗口跳 `mini.html`；
+- 播放器只在存在浮层时 `ev.publish`（用 `win.list` 维护一个计数），避免无浮层时 20 次/秒空转、撞壳的 30 次/秒限流。
+
+### 3.11 桌面歌词浮层（win.create + ev.publish）
 
 壳侧 R4/R5 已就绪，播放器侧接线如下：
 
@@ -273,6 +290,8 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 - [ ] 真实 Chrome/Edge 点「安装」→ 开始菜单出现音匣（headless 无法验证安装弹条，需手工点一次）。
 - [ ] 桌面歌词：打开浮层 → 编辑态 8 秒后锁定穿透；`Ctrl+Alt+O` 切回编辑；拖动位置重启后恢复；
 - [ ] 桌面歌词：浮层按钮（上一首/播放/下一首）能控制主窗口；关闭浮层后设置页开关同步为关。
+- [x] 内置示例曲库：首次启动无需任何操作即出现 4 首公有领域曲目，双击可播、进度/时长正确（线上实测 0:05）；
+- [ ] 迷你播放器窗：侧栏图标 / 设置按钮打开独立小窗；拖拽、关闭可用；启动模式=迷你时主窗自动最小化。
 
 **本机浏览器（已执行）**
 

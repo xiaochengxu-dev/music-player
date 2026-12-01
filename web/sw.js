@@ -15,7 +15,7 @@
  */
 "use strict";
 
-const VERSION = "v9";
+const VERSION = "v14";
 const CACHE_PREFIX = "xplayer";
 const SHELL_CACHE = CACHE_PREFIX + "-shell-" + VERSION;
 const STATIC_CACHE = CACHE_PREFIX + "-static-" + VERSION;
@@ -31,6 +31,7 @@ const CORE = [
   "./host-check.html",
   "./offline.html",
   "./manifest.webmanifest",
+  "./demo/manifest.json",
   "./icons/icon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -83,6 +84,12 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.endsWith("/sw.js")) return;
   // 发布版本探针：绝不能走 SWR / 缓存优先，否则「新版本通知」永远读到旧 build-id
   if (url.pathname.endsWith("/build.json")) return;
+
+  // 示例曲库清单：联网时永远拿最新（离线回退缓存），否则加歌后要等一轮 SWR
+  if (url.pathname === "/demo/manifest.json") {
+    event.respondWith(networkFirst(req, STATIC_CACHE));
+    return;
+  }
 
   if (req.mode === "navigate") {
     event.respondWith(navigate(req, event));
@@ -162,6 +169,19 @@ async function navigate(req, event) {
     status: 503,
     headers: { "content-type": "text/plain; charset=utf-8" },
   });
+}
+
+async function networkFirst(req, cacheName) {
+  const cache = await caches.open(cacheName);
+  try {
+    const res = await fetchWithTimeout(req, NAV_TIMEOUT);
+    if (res && res.ok && res.type === "basic") await cache.put(req, res.clone());
+    return res;
+  } catch (err) {
+    const hit = await cache.match(req, { ignoreSearch: true });
+    if (hit) return hit;
+    throw err;
+  }
 }
 
 async function staleWhileRevalidate(req, event) {

@@ -1807,6 +1807,9 @@
       "</section>" +
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">歌词</h2></div>' +
+      '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">迷你播放器窗</span>' +
+      '<span class="settings-row-desc">独立小窗，常驻桌面；主窗口可以最小化</span></div>' +
+      '<div class="settings-actions"><button type="button" class="btn btn-sm" id="btn-open-mini-settings">打开</button></div></div>' +
       toggleRow("启用桌面歌词窗", "独立桌面歌词窗；Ctrl+Alt+O 切换编辑 / 穿透", "desktopLyric") +
       '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">桌面歌词字号</span>' +
       '<span class="settings-row-desc">当前 ' + prefs.overlayFontSize + "px（范围 24–72）</span></div>" +
@@ -1841,7 +1844,9 @@
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">关于</h2></div>' +
       '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">音匣 XPlayer</span>' +
-      '<span class="settings-row-desc">静态高保真原型 v1.0 · 引擎接入后此处显示构建与版本信息。</span></div></div>' +
+      '<span class="settings-row-desc">PWA · 真实 &lt;audio&gt; 播放 · XShell v0.2 集成（持久曲库 / 迷你窗 / 桌面歌词）。</span></div></div>' +
+      '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">示例曲库来源</span>' +
+      '<a class="settings-row-desc" href="demo/ATTRIBUTION.md" target="_blank" rel="noopener">公有领域录音 · Wikimedia Commons（查看来源与许可）</a></div></div>' +
       "</section>" +
       "</div></div>"
     );
@@ -1932,11 +1937,18 @@
           '<span class="settings-row-warn">壳里还缺：' + escapeHtml(missing.join("、")) +
           "。托盘面板 → 音匣 → 检查更新 → 批准后重新打开应用。</span></div></div>";
       }
+      var libState = window.XPlayerLibrary && window.XPlayerLibrary.state;
       var grantText = "未授权";
-      try {
-        var savedGrant = JSON.parse(localStorage.getItem("xplayer.libGrant") || "null");
-        if (savedGrant && savedGrant.grant_id) grantText = "已授权 · " + (savedGrant.display_path || savedGrant.label || savedGrant.grant_id);
-      } catch (e) { /* 忽略 */ }
+      if (libState && libState.active) {
+        grantText = (libState.displayPath || libState.rootName || "曲库") + " · " + libState.tracks.length + " 首";
+      } else {
+        try {
+          var savedGrant = JSON.parse(localStorage.getItem("xplayer.libGrant") || "null");
+          if (savedGrant && savedGrant.grant_id) {
+            grantText = "已授权 · " + (savedGrant.display_path || savedGrant.label || savedGrant.grant_id);
+          }
+        } catch (e) { /* 忽略 */ }
+      }
       rows +=
         '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">曲库授权</span>' +
         '<span class="settings-row-desc">' + escapeHtml(grantText) + (host.hasPerm("fs.dir.external") ? "（一次授权，重启自动恢复）" : "（需要先批准 fs.dir.external）") + "</span></div></div>";
@@ -2032,18 +2044,76 @@
     if (close) close.addEventListener("click", function () { callHost("closeWindow"); });
   }
 
-  /* ---------- 桌面歌词浮层（win.create + ev.publish） ---------- */
-  var LYRIC_HOTKEY = "Ctrl+Alt+O";
+  /* ---------- 浮层窗口：共享工具 ---------- */
+  function refreshRemoteWindowCount() {
+    var host = window.XPlayerHost;
+    if (!host || !host.has("win.list")) {
+      window.__xplayerRemoteWindows = 0;
+      return Promise.resolve(0);
+    }
+    return host.listWindows().then(function (list) {
+      var n = (list || []).filter(function (w) {
+        return String(w.window_id || "").indexOf("overlay:") === 0;
+      }).length;
+      window.__xplayerRemoteWindows = n;
+      return n;
+    }).catch(function () {
+      window.__xplayerRemoteWindows = 0;
+      return 0;
+    });
+  }
 
-  function findLyricWindow() {
+  function findOverlayWindow(name) {
     var host = window.XPlayerHost;
     if (!host || !host.has("win.list")) return Promise.resolve(null);
     return host.listWindows().then(function (list) {
       for (var i = 0; i < list.length; i += 1) {
-        if (String(list[i].window_id || "").indexOf("overlay:lyric") === 0) return list[i];
+        if (String(list[i].window_id || "") === "overlay:" + name) return list[i];
       }
       return null;
     }).catch(function () { return null; });
+  }
+
+  /* ---------- 迷你播放器窗 ---------- */
+  function openMiniWindow() {
+    var host = window.XPlayerHost;
+    if (!host || !host.has("win.create")) {
+      window.open("mini.html?win=1", "xplayer-mini", "width=420,height=680,menubar=no,toolbar=no,location=no,status=no,resizable=yes");
+      return Promise.resolve(false);
+    }
+    // 迷你窗是独立播放器：先暂停主窗口，避免两个窗口同时出声
+    try { if (player && typeof player.pause === "function") player.pause(); } catch (e) { /* 忽略 */ }
+    findOverlayWindow("mini").then(function (existing) {
+      if (existing) {
+        host.setOverlay(existing.window_id, { visible: true }).catch(function () {});
+        return;
+      }
+      var dpr = window.devicePixelRatio || 1;
+      window.__xplayerRemoteWindows = 1; // 让播放器开始向浮层同步
+      host.openOverlay("mini", "mini.html?win=1", {
+        width: 400,
+        height: 640,
+        x: Math.round((screen.availWidth - 440) * dpr),
+        y: Math.round(96 * dpr),
+        transparent: false,
+        topmost: false,
+        frameless: true,
+        skip_taskbar: false,
+        click_through: false,
+        resizable: true
+      }).catch(function (err) {
+        window.__xplayerRemoteWindows = 0;
+        toast("打开迷你窗失败：" + (err.code || "EERROR") + " " + (err.message || ""), { type: "error" });
+      }).then(refreshRemoteWindowCount);
+    }).catch(function () {});
+    return Promise.resolve(true);
+  }
+
+  /* ---------- 桌面歌词浮层（win.create + ev.publish） ---------- */
+  var LYRIC_HOTKEY = "Ctrl+Alt+O";
+
+  function findLyricWindow() {
+    return findOverlayWindow("lyric");
   }
 
   function ensureLyricHotkey() {
@@ -2072,6 +2142,7 @@
         var dpr = window.devicePixelRatio || 1;
         var x = Math.round(((screen.availWidth - w) / 2) * dpr);
         var y = Math.round((screen.availHeight - h - 96) * dpr);
+        window.__xplayerRemoteWindows = 1;
         return host.openOverlay("lyric", "overlay.html", {
           width: w,
           height: h,
@@ -2095,8 +2166,10 @@
     var host = window.XPlayerHost;
     if (!host || !host.has("win.close")) return Promise.resolve(false);
     return findLyricWindow().then(function (w) {
-      if (!w) return false;
-      return host.closeOverlay(w.window_id).then(function () { return true; });
+      if (!w) return refreshRemoteWindowCount().then(function () { return false; });
+      return host.closeOverlay(w.window_id).then(function () {
+        return refreshRemoteWindowCount().then(function () { return true; });
+      });
     }).catch(function () { return false; });
   }
 
@@ -2220,6 +2293,9 @@
         });
       });
     }
+
+    var openMiniBtn = $("#btn-open-mini-settings");
+    if (openMiniBtn) openMiniBtn.addEventListener("click", function () { openMiniWindow(); });
 
     var startupSelect = $("#select-startup");
     if (startupSelect) {
@@ -2787,6 +2863,21 @@
     window.addEventListener("xplayer:pwa", function () {
       if (app.route.name === "settings") paintHostCard();
     });
+
+    var miniBtn = $("#btn-mini-window");
+    if (miniBtn) miniBtn.addEventListener("click", function () { openMiniWindow(); });
+
+    if (document.documentElement.getAttribute("data-start-mini") === "1") {
+      var hostForStart = window.XPlayerHost;
+      if (hostForStart) {
+        hostForStart.ready.then(function () {
+          openMiniWindow();
+          if (hostForStart.has("win.chrome")) {
+            hostForStart.minimize().catch(function () {});
+          }
+        });
+      }
+    }
 
     // 从 localStorage 恢复歌词窗偏好（overlay.html 也读同一份）
     try {

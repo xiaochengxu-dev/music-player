@@ -64,7 +64,16 @@ pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件
 **后台标签页直接刷新；前台弹「新版本已发布，3 秒后自动刷新」（可点「稍后」）**。
 刷新前会先让新 SW 接管，避免导航命中旧壳白刷一轮；用 `sessionStorage` 记尝试次数，防止「旧页面 ↔ 新 build」来回刷。
 
-## 放你自己的音乐（File API）
+## 内置示例曲库（不用准备音乐）
+
+应用启动时会自动载入 `web/demo/` 里的 **4 首公有领域录音**（萨蒂《裸体舞曲》1–3、德彪西《月光》铜管改编），
+直接双击就能听：
+
+- 无需选文件夹、无需联网授权；断网首启如果清单没缓存会退回 demo 数据；
+- 想换成自己的音乐：设置 → 选择音乐文件夹，选中后示例曲库自动让位；
+- 来源与许可见 [web/demo/ATTRIBUTION.md](web/demo/ATTRIBUTION.md)（均为 Public domain，转码为 128k MP3）。
+
+## 放你自己的音乐（XShell grant / 浏览器 File API）
 
 1. 打开应用 → 设置 → **曲库目录 → 选择音乐文件夹**；
 2. 选 `D:\Music` 这类目录，曲目按「上一层 = 艺术家、本层 = 专辑、文件名 = 标题」建索引，双击即播（FLAC / MP3 / M4A / OGG / WAV…）；
@@ -88,6 +97,13 @@ pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件
 
 - **记住上次**（默认）：上次停在完整界面 / 迷你播放器，下次开哪个；
 - **完整界面** / **迷你播放器**：固定一个（迷你界面里点「完整界面」可切回来，不会来回跳）。
+
+## 迷你播放器窗（XShell v0.2）
+
+- 左上角小窗图标 / 设置 → 播放 → **迷你播放器窗 → 打开**：壳里用 `win.create` 开一个 400×640 的独立小窗（`mini.html?win=1`）；
+- 小窗有自己的标题栏：拖动走 `win.set`，关闭/最小化走壳能力（浮层不支持最小化，按钮会隐藏）；
+- 启动时打开 = **迷你播放器**（壳里）：主窗自动最小化，只留迷你窗；浏览器里则是同窗口打开迷你页；
+- 「完整界面」按钮在壳里会关掉迷你窗（主窗在任务栏/托盘）。
 
 ## 桌面歌词（XShell v0.2）
 
@@ -167,6 +183,8 @@ docs/
 - 壳模式自检（模拟 XShell v0.2 宿主）：grant 扫描出 2 首 → 艺术家/专辑正确 → `media.open` 异步换 URL → `readyState=4`、播放状态与时长同步；
 - XShell v0.2.0 已构建并重启：`win.chrome`（含 8 方向 `start_resize`）、窗口图标、持久 grant、`win.create`/`ev.publish` 可用；
 - 桌面歌词接线：`win.create` 浮层 + `ev.publish(xplayer.sync)` 状态/歌词同步 + `Ctrl+Alt+O` 编辑/穿透 + 关闭命令回主窗；
+- 迷你播放器窗：`win.create` 第二窗口 + 浮层拖拽/关闭 + 启动模式自动开小窗；播放器只在有浮层时广播（避免空转 ev.publish）；
+- 内置示例曲库：4 首公有领域录音（ffmpeg 转码 128k MP3），启动自动载入，双击可听；线上实测 0:05 进度、队列/时长正确；
 - 旧版应用需在面板「检查更新」批准新增权限（`fs.dir.external` / `win.overlay` / `window.frameless` / `hotkey.global`）。
 - 截图见 `.screenshots/`（`pwa-home` / `pwa-settings` / `pwa-offline` / `pwa-host-check` / `pwa-mini` / `pwa-overlay` / `live-home` / `live-settings` / `live-host-check`）。
 

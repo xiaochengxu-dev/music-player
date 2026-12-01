@@ -91,7 +91,7 @@
     return {
       id: "lib_" + slug(lib.grantId || lib.rootName || "local"),
       path: lib.displayPath || lib.rootName || "本地音乐",
-      type: lib.mode === "shell" ? "授权目录" : "外部",
+      type: lib.mode === "shell" ? "授权目录" : lib.mode === "demo" ? "内置" : "外部",
       status: "ok",
       trackCount: lib.tracks.length
     };
@@ -208,9 +208,68 @@
     lib.grantId = null;
     lib.builtAt = Date.now();
     rebuildIndexes(tracks);
+    resetPlayback();
     try { global.localStorage.removeItem(GRANT_KEY); } catch (e) {}
     refreshUI();
     return tracks.length;
+  }
+
+  /* ---------------- 内置示例曲库（公有领域录音） ---------------- */
+
+  function makeDemoTrack(entry, idx, template) {
+    var artist = entry.artist || "未知艺术家";
+    var album = entry.album || "内置示例";
+    var track = Object.assign({}, template, {
+      id: "demo_" + (idx + 1),
+      title: entry.title || "未命名",
+      artist: artist,
+      artistId: "lib_ar_" + slug(artist),
+      album: album,
+      albumId: "lib_al_" + slug(artist + "/" + album),
+      albumArtist: artist,
+      trackNo: idx + 1,
+      discNo: 1,
+      year: entry.year || 0,
+      durationMs: Number(entry.durationMs) || 0,
+      format: (entry.format || "MP3").toUpperCase(),
+      bitrate: entry.bitrate || 128,
+      sampleRate: entry.sampleRate || 44100,
+      coverId: null,
+      path: entry.url,
+      addedAt: Date.now(),
+      source: "demo",
+      missing: false,
+      src: new URL(entry.url, location.href).href
+    });
+    return track;
+  }
+
+  function loadDemo() {
+    return fetch("demo/manifest.json", { cache: "no-cache" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("示例曲库清单不可用");
+        return res.json();
+      })
+      .then(function (data) {
+        var list = (data && data.tracks) || [];
+        if (!list.length) throw new Error("示例曲库为空");
+        var template = templateTrack();
+        var tracks = list.map(function (entry, idx) { return makeDemoTrack(entry, idx, template); });
+        lib.mode = "demo";
+        lib.active = true;
+        lib.rootName = data.name || "内置示例曲库";
+        lib.displayPath = (data.name || "内置示例曲库") + "（公有领域录音）";
+        lib.grantId = null;
+        lib.builtAt = Date.now();
+        rebuildIndexes(tracks);
+        resetPlayback();
+        refreshUI();
+        return tracks.length;
+      })
+      .catch(function () {
+        // 示例曲库不可用（离线首启 / 文件缺失）时不打断 demo 数据
+        return 0;
+      });
   }
 
   function pickFiles() {
@@ -327,6 +386,7 @@
       lib.builtAt = Date.now();
       lib.scanning = false;
       rebuildIndexes(tracks);
+      resetPlayback();
       refreshUI();
       return tracks.length;
     }).catch(function (err) {
@@ -399,6 +459,14 @@
     refreshUI();
   }
 
+  function resetPlayback() {
+    try {
+      if (global.XPlayerPlayer && typeof global.XPlayerPlayer.clearPlayback === "function") {
+        global.XPlayerPlayer.clearPlayback();
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
   function refreshUI() {
     try {
       global.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -411,12 +479,12 @@
 
   repo.getTracks = function () { return lib.active ? lib.tracks : original.getTracks(); };
   repo.getTrack = function (id) {
-    if (lib.active && lib.byId[id]) return lib.byId[id];
+    if (lib.active) return lib.byId[id] || null;
     return original.getTrack(id);
   };
   repo.getAlbums = function () { return lib.active ? lib.albums : original.getAlbums(); };
   repo.getAlbum = function (id) {
-    if (lib.active && lib.albumById[id]) return lib.albumById[id];
+    if (lib.active) return lib.albumById[id] || null;
     return original.getAlbum(id);
   };
   repo.getAlbumTracks = function (id) {
@@ -425,7 +493,7 @@
   };
   repo.getArtists = function () { return lib.active ? lib.artists : original.getArtists(); };
   repo.getArtist = function (id) {
-    if (lib.active && lib.artistById[id]) return lib.artistById[id];
+    if (lib.active) return lib.artistById[id] || null;
     return original.getArtist(id);
   };
   repo.getArtistTracks = function (id) {
@@ -484,6 +552,7 @@
     pick: pickFiles,
     load: loadFiles,
     restore: restore,
+    loadDemo: loadDemo,
     clear: clear,
     state: lib,
     isActive: function () { return lib.active; },
@@ -491,6 +560,13 @@
     rescan: function () { return lib.grantId ? scanGrant(lib.grantId, lib.rootName, lib.displayPath) : Promise.resolve(0); }
   });
 
-  // 启动后：外壳授权可用则自动恢复；否则保持 demo 数据
-  global.setTimeout(function () { restore(); }, 600);
+  // 启动：有壳授权先恢复；否则自动载入内置示例曲库；都没有时退回 mock 数据
+  global.setTimeout(function () {
+    restore()
+      .then(function (ok) {
+        if (!ok) return loadDemo();
+        return 0;
+      })
+      .catch(function () { return loadDemo(); });
+  }, 500);
 })(window);

@@ -833,6 +833,8 @@
 
   function broadcastState() {
     if (!channel) return;
+    // 没有浮层窗口时不向壳广播（ev.publish 有 30 次/秒配额，别空转）
+    if (!global.__xplayerRemoteWindows) return;
     try {
       var track = state.trackId ? repo.getTrack(state.trackId) : null;
       channel.postMessage({
@@ -1099,6 +1101,8 @@
       state.status = "idle";
       state.positionMs = 0;
       state.durationMs = 0;
+      state.queue = [];
+      state.queueIndex = 0;
       notifyState(true);
     }
   };
