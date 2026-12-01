@@ -1610,16 +1610,20 @@
 
     var res = repo.search(query);
     // 注意：必须现算（宿主握手是异步的），不能在加载时采样成常量
-    var canOnline = !!(window.XPlayerSources &&
+    var canNet = !!(window.XPlayerSources &&
       typeof window.XPlayerSources.isAvailable === "function" &&
       window.XPlayerSources.isAvailable());
+    var sourceCount = (canNet && window.XPlayerSources.list) ? window.XPlayerSources.list().length : 0;
+    var canOnline = canNet && sourceCount > 0;
     if (!res.tracks.length && !res.albums.length && !res.artists.length && !canOnline) {
       mount(emptyState({
         icon: "warn",
         title: "没有找到“" + query + "”",
-        desc: window.XPlayerSources
-          ? "本地曲库没有匹配项。在线搜索需要 XShell v0.3 并批准 net.fetch 权限。"
-          : "检查一下拼写，或者换个关键词。"
+        desc: !canNet
+          ? (window.XPlayerSources
+            ? "本地曲库没有匹配项。在线搜索需要 XShell v0.3 并批准 net.fetch 权限。"
+            : "检查一下拼写，或者换个关键词。")
+          : "本地曲库没有匹配项，也还没有启用任何在线音源。去 设置 → 音源 添加一个。"
       }));
       return;
     }
@@ -1649,10 +1653,19 @@
           return artistCardHtml(a).replace(escapeHtml(a.name), hl(a.name));
         }).join("") + "</div></div>";
     }
+    var onlineLabel = "在线搜索";
+    if (canOnline) {
+      var srcList = window.XPlayerSources.list();
+      onlineLabel = srcList.length === 1
+        ? "在 " + srcList[0].name + " 搜索"
+        : "在线搜索（" + srcList.length + " 个源）";
+    }
     html += '<div class="search-group"><div class="section-header"><h2 class="section-title">在线</h2>' +
       (canOnline
-        ? '<button type="button" class="btn btn-sm" id="btn-online-search">在网易云搜索</button>'
-        : '<span class="settings-row-desc">需要 XShell v0.3 并批准 net.fetch</span>') +
+        ? '<button type="button" class="btn btn-sm" id="btn-online-search">' + escapeHtml(onlineLabel) + '</button>'
+        : '<span class="settings-row-desc">' +
+          (canNet ? "还没有启用任何在线音源（设置 → 音源）" : "需要 XShell v0.3 并批准 net.fetch") +
+          "</span>") +
       '</div><div id="online-results"></div></div>';
     html += "</div>";
     mount(html);

@@ -12,3 +12,6 @@ backups/
 
 # 本地音源引擎（go-music-dl）跑在本目录时留下的数据
 data/
+
+# 非官方自用音源插件：不进仓库、不进部署（见 web/plugins/unofficial/*.js 头部说明）
+web/plugins/unofficial/
