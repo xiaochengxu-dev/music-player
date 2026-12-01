@@ -37,8 +37,9 @@
   var MAX_DEPTH = 6;
 
   var lib = {
-    mode: "none",          // "none" | "shell" | "file"
+    mode: "none",          // "none" | "shell" | "file" | "demo"
     active: false,
+    pending: true,         // 曲库还没解析完（壳授权恢复 / 示例曲库拉取中）
     rootName: "",
     displayPath: "",
     grantId: null,
@@ -51,6 +52,12 @@
     builtAt: 0,
     scanning: false
   };
+
+  // 启动即接管数据层：曲库解析完成前返回空集，UI 显示「载入中」，
+  // 而不是让 mock.js 的 5000 首原型数据冒充用户曲库（?mock=1 时才保留 mock）。
+  var USE_MOCK = !!global.XPLAYER_USE_MOCK;
+  lib.active = !USE_MOCK;
+  lib.pending = !USE_MOCK;
 
   function hash(str) {
     var h = 2166136261;
@@ -203,6 +210,7 @@
 
     lib.mode = "file";
     lib.active = true;
+    lib.pending = false;
     lib.rootName = rootName;
     lib.displayPath = rootName;
     lib.grantId = null;
@@ -257,6 +265,7 @@
         var tracks = list.map(function (entry, idx) { return makeDemoTrack(entry, idx, template); });
         lib.mode = "demo";
         lib.active = true;
+        lib.pending = false;
         lib.rootName = data.name || "内置示例曲库";
         lib.displayPath = (data.name || "内置示例曲库") + "（公有领域录音）";
         lib.grantId = null;
@@ -380,6 +389,7 @@
       });
       lib.mode = "shell";
       lib.active = true;
+      lib.pending = false;
       lib.grantId = grantId;
       lib.rootName = label || "音乐库";
       lib.displayPath = displayPath || label || "音乐库";
@@ -469,6 +479,11 @@
 
   function refreshUI() {
     try {
+      global.dispatchEvent(new CustomEvent("xplayer:library", {
+        detail: { active: lib.active, pending: lib.pending, mode: lib.mode, count: lib.tracks.length }
+      }));
+    } catch (e) { /* 忽略 */ }
+    try {
       global.dispatchEvent(new HashChangeEvent("hashchange"));
     } catch (e) {
       global.location.hash = global.location.hash || "#/songs";
@@ -525,6 +540,7 @@
     return { lines: [], offsetMs: 0, synced: false, hasWordLevel: false };
   };
   repo.getDirectories = function () {
+    if (lib.pending) return [];
     return lib.active ? [dirEntry()] : original.getDirectories();
   };
   repo.addDirectory = function (pathStr) {
@@ -556,17 +572,24 @@
     clear: clear,
     state: lib,
     isActive: function () { return lib.active; },
+    isPending: function () { return !!lib.pending; },
     rootName: function () { return lib.rootName; },
     rescan: function () { return lib.grantId ? scanGrant(lib.grantId, lib.rootName, lib.displayPath) : Promise.resolve(0); }
   });
 
-  // 启动：有壳授权先恢复；否则自动载入内置示例曲库；都没有时退回 mock 数据
+  // 启动：壳授权优先 → 内置示例曲库 → 都没有就显示空曲库（不拿 mock 原型数据充数）
   global.setTimeout(function () {
     restore()
       .then(function (ok) {
         if (!ok) return loadDemo();
         return 0;
       })
-      .catch(function () { return loadDemo(); });
+      .catch(function () { return loadDemo(); })
+      .then(function () {
+        if (!lib.tracks.length) {
+          lib.pending = false;
+          refreshUI();
+        }
+      });
   }, 500);
 })(window);

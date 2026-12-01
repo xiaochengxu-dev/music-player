@@ -189,25 +189,6 @@
   setupResizeFrame();
   window.addEventListener("xplayer:host", setupResizeFrame);
 
-  // 作为壳里的独立迷你窗打开时：等示例曲库载入后自动选中第一首（不预取音频、不播放；
-  // 按播放键才发字节请求。之前用 playTrack + pause，启动就会拉 2.7 MB 的首曲）
-  if (isOverlayWindow()) {
-    var tryAdopt = function () {
-      var st = player.getState();
-      var tracks = repo.getTracks();
-      if (!st || st.trackId || !tracks.length) return false;
-      if (typeof player.selectTrack === "function") {
-        player.selectTrack(tracks[0].id, tracks.map(function (t) { return t.id; }));
-      } else {
-        player.playTrack(tracks[0].id, tracks.map(function (t) { return t.id; }));
-        player.pause();
-      }
-      return true;
-    };
-    setTimeout(tryAdopt, 1600);
-    setTimeout(tryAdopt, 4200);
-  }
-
   /* =======================================================
    * 工具
    * ======================================================= */
@@ -1318,14 +1299,20 @@
     try { channel.postMessage({ type: "overlay-cmd", cmd: "request-sync" }); } catch (e) { /* noop */ }
   }
 
-  /** 打开就有歌：曲库是异步载入的（示例曲库 / 壳里授权的目录），载入后把队列铺好并选一首。 */
+  /** 打开就有歌：曲库解析完成后把队列铺好并选一首（绝不拿 mock 原型数据充数）。 */
   function seedQueue() {
+    var library = window.XPlayerLibrary;
+    if (library && typeof library.isPending === "function" && library.isPending()) return false;
     var tracks = repo.getTracks ? repo.getTracks() : [];
     if (!tracks.length) return false;
     var st = player.getState();
-    if (st.trackId && st.queue && st.queue.length) return true;
+    // 当前曲目必须还在曲库里：mock 换到真实曲库后，旧 id 会解析不出来
+    var cur = st.trackId ? repo.getTrack(st.trackId) : null;
+    var q = st.queue || [];
+    var target = cur ? cur.id : tracks[0].id;
+    // 队列已经是这套曲库（首尾一致）就不用重铺
+    if (cur && q.length === tracks.length && q[0] === tracks[0].id) return true;
     var ids = tracks.map(function (t) { return t.id; });
-    var target = st.trackId || tracks[0].id;
     if (st.status === "playing") {
       player.playTrack(target, ids);
       return true;
@@ -1341,8 +1328,10 @@
     return true;
   }
 
-  // 没有曲库就绪事件：载入是异步的（fetch 示例曲库 / 壳授权目录扫描），按几个时间点补种
-  [800, 2000, 4000, 7000].forEach(function (ms) {
+  // 曲库就绪/变更时 library.js 会广播 xplayer:library，直接补种；
+  // 再加两个时间点兜底（示例曲库 fetch、壳授权目录扫描都可能稍慢）。
+  window.addEventListener("xplayer:library", function () { seedQueue(); });
+  [900, 2500].forEach(function (ms) {
     setTimeout(seedQueue, ms);
   });
 

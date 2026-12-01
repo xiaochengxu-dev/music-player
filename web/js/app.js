@@ -1022,8 +1022,22 @@
   }
 
   /* ---------- P1 Songs ---------- */
+  /** 曲库还在解析（壳授权恢复 / 示例曲库拉取）：显示载入中，而不是 5000 首原型数据 */
+  function libraryPending() {
+    var library = window.XPlayerLibrary;
+    return !!(library && library.state && library.state.pending);
+  }
+
   function renderSongsView() {
     setTopbarTitle("全部歌曲");
+    if (libraryPending()) {
+      mount(emptyState({
+        icon: "music",
+        title: "正在载入曲库…",
+        desc: "正在恢复授权目录 / 载入内置示例曲库，稍等一下。"
+      }));
+      return;
+    }
     var list = getSortedTracks(repo.getTracks());
     if (!list.length) {
       mount(emptyState({

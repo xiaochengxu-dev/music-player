@@ -248,6 +248,14 @@
     { fmt: "AAC", br: 256, sr: 44100, ext: "m4a" }
   ];
 
+  // mock 只是「引擎 + 原型数据」：默认不再当作用户曲库（真实曲库由 library.js 接管，
+  // 未就绪时显示载入中）。?mock=1 才启用这 5000 首假数据做虚拟滚动压测。
+  var USE_MOCK = false;
+  try {
+    USE_MOCK = /(?:^|[?&])mock=1(?:&|$)/.test(global.location.search || "");
+  } catch (e) { /* file:// 等场景忽略 */ }
+  global.XPLAYER_USE_MOCK = USE_MOCK;
+
   // Generate 5,000 deterministic tracks for 60fps virtual scroll benchmark
   var TOTAL_TRACKS = 5000;
   var TRACKS = new Array(TOTAL_TRACKS);
@@ -642,14 +650,18 @@
   // Mock Player Controller (fake clock, exact PlayerState contract)
   // =========================================================
   var state = {
-    trackId: "t_0001",
-    status: "paused", // "idle" | "playing" | "paused"
-    positionMs: 14200,
-    durationMs: trackById["t_0001"].durationMs,
+    // 默认空状态：曲库由 library.js 接管，真实曲目就绪后才会有 trackId / queue。
+    // ?mock=1 压测时保留原型数据里那首「夜曲」和首批队列。
+    trackId: USE_MOCK ? "t_0001" : null,
+    status: USE_MOCK ? "paused" : "idle", // "idle" | "playing" | "paused"
+    positionMs: USE_MOCK ? 14200 : 0,
+    durationMs: USE_MOCK ? trackById["t_0001"].durationMs : 0,
     volume: 0.8,
     repeat: "all",    // "off" | "all" | "one"
     shuffle: false,
-    queue: FEATURED_TRACKS.slice(0, 12).filter(function (x) { return !x.missing; }).map(function (x) { return x.id; }),
+    queue: USE_MOCK
+      ? FEATURED_TRACKS.slice(0, 12).filter(function (x) { return !x.missing; }).map(function (x) { return x.id; })
+      : [],
     queueIndex: 0
   };
 
