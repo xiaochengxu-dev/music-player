@@ -62,6 +62,8 @@ const CORE = [
   "./plugins/index.json",
   "./plugins/subsonic/plugin.json",
   "./plugins/subsonic/main.js",
+  "./plugins/itunes/plugin.json",
+  "./plugins/itunes/main.js",
   "./js/mini.js",
   "./js/pwa.js",
   "./js/sw-register.js"

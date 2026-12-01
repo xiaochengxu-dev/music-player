@@ -1549,16 +1549,41 @@
           return;
         }
         box.innerHTML = r.tracks.map(function (t, i) {
+          var badge = t.previewOnly ? '<span class="online-badge">试听</span> ' : "";
           return '<div class="online-row" data-i="' + i + '">' +
             '<div class="online-main">' +
-            '<div class="online-title">' + escapeHtml(t.title) + "</div>" +
+            '<div class="online-title">' + badge + escapeHtml(t.title) + "</div>" +
             '<div class="online-sub">' + escapeHtml(t.artist || "—") + " · " +
             escapeHtml(t.album || "—") + " · " + escapeHtml(t.sourceName) + "</div></div>" +
+            '<div class="online-acts">' +
+            '<button type="button" class="btn btn-sm" data-online-act="queue" title="加入队列">＋</button>' +
+            '<button type="button" class="btn btn-sm" data-online-act="menu" title="更多">⋯</button>' +
+            "</div>" +
             '<div class="online-dur">' + formatDuration(t.durationMs) + "</div></div>";
         }).join("");
         Array.prototype.forEach.call(box.querySelectorAll(".online-row"), function (row) {
-          row.addEventListener("click", function () {
-            playOnlineTrack(r.tracks[Number(row.getAttribute("data-i"))]);
+          var track = r.tracks[Number(row.getAttribute("data-i"))];
+          row.addEventListener("click", function (e) {
+            if (e.target.closest("[data-online-act]")) return;
+            playOnlineTrack(track);
+          });
+        });
+        Array.prototype.forEach.call(box.querySelectorAll("[data-online-act]"), function (btn) {
+          btn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            var row = btn.closest(".online-row");
+            if (!row) return;
+            var track = r.tracks[Number(row.getAttribute("data-i"))];
+            if (btn.getAttribute("data-online-act") === "queue") {
+              enqueueOnlineTrack(track);
+              return;
+            }
+            ensureOnlineTrack(track).then(function (tr) {
+              var rect = btn.getBoundingClientRect();
+              openTrackMenu(tr.id, rect.left, rect.bottom + 4);
+            }).catch(function (err) {
+              toast("无法打开菜单：" + (err.message || err), { type: "error" });
+            });
           });
         });
       }).catch(function (err) {
@@ -1570,9 +1595,10 @@
     });
   }
 
-  function playOnlineTrack(t) {
-    toast("正在解析「" + t.title + "」…");
-    window.XPlayerSources.resolve(t).then(function (r) {
+  /** 解析在线曲目并落进内存曲库；返回可交给播放器的 track。 */
+  function ensureOnlineTrack(t) {
+    return window.XPlayerSources.resolve(t).then(function (r) {
+      var format = /flac/i.test(r.mime) ? "FLAC" : /mp4|aac|m4a/i.test(r.mime || "") ? "M4A" : "MP3";
       var tr = {
         id: t.id,
         title: t.title,
@@ -1581,17 +1607,42 @@
         albumId: "online-" + t.source,
         artistId: "online-" + t.source,
         durationMs: t.durationMs || 0,
-        format: /flac/i.test(r.mime) ? "FLAC" : "MP3",
+        format: format,
         coverId: null,
+        coverUrl: t.coverUrl || "",
         source: t.source,
         src: r.url,
+        previewOnly: !!t.previewOnly,
         addedAt: Date.now()
       };
-      if (window.XPlayerLibrary && typeof XPlayerLibrary.addTracks === "function") {
+      var existing = window.XPlayerLibrary && XPlayerLibrary.state && XPlayerLibrary.state.byId
+        ? XPlayerLibrary.state.byId[tr.id] : null;
+      if (existing) {
+        // 直链会过期：同一首歌再次解析后刷新 src，不重复入库
+        existing.src = tr.src;
+        if (tr.durationMs) existing.durationMs = tr.durationMs;
+      } else if (window.XPlayerLibrary && typeof XPlayerLibrary.addTracks === "function") {
         XPlayerLibrary.addTracks([tr]);
       }
+      return tr;
+    });
+  }
+
+  function playOnlineTrack(t) {
+    toast("正在解析「" + t.title + "」…");
+    ensureOnlineTrack(t).then(function (tr) {
       player.playTrack(tr.id, [tr.id]);
-      toast("正在播放「" + t.title + "」", { type: "success" });
+      toast("正在播放「" + t.title + "」" + (t.previewOnly ? "（30 秒试听）" : ""), { type: "success" });
+    }).catch(function (err) {
+      toast("解析失败：" + (err.code || "") + " " + err.message, { type: "error" });
+    });
+  }
+
+  function enqueueOnlineTrack(t) {
+    toast("正在解析「" + t.title + "」…");
+    ensureOnlineTrack(t).then(function (tr) {
+      var n = player.appendQueue([tr.id]);
+      toast(n ? "已加入队列：" + t.title : "已在队列里：" + t.title, { type: n ? "success" : "warn" });
     }).catch(function (err) {
       toast("解析失败：" + (err.code || "") + " " + err.message, { type: "error" });
     });

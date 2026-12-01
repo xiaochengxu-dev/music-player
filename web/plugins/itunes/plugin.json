@@ -1,0 +1,21 @@
+{
+  "id": "itunes",
+  "name": "iTunes 试听",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "main.js",
+  "description": "Apple 官方公开的 30 秒试听片段（iTunes Search API，无需 key、无需登录）",
+  "capabilities": ["search", "resolve", "cover"],
+  "hosts": ["itunes.apple.com"],
+  "config": [
+    {
+      "key": "country",
+      "label": "商店地区",
+      "type": "select",
+      "options": ["us", "jp", "hk", "tw", "cn"],
+      "default": "us",
+      "help": "中国区多数歌曲没有试听片段，建议 us。只影响搜索到哪些条目。"
+    }
+  ],
+  "notice": "只提供 30 秒试听片段（Apple 官方公开用于预览）；完整曲目请到 Apple Music 试听"
+}

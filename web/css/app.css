@@ -2930,3 +2930,17 @@ html[data-frameless="1"] .resize-frame {
   font-size: var(--t-caption-size);
   font-variant-numeric: tabular-nums;
 }
+
+/* 在线结果的次要操作：悬停才明显，不抢视线 */
+.online-acts { display: flex; gap: 4px; opacity: .45; transition: opacity var(--d-fast) var(--ease); }
+.online-row:hover .online-acts { opacity: 1; }
+.online-badge {
+  display: inline-block;
+  padding: 0 6px;
+  margin-right: 4px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--line);
+  color: var(--text-3);
+  font-size: var(--t-micro-size);
+  vertical-align: 1px;
+}
