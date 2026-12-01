@@ -140,6 +140,8 @@
   </div>
 
   <script src="js/host.js"></script>
+  <!-- 自检页也可能先于主界面打开：确保 SW 装上（不轮询版本、不刷新自己） -->
+  <script src="js/sw-register.js"></script>
   <script>
     (function () {
       "use strict";

@@ -158,6 +158,15 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 
 ## 秒开
 
+**SW 是按 origin 注册一次、`scope=./`，之后同源所有页面共用**——不需要每个窗口各写一套。
+需要「页面自己装配」的只有两类脚本：
+
+| 页面 | 脚本 | 做什么 |
+|---|---|---|
+| `index.html` / `mini.html` | `js/pwa.js` | 注册 SW + build-id 轮询 + 安装/更新提示 + 离线角标（长期驻留的主界面） |
+| `overlay.html` / `host-check.html` | `js/sw-register.js` | 只注册 SW（幂等、不轮询、不刷新自己）：它们是伴生窗口，**谁先打开谁把 SW 装上**；不弹更新提示，避免把歌词浮层/自检页刷掉 |
+| `offline.html` | 内联脚本 | 纯兜底页，不注册 |
+
 - Service Worker 把**导航**改成「缓存优先 + 后台更新」：本机有应用壳时立刻返回，不再等香港入口的 RTT（弱网下原来还要等 4s 超时）；
 - 静态资源仍走 stale-while-revalidate，发布后后台自动更新，下次打开即最新；
   但**同一 build-id 内 10 分钟不重复回源**（缓存条目带 `x-sw-cached-at`；同一版本资源不会变，

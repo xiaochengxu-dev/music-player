@@ -56,7 +56,8 @@ const CORE = [
   "./js/host.js",
   "./js/app.js",
   "./js/mini.js",
-  "./js/pwa.js"
+  "./js/pwa.js",
+  "./js/sw-register.js"
 ];
 
 const ASSET_RE = /\.(?:css|js|mjs|json|webmanifest|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf)$/i;

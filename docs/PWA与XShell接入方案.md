@@ -25,12 +25,13 @@
 | `web/manifest.webmanifest` | PWA 清单 + `x_shell` 权限声明（壳安装时读的就是它） |
 | `web/sw.js` | Service Worker：应用壳预缓存 + 导航缓存优先（4s 后台更新）+ 静态资源 SWR |
 | `web/js/pwa.js` | 注册 SW、build-id 轮询、安装提示、更新提示、离线角标（`index.html` 与 `mini.html` 都引） |
+| `web/js/sw-register.js` | 只注册 SW（幂等、不轮询、不刷新）：给 `overlay.html` / `host-check.html` 这类伴生窗口用，谁先打开谁把 SW 装上 |
 | `web/js/host.js` | 宿主适配层：XShell 能力桥 / 浏览器 File System Access 双实现 |
 | `web/host-check.html` | XShell 接入自检页：环境、能力、目录、播放、通知、事件、错误码 |
 | `web/offline.html` | 离线兜底页（网络恢复自动重载） |
 | `web/icons/*` + `tools/gen_icons.py` | 192/512/maskable/apple-touch 图标，由同一份几何生成 |
 | `tools/serve.py` + `tools/serve.ps1` | 本地静态服务（正确 MIME、SW 不缓存） |
-| `web/index.html` / `mini.html` / `overlay.html` | 补 manifest / theme-color / apple 元信息；主页面与迷你窗都接入 host.js 与 pwa.js（壳里默认落在迷你窗，它也必须自己注册 SW） |
+| `web/index.html` / `mini.html` / `overlay.html` / `host-check.html` | 补 manifest / theme-color / apple 元信息；主页面与迷你窗接 `host.js` + `pwa.js`；浮层与自检页只接 `sw-register.js`（SW 按 origin 注册一次，所有同源页面共用） |
 | `web/js/app.js` · `web/css/app.css` | 设置页新增「运行环境」卡片（宿主 / 能力 / 安装 / 自检入口） |
 
 ---

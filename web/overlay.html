@@ -359,6 +359,8 @@
   <button type="button" class="harness-toggle" id="harness-toggle">切换壁纸对比 (W)</button>
 
   <script src="js/host.js"></script>
+  <!-- 伴生窗口：谁先打开就把 SW 装上（幂等，不轮询 build-id、不刷新自己） -->
+  <script src="js/sw-register.js"></script>
   <script>
   /* Desktop Lyrics Overlay — standalone transparent page.
    * Data is received from the main window via BroadcastChannel; when opened
