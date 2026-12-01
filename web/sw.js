@@ -57,6 +57,8 @@ const CORE = [
   "./js/host.js",
   "./js/app.js",
   "./js/sources.js",
+  "./js/plugins.js",
+  "./plugins/index.json",
   "./js/mini.js",
   "./js/pwa.js",
   "./js/sw-register.js"

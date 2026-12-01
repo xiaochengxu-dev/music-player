@@ -1910,6 +1910,11 @@
       '<span class="settings-row-desc">正在检测宿主能力…</span></div></div></div>' +
       "</section>" +
 
+      '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">音源</h2>' +
+      '<div style="display:flex;gap:var(--s-2)">' +
+      '<button type="button" class="btn btn-sm" id="btn-plugins-rescan">重新扫描</button></div></div>' +
+      '<div id="plugins-card-body"></div></section>' +
+
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">播放</h2></div>' +
       '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">启动时打开</span>' +
       '<span class="settings-row-desc">「记住上次」= 上次停在哪个界面，下次就开哪个</span></div>' +
@@ -1970,7 +1975,187 @@
 
     bindSettings();
     paintHostCard();
+    renderPluginsCard();
   }
+
+  /* ---------- 音源（插件）管理卡片 ---------- */
+
+  var PLUGIN_STATUS = {
+    ready: { label: "可用", color: "var(--success)" },
+    disabled: { label: "已停用", color: "var(--text-3)" },
+    "need-confirm": { label: "需确认", color: "var(--warn)" },
+    "need-config": { label: "需要配置", color: "var(--warn)" },
+    "host-denied": { label: "主机未授权", color: "var(--warn)" },
+    "pending-load": { label: "加载中", color: "var(--text-2)" },
+    loading: { label: "加载中", color: "var(--text-2)" },
+    discovered: { label: "待处理", color: "var(--text-3)" },
+    error: { label: "出错", color: "var(--danger)" },
+    invalid: { label: "无效", color: "var(--danger)" }
+  };
+
+  function pluginStatusHtml(st, error) {
+    var s = PLUGIN_STATUS[st] || { label: st, color: "var(--text-3)" };
+    return '<span class="settings-row-desc" style="color:' + s.color + '">● ' + escapeHtml(s.label) +
+      (error ? " · " + escapeHtml(String(error).slice(0, 80)) : "") + "</span>";
+  }
+
+  function pluginConfigHtml(p) {
+    var tpl = p.config || [];
+    if (!tpl.length) return "";
+    return '<div style="display:grid;gap:var(--s-2);padding:var(--s-2) 0 0 var(--s-4)">' +
+      tpl.map(function (f) {
+        var val = p.configValues && p.configValues[f.key] != null ? p.configValues[f.key] : "";
+        var id = "plg-" + p.id + "-" + f.key;
+        var input;
+        if (f.type === "checkbox") {
+          input = '<input type="checkbox" id="' + id + '" data-plg-field="' + escapeHtml(f.key) + '"' + (val ? " checked" : "") + ">";
+        } else if (f.type === "select") {
+          input = '<select class="select-input" id="' + id + '" data-plg-field="' + escapeHtml(f.key) + '">' +
+            (f.options || []).map(function (o) {
+              var ov = typeof o === "string" ? o : o.value;
+              var ol = typeof o === "string" ? o : o.label;
+              return '<option value="' + escapeHtml(ov) + '"' + (String(val) === String(ov) ? " selected" : "") + ">" + escapeHtml(ol) + "</option>";
+            }).join("") + "</select>";
+        } else {
+          input = '<input class="select-input" type="' + (f.type === "password" ? "password" : f.type === "number" ? "number" : "text") +
+            '" id="' + id + '" data-plg-field="' + escapeHtml(f.key) + '" value="' + escapeHtml(String(val)) +
+            '" placeholder="' + escapeHtml(f.placeholder || "") + '"' + (f.required ? " required" : "") + ">";
+        }
+        return '<label style="display:grid;grid-template-columns:120px 1fr;gap:var(--s-2);align-items:center;font-size:var(--t-small-size)">' +
+          '<span style="color:var(--text-3)">' + escapeHtml(f.label || f.key) + (f.required ? " *" : "") + "</span>" +
+          input + "</label>";
+      }).join("") + "</div>";
+  }
+
+  function pluginRowHtml(p) {
+    var actions = [];
+    if (p.status === "need-confirm") {
+      actions.push('<button type="button" class="btn btn-sm btn-primary" data-plg-act="confirm" data-plg-id="' + p.id + '">确认并启用</button>');
+    } else if (p.enabled && p.status === "ready") {
+      actions.push('<button type="button" class="btn btn-sm" data-plg-act="disable" data-plg-id="' + p.id + '">停用</button>');
+    } else if (!p.enabled) {
+      actions.push('<button type="button" class="btn btn-sm" data-plg-act="enable" data-plg-id="' + p.id + '">启用</button>');
+    } else {
+      actions.push('<button type="button" class="btn btn-sm" data-plg-act="enable" data-plg-id="' + p.id + '">重试</button>');
+    }
+    if ((p.config || []).length) {
+      actions.push('<button type="button" class="btn btn-sm" data-plg-act="save" data-plg-id="' + p.id + '">保存配置</button>');
+      actions.push('<button type="button" class="btn btn-sm" data-plg-act="test" data-plg-id="' + p.id + '">测试</button>');
+    }
+    if (p.origin === "private") {
+      actions.push('<button type="button" class="btn btn-sm" data-plg-act="remove" data-plg-id="' + p.id + '">删除</button>');
+    }
+
+    var badges = '<span class="pill' + (p.origin === "builtin" ? "" : " warn") + '">' +
+      (p.origin === "builtin" ? "内置" : "私有目录") + "</span>";
+    if (p.unofficial) badges += ' <span class="pill warn">未授权·自用</span>';
+
+    return '<div class="settings-row" data-plg-row="' + p.id + '">' +
+      '<div class="settings-row-info">' +
+      '<span class="settings-row-title">' + escapeHtml(p.name) +
+      (p.version ? ' <span class="settings-row-desc">v' + escapeHtml(p.version) + "</span>" : "") + " " + badges + "</span>" +
+      pluginStatusHtml(p.status, p.error) +
+      (p.notice ? '<span class="settings-row-desc" style="color:var(--warn)">⚠ ' + escapeHtml(p.notice) + "</span>" : "") +
+      '</div>' +
+      '<div class="settings-actions">' + actions.join("") + "</div>" +
+      "</div>" +
+      pluginConfigHtml(p);
+  }
+
+  function renderPluginsCard() {
+    var box = $("#plugins-card-body");
+    if (!box) return;
+    var P = window.XPlayerPlugins;
+    if (!P) {
+      box.innerHTML = '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-desc">插件加载器未就绪。</span></div></div>';
+      return;
+    }
+    var list;
+    try { list = P.list(); } catch (e) { list = []; }
+    if (!list.length) {
+      var canScan = window.XPlayerHost && XPlayerHost.has("fs.list");
+      box.innerHTML = '<div class="settings-row"><div class="settings-row-info">' +
+        '<span class="settings-row-title">还没有音源</span>' +
+        '<span class="settings-row-desc">' + (canScan
+          ? "把插件目录放进应用数据目录的 plugins/ 下（壳托盘 → 应用 → 打开数据目录），然后点「重新扫描」。"
+          : "在线音源需要装进 XShell v0.3 并批准 net.fetch。") +
+        "</span></div></div>";
+      return;
+    }
+    box.innerHTML = list.map(pluginRowHtml).join("");
+    bindPluginRows(box);
+
+    var rescan = $("#btn-plugins-rescan");
+    if (rescan && !rescan.dataset.bound) {
+      rescan.dataset.bound = "1";
+      rescan.addEventListener("click", function () {
+        rescan.disabled = true;
+        P.rescan().then(function () {
+          rescan.disabled = false;
+          renderPluginsCard();
+          toast("已重新扫描", { type: "success" });
+        }).catch(function (e) {
+          rescan.disabled = false;
+          toast("扫描失败：" + (e.message || e), { type: "error" });
+        });
+      });
+    }
+  }
+
+  function bindPluginRows(box) {
+    var P = window.XPlayerPlugins;
+    Array.prototype.forEach.call(box.querySelectorAll("[data-plg-act]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-plg-id");
+        var act = btn.getAttribute("data-plg-act");
+        if (act === "save") {
+          var row = box.querySelector('[data-plg-row="' + id + '"]');
+          var vals = {};
+          Array.prototype.forEach.call(row.querySelectorAll("[data-plg-field]"), function (inp) {
+            vals[inp.getAttribute("data-plg-field")] = inp.type === "checkbox" ? inp.checked : inp.value;
+          });
+          P.configure(id, vals).then(function () {
+            toast("已保存：" + id, { type: "success" });
+            renderPluginsCard();
+          }).catch(function (e) { toast("保存失败：" + (e.message || e), { type: "error" }); });
+          return;
+        }
+        if (act === "test") {
+          btn.disabled = true;
+          P.test(id).then(function (r) {
+            btn.disabled = false;
+            toast((r && r.ok ? "✓ " : "✕ ") + id + "：" + ((r && r.message) || ""), { type: r && r.ok ? "success" : "error" });
+          });
+          return;
+        }
+        if (act === "confirm") {
+          var p = P.list().filter(function (x) { return x.id === id; })[0];
+          var lines = ["插件：" + (p ? p.name : id), "来源：" + (p && p.origin === "builtin" ? "内置" : "私有目录")];
+          if (p && p.hosts && p.hosts.length) lines.push("需要联网的域名：" + p.hosts.join("、"));
+          if (p && p.unofficial) lines.push("⚠ 未授权音源：" + (p.notice || "仅供本人自用，不得分发"));
+          lines.push("", "插件是代码，运行后可以读写本应用的数据。确认启用吗？");
+          if (!window.confirm(lines.join("\n"))) return;
+          P.confirm(id).then(function () { renderPluginsCard(); });
+          return;
+        }
+        var fn = P[act];
+        if (typeof fn !== "function") return;
+        btn.disabled = true;
+        fn.call(P, id).then(function () {
+          btn.disabled = false;
+          renderPluginsCard();
+        }).catch(function (e) {
+          btn.disabled = false;
+          toast("操作失败：" + (e.message || e), { type: "error" });
+          renderPluginsCard();
+        });
+      });
+    });
+  }
+
+  window.addEventListener("xplayer:plugins", function () {
+    if (app.route && app.route.name === "settings") renderPluginsCard();
+  });
 
   /* ---------- 运行环境 / 宿主适配 ---------- */
   function browserLabel() {

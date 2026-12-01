@@ -1,0 +1,539 @@
+/* 插件加载器（js/plugins.js）
+ *
+ * 三级来源（详见 docs/插件系统设计方案.md）：
+ *   L1 内置   web/plugins/<id>/            随应用发布，清单 web/plugins/index.json
+ *   L2 私有   <DataRoot>/apps/<app_id>/data/plugins/<id>/   用户自己放，fs.own 读取
+ *   L3 远程   （v1 不做）
+ *
+ * 三条不变式：
+ *   1. 描述文件先于代码：先读 plugin.json、校验、让用户确认，才执行 main.js；
+ *   2. 执行即信任：new Function 在主世界跑，没有沙箱（文档 §7.3 已明说，别骗自己）；
+ *   3. 坏插件不拖累别人：每个插件独立超时、独立错误。
+ */
+(function (global) {
+  "use strict";
+
+  var API_VERSION = 1;
+  var LOAD_TIMEOUT_MS = 3000;
+  var STATE_KEY = "xplayer.plugins.state";   // { id: { enabled, fingerprint, lastError } }
+  var CONFIG_KEY = "xplayer.plugins.config."; // per id（M3 会迁到 IndexedDB）
+  var ID_RE = /^[a-z][a-z0-9_-]{1,31}$/;
+  var HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+  var KNOWN_CAPS = ["search", "resolve", "lyric", "cover"];
+
+  var host = global.XPlayerHost || null;
+  var entries = Object.create(null);   // id -> entry
+  var defining = null;                 // 执行期捕获
+  var listeners = [];
+  var scanning = false;
+
+  /* ---------------- 基础工具 ---------------- */
+
+  function err(code, message) {
+    var e = new Error(message || code);
+    e.code = code;
+    return e;
+  }
+
+  /** FNV-1a 32 位：只用来"发现变化"，不是抗碰撞的完整性校验。 */
+  function hash(str) {
+    var h = 0x811c9dc5;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = (h * 0x01000193) >>> 0;
+    }
+    return h.toString(16);
+  }
+
+  function readState() {
+    try { return JSON.parse(global.localStorage.getItem(STATE_KEY) || "{}"); } catch (e) { return {}; }
+  }
+  function writeState(s) {
+    try { global.localStorage.setItem(STATE_KEY, JSON.stringify(s)); } catch (e) {}
+  }
+  function patchState(id, patch) {
+    var s = readState();
+    s[id] = Object.assign({}, s[id] || {}, patch);
+    writeState(s);
+  }
+  function configOf(id) {
+    try { return JSON.parse(global.localStorage.getItem(CONFIG_KEY + id) || "{}"); } catch (e) { return {}; }
+  }
+  function saveConfig(id, cfg) {
+    try { global.localStorage.setItem(CONFIG_KEY + id, JSON.stringify(cfg || {})); } catch (e) {}
+  }
+
+  function emit() {
+    var list = api.list();
+    listeners.forEach(function (fn) {
+      try { fn(list); } catch (e) { if (global.console) global.console.warn("[plugins] 监听器异常", e); }
+    });
+    try {
+      global.dispatchEvent(new CustomEvent("xplayer:plugins", { detail: { plugins: list } }));
+    } catch (e) {}
+  }
+
+  /* ---------------- 发现 ---------------- */
+
+  function ownGrantId() {
+    if (!host || !host.state || !host.state.info) return null;
+    var dirs = (host.state.info && host.state.info.dirs) || [];
+    for (var i = 0; i < dirs.length; i++) {
+      if (dirs[i] && dirs[i].source === "own") return dirs[i].grant_id;
+    }
+    return null;
+  }
+
+  function canScanPrivate() {
+    return !!(host && typeof host.has === "function" && host.has("fs.list") && host.has("fs.read") && ownGrantId());
+  }
+
+  /** 列 <own>/plugins 下的子目录名；目录不存在 → 空数组（正常情况）。 */
+  function listPrivateIds(grant) {
+    return host.call("fs.list", { dir: grant, rel: "plugins" }).then(function (res) {
+      var items = (res && res.items) || [];
+      return items.filter(function (it) { return it.is_dir; }).map(function (it) { return it.name; });
+    }, function (e) {
+      if (e && e.code === "ENOENT") return [];
+      throw e;
+    });
+  }
+
+  function readPrivateText(grant, id, file) {
+    return host.call("fs.read", { dir: grant, rel: "plugins/" + id + "/" + file }).then(function (res) {
+      if (!res || res.encoding !== "utf8") throw err("EIO", "不是 UTF-8 文本");
+      return res.data;
+    });
+  }
+
+  /** L1：静态清单（静态站不能列目录，所以由 CI 校验清单与实际目录一致）。 */
+  function listBuiltinIds() {
+    if (typeof global.fetch !== "function") return Promise.resolve([]);
+    return global.fetch("plugins/index.json", { cache: "no-cache" }).then(function (res) {
+      if (!res.ok) return [];
+      return res.json();
+    }).then(function (list) {
+      return Array.isArray(list) ? list.filter(function (x) { return typeof x === "string"; }) : [];
+    }).catch(function () { return []; });
+  }
+
+  function fetchBuiltinText(id, file) {
+    return global.fetch("plugins/" + id + "/" + file, { cache: "no-cache" }).then(function (res) {
+      if (!res.ok) throw err("ENOENT", "读取失败：" + file);
+      return res.text();
+    });
+  }
+
+  /* ---------------- 校验 ---------------- */
+
+  function validateMeta(meta, dirId) {
+    var errs = [];
+    if (!meta || typeof meta !== "object" || Array.isArray(meta)) return ["plugin.json 不是对象"];
+    if (!ID_RE.test(String(meta.id || ""))) errs.push("id 必须匹配 " + ID_RE);
+    if (dirId && meta.id !== dirId) errs.push("id 与目录名不一致（目录=" + dirId + "）");
+    if (!meta.name) errs.push("缺少 name");
+    if (!meta.version) errs.push("缺少 version");
+    if (Number(meta.api) !== API_VERSION) errs.push("api 版本不兼容（需要 " + API_VERSION + "）");
+    var main = meta.main || "main.js";
+    if (/[\\/]/.test(main) || main.indexOf("..") !== -1) errs.push("main 只能是同目录内的文件名");
+    (meta.capabilities || []).forEach(function (c) {
+      if (KNOWN_CAPS.indexOf(c) === -1) errs.push("未知能力：" + c);
+    });
+    (meta.hosts || []).forEach(function (h) {
+      if (!HOST_RE.test(String(h))) errs.push("host 非法：" + h);
+    });
+    if (meta.config && !Array.isArray(meta.config)) errs.push("config 必须是数组");
+    return errs;
+  }
+
+  function missingConfig(meta) {
+    var cfg = configOf(meta.id);
+    return (meta.config || []).filter(function (f) {
+      return f && f.required && (cfg[f.key] === undefined || cfg[f.key] === "");
+    });
+  }
+
+  /* ---------------- 执行 ---------------- */
+
+  /** 执行期把 XPlayerPlugins.define 变成一个"捕获器"；非加载期调用直接报错。 */
+  function execute(id, code) {
+    var box = { spec: null };
+    var prevDefining = defining;
+    defining = box;
+    try {
+      // 主世界执行：没有沙箱，文档 §7.3 已明说
+      (new Function(code))();
+    } finally {
+      defining = prevDefining;
+    }
+    var spec = box.spec;
+    if (!spec) throw err("EINVAL", "插件没有调用 XPlayerPlugins.define()");
+    if (spec.id !== id) throw err("EINVAL", "define().id 与 plugin.json 不一致");
+    if (typeof spec.create !== "function") throw err("EINVAL", "define() 缺少 create(ctx)");
+    return spec;
+  }
+
+  function withTimeout(promise, ms, code) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var t = global.setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(err(code || "ETIMEOUT", "超时（" + ms + "ms）"));
+      }, ms);
+      Promise.resolve(promise).then(function (v) {
+        if (done) return;
+        done = true;
+        global.clearTimeout(t);
+        resolve(v);
+      }, function (e) {
+        if (done) return;
+        done = true;
+        global.clearTimeout(t);
+        reject(e);
+      });
+    });
+  }
+
+  /** 声明的主机逐个走 net.hosts.request（已批准的直接返回 approved）。 */
+  function approveHosts(meta) {
+    var hosts = meta.hosts || [];
+    if (!hosts.length) return Promise.resolve({ ok: true });
+    if (!host || !host.has("net.hosts.request")) {
+      return Promise.resolve({ ok: false, reason: "宿主不支持 net.hosts.request" });
+    }
+    var i = 0;
+    function next() {
+      if (i >= hosts.length) return Promise.resolve({ ok: true });
+      var h = hosts[i++];
+      return host.call("net.hosts.request", { host: h }).then(function (r) {
+        if (r && r.approved === false) return { ok: false, reason: "用户拒绝：" + h };
+        return next();
+      }, function (e) {
+        return { ok: false, reason: e.message || String(e) };
+      });
+    }
+    return next();
+  }
+
+  /* ---------------- 加载 ---------------- */
+
+  function setStatus(id, status, message) {
+    var e = entries[id];
+    if (!e) return;
+    e.status = status;
+    e.error = message || "";
+    if (status === "error") patchState(id, { lastError: message || "unknown" });
+  }
+
+  function load(id) {
+    var e = entries[id];
+    if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
+    setStatus(id, "loading");
+
+    if (missingConfig(e.meta).length) {
+      setStatus(id, "need-config", "缺少必填配置：" + missingConfig(e.meta).map(function (f) { return f.label || f.key; }).join("、"));
+      emit();
+      return Promise.resolve(e);
+    }
+
+    return approveHosts(e.meta).then(function (r) {
+      if (!r.ok) {
+        setStatus(id, "host-denied", r.reason);
+        emit();
+        return e;
+      }
+      return withTimeout(Promise.resolve().then(function () {
+        var spec = execute(id, e.code);
+        var behavior = spec.create(makeCtx(id, e.meta));
+        e.spec = spec;
+        e.behavior = behavior;
+        // 桥进现有的音源注册表：UI 与播放路径都复用 sources.js
+        global.XPlayerSources.define({
+          id: id,
+          name: e.meta.name,
+          icon: e.meta.icon || "",
+          capabilities: e.meta.capabilities || ["search", "resolve"],
+          hosts: e.meta.hosts || [],
+          create: function () { return behavior; }
+        });
+        e.fingerprint = fingerprintOf(e);
+        patchState(id, { fingerprint: e.fingerprint, enabled: true, lastError: "" });
+        setStatus(id, "ready");
+        emit();
+        return e;
+      }), LOAD_TIMEOUT_MS).catch(function (ex) {
+        setStatus(id, "error", (ex && ex.message) || String(ex));
+        if (global.console) global.console.warn("[plugins] 加载失败 " + id, ex);
+        emit();
+        return e;
+      });
+    });
+  }
+
+  function fingerprintOf(e) {
+    return hash(e.meta.id + "|" + JSON.stringify(e.meta) + "|" + e.code);
+  }
+
+  function makeCtx(id, meta) {
+    // 复用 sources.js 的 ctx（fetch/storage/log/now 都在那儿），避免两套实现漂移
+    var base = (global.XPlayerSources && global.XPlayerSources.__ctx)
+      ? global.XPlayerSources.__ctx(id)
+      : null;
+    if (!base) throw err("EUNSUPPORTED", "音源运行时未加载（sources.js）");
+    base.config = configOf(id);
+    base.unofficial = !!meta.unofficial;
+    return base;
+  }
+
+  /* ---------------- 扫描 ---------------- */
+
+  function scan() {
+    if (scanning) return Promise.resolve(api.list());
+    scanning = true;
+    var found = [];
+
+    function addBuiltin() {
+      return listBuiltinIds().then(function (ids) {
+        return ids.reduce(function (p, id) {
+          return p.then(function () {
+            return Promise.all([
+              fetchBuiltinText(id, "plugin.json"),
+              fetchBuiltinText(id, "main.js").catch(function () { return null; })
+            ]).then(function (pair) {
+              found.push({ id: id, origin: "builtin", metaText: pair[0], code: pair[1] });
+            }).catch(function () { /* 单个内置插件坏掉不影响其它 */ });
+          });
+        }, Promise.resolve());
+      });
+    }
+
+    function addPrivate() {
+      if (!canScanPrivate()) return Promise.resolve();
+      var grant = ownGrantId();
+      return listPrivateIds(grant).then(function (ids) {
+        return ids.reduce(function (p, id) {
+          return p.then(function () {
+            return readPrivateText(grant, id, "plugin.json").then(function (metaText) {
+              return readPrivateText(grant, id, "main.js").then(function (code) {
+                found.push({ id: id, origin: "private", metaText: metaText, code: code });
+              });
+            }).catch(function (ex) {
+              found.push({ id: id, origin: "private", invalid: (ex && ex.message) || String(ex) });
+            });
+          });
+        }, Promise.resolve());
+      });
+    }
+
+    return addBuiltin().then(addPrivate).then(function () {
+      // 重建注册表（保留未变的 ready 状态）
+      var prev = entries;
+      entries = Object.create(null);
+      var state = readState();
+
+      found.forEach(function (f) {
+        var e = { id: f.id, origin: f.origin, meta: null, code: f.code || "", status: "discovered", error: "" };
+        if (f.invalid) {
+          e.status = "invalid";
+          e.error = f.invalid;
+          entries[f.id] = e;
+          return;
+        }
+        var meta;
+        try {
+          meta = JSON.parse(f.metaText);
+        } catch (ex) {
+          e.status = "invalid";
+          e.error = "plugin.json 不是合法 JSON";
+          entries[f.id] = e;
+          return;
+        }
+        var errs = validateMeta(meta, f.id);
+        if (errs.length) {
+          e.status = "invalid";
+          e.error = errs.join("；");
+          e.meta = meta;
+          entries[f.id] = e;
+          return;
+        }
+        e.meta = meta;
+        e.fingerprint = fingerprintOf(e);
+        var st = state[f.id] || {};
+        e.enabled = !!st.enabled;
+        e.fingerprintChanged = !!(st.fingerprint && st.fingerprint !== e.fingerprint);
+        if (!e.enabled) e.status = "disabled";
+        else if (e.fingerprintChanged) e.status = "need-confirm";
+        else e.status = "pending-load";
+        // 保留上一次成功加载的实例（同指纹时不必重新执行）
+        if (prev[f.id] && prev[f.id].behavior && prev[f.id].fingerprint === e.fingerprint) {
+          e.behavior = prev[f.id].behavior;
+          e.spec = prev[f.id].spec;
+          e.status = "ready";
+        }
+        entries[f.id] = e;
+      });
+
+      // 停掉已经消失的插件在 sources 注册表里的条目
+      Object.keys(prev).forEach(function (id) {
+        if (!entries[id] && global.XPlayerSources && global.XPlayerSources.remove) {
+          global.XPlayerSources.remove(id);
+        }
+      });
+
+      scanning = false;
+      emit();
+
+      // 已启用且未变化 → 自动加载
+      var jobs = Object.keys(entries).filter(function (id) { return entries[id].status === "pending-load"; });
+      return jobs.reduce(function (p, id) {
+        return p.then(function () { return load(id); });
+      }, Promise.resolve()).then(function () { return api.list(); });
+    }).catch(function (ex) {
+      scanning = false;
+      emit();
+      throw ex;
+    });
+  }
+
+  /* ---------------- 对外 API ---------------- */
+
+  var api = null;
+  api = {
+    version: API_VERSION,
+
+    /** 插件在加载期调用；非加载期调用视为错误。 */
+    define: function (spec) {
+      if (!defining) throw err("EINVAL", "define() 只能在加载期调用");
+      defining.spec = spec;
+    },
+
+    init: function () {
+      var wait = (host && host.ready) ? host.ready : Promise.resolve();
+      return wait.then(function () { return scan(); }).catch(function (e) {
+        if (global.console) global.console.warn("[plugins] 扫描失败", e);
+        return api.list();
+      });
+    },
+
+    rescan: scan,
+
+    list: function () {
+      return Object.keys(entries).map(function (id) {
+        var e = entries[id];
+        return {
+          id: id,
+          name: (e.meta && e.meta.name) || id,
+          version: (e.meta && e.meta.version) || "",
+          origin: e.origin,
+          unofficial: !!(e.meta && e.meta.unofficial),
+          notice: (e.meta && e.meta.notice) || "",
+          description: (e.meta && e.meta.description) || "",
+          capabilities: (e.meta && e.meta.capabilities) || [],
+          hosts: (e.meta && e.meta.hosts) || [],
+          config: (e.meta && e.meta.config) || [],
+          configValues: e.meta ? configOf(id) : {},
+          status: e.status,
+          error: e.error || "",
+          enabled: !!e.enabled
+        };
+      }).sort(function (a, b) {
+        if (a.origin !== b.origin) return a.origin === "builtin" ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+    },
+
+    enable: function (id) {
+      var e = entries[id];
+      if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
+      if (e.status === "invalid") return Promise.reject(err("EINVAL", e.error));
+      if (e.status === "need-confirm" || e.fingerprintChanged) {
+        setStatus(id, "need-confirm", "插件文件有变化，需要重新确认");
+        emit();
+        return Promise.resolve(e);
+      }
+      patchState(id, { enabled: true });
+      e.enabled = true;
+      return load(id);
+    },
+
+    /** UI 确认过（首次启用 / 指纹变化）后调用。 */
+    confirm: function (id) {
+      var e = entries[id];
+      if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
+      patchState(id, { enabled: true });
+      e.enabled = true;
+      e.fingerprintChanged = false;
+      return load(id);
+    },
+
+    disable: function (id) {
+      var e = entries[id];
+      if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
+      patchState(id, { enabled: false });
+      e.enabled = false;
+      e.behavior = null;
+      e.spec = null;
+      if (global.XPlayerSources && global.XPlayerSources.remove) global.XPlayerSources.remove(id);
+      setStatus(id, "disabled");
+      emit();
+      return Promise.resolve(e);
+    },
+
+    remove: function (id) {
+      var e = entries[id];
+      if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
+      if (e.origin !== "private") return Promise.reject(err("EPERM", "内置插件不能删除"));
+      var grant = ownGrantId();
+      if (!grant) return Promise.reject(err("EUNSUPPORTED", "没有私有目录授权"));
+      return host.call("fs.remove", { dir: grant, rel: "plugins/" + id, recursive: true }).then(function () {
+        var s = readState();
+        delete s[id];
+        writeState(s);
+        try { global.localStorage.removeItem(CONFIG_KEY + id); } catch (err2) {}
+        if (global.XPlayerSources && global.XPlayerSources.remove) global.XPlayerSources.remove(id);
+        delete entries[id];
+        emit();
+        return true;
+      });
+    },
+
+    configure: function (id, values) {
+      var e = entries[id];
+      if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
+      saveConfig(id, values || {});
+      if (e.status === "need-config") return load(id);
+      if (e.behavior && e.spec && typeof e.spec.configChanged === "function") {
+        return Promise.resolve(e.spec.configChanged(configOf(id))).catch(function () {});
+      }
+      return Promise.resolve(true);
+    },
+
+    test: function (id) {
+      var e = entries[id];
+      if (!e || !e.spec || typeof e.spec.test !== "function") {
+        return Promise.resolve({ ok: false, message: "该插件没有提供测试" });
+      }
+      return withTimeout(Promise.resolve(e.spec.test(configOf(id))), 8000)
+        .catch(function (ex) { return { ok: false, message: (ex && ex.message) || String(ex) }; });
+    },
+
+    configOf: configOf,
+    onChange: function (fn) {
+      listeners.push(fn);
+      return function () {
+        var i = listeners.indexOf(fn);
+        if (i >= 0) listeners.splice(i, 1);
+      };
+    }
+  };
+
+  global.XPlayerPlugins = api;
+
+  // 自启：等宿主握手完成后扫描（不阻塞首屏；失败只记警告）
+  global.setTimeout(function () {
+    api.init().catch(function (e) {
+      if (global.console) global.console.warn("[plugins] 初始化失败", e);
+    });
+  }, 800);
+})(window);

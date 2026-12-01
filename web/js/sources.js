@@ -141,6 +141,13 @@
     return entries[spec.id];
   }
 
+  /** 注销一个音源（停用/删除插件时调用）。 */
+  function undefine(id) {
+    if (!entries[id]) return false;
+    delete entries[id];
+    return true;
+  }
+
   function adapterOf(id) {
     var e = entries[id];
     if (!e) return null;
@@ -315,6 +322,8 @@
     downloadAvailable: hasDownload,
     approvedHosts: approvedHosts,
     define: define,
+    remove: undefine,
+    __ctx: makeCtx,
     list: list,
     search: search,
     resolve: resolve,
