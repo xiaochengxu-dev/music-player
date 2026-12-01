@@ -1550,7 +1550,7 @@
         }
         box.innerHTML = r.tracks.map(function (t, i) {
           var badge = t.previewOnly ? '<span class="online-badge">试听</span> ' : "";
-          return '<div class="online-row" data-i="' + i + '">' +
+          return '<div class="online-row' + (t.previewOnly ? " is-preview" : "") + '" data-i="' + i + '">' +
             '<div class="online-main">' +
             '<div class="online-title">' + badge + escapeHtml(t.title) + "</div>" +
             '<div class="online-sub">' + escapeHtml(t.artist || "—") + " · " +
@@ -1578,12 +1578,8 @@
               enqueueOnlineTrack(track);
               return;
             }
-            ensureOnlineTrack(track).then(function (tr) {
-              var rect = btn.getBoundingClientRect();
-              openTrackMenu(tr.id, rect.left, rect.bottom + 4);
-            }).catch(function (err) {
-              toast("无法打开菜单：" + (err.message || err), { type: "error" });
-            });
+            var rect = btn.getBoundingClientRect();
+            openOnlineMenu(track, rect.left, rect.bottom + 4);
           });
         });
       }).catch(function (err) {
@@ -1595,45 +1591,91 @@
     });
   }
 
-  /** 解析在线曲目并落进内存曲库；返回可交给播放器的 track。 */
+  /** 把在线曲目解析成可交给播放器的 track（优先进本地缓存）。 */
+  function buildOnlineTrack(t, url, mime, cached) {
+    var format = /flac/i.test(mime) ? "FLAC" : /mp4|aac|m4a/i.test(mime || "") ? "M4A" : "MP3";
+    return {
+      id: t.id,
+      title: t.title,
+      artist: t.artist || "未知艺术家",
+      album: t.album || "在线",
+      albumId: "online-" + t.source,
+      artistId: "online-" + t.source,
+      durationMs: t.durationMs || 0,
+      format: format,
+      coverId: null,
+      coverUrl: t.coverUrl || "",
+      source: t.source,
+      src: url,
+      cached: !!cached,
+      previewOnly: !!t.previewOnly,
+      addedAt: Date.now()
+    };
+  }
+
+  function rememberOnlineTrack(tr) {
+    var existing = window.XPlayerLibrary && XPlayerLibrary.state && XPlayerLibrary.state.byId
+      ? XPlayerLibrary.state.byId[tr.id] : null;
+    if (existing) {
+      existing.src = tr.src;
+      existing.cached = tr.cached;
+      if (tr.durationMs) existing.durationMs = tr.durationMs;
+    } else if (window.XPlayerLibrary && typeof XPlayerLibrary.addTracks === "function") {
+      XPlayerLibrary.addTracks([tr]);
+    }
+    return tr;
+  }
+
   function ensureOnlineTrack(t) {
-    return window.XPlayerSources.resolve(t).then(function (r) {
-      var format = /flac/i.test(r.mime) ? "FLAC" : /mp4|aac|m4a/i.test(r.mime || "") ? "M4A" : "MP3";
-      var tr = {
-        id: t.id,
-        title: t.title,
-        artist: t.artist || "未知艺术家",
-        album: t.album || "在线",
-        albumId: "online-" + t.source,
-        artistId: "online-" + t.source,
-        durationMs: t.durationMs || 0,
-        format: format,
-        coverId: null,
-        coverUrl: t.coverUrl || "",
-        source: t.source,
-        src: r.url,
-        previewOnly: !!t.previewOnly,
-        addedAt: Date.now()
-      };
-      var existing = window.XPlayerLibrary && XPlayerLibrary.state && XPlayerLibrary.state.byId
-        ? XPlayerLibrary.state.byId[tr.id] : null;
-      if (existing) {
-        // 直链会过期：同一首歌再次解析后刷新 src，不重复入库
-        existing.src = tr.src;
-        if (tr.durationMs) existing.durationMs = tr.durationMs;
-      } else if (window.XPlayerLibrary && typeof XPlayerLibrary.addTracks === "function") {
-        XPlayerLibrary.addTracks([tr]);
-      }
-      return tr;
+    var cache = window.XPlayerCache;
+    var cachedTry = (cache && typeof cache.tryOpen === "function")
+      ? cache.tryOpen(t).catch(function () { return null; })
+      : Promise.resolve(null);
+
+    return cachedTry.then(function (hit) {
+      if (hit && hit.url) return rememberOnlineTrack(buildOnlineTrack(t, hit.url, hit.mime, true));
+      return window.XPlayerSources.resolve(t).then(function (r) {
+        // 解析成功后后台落盘：不阻塞播放，失败只记警告
+        if (cache && typeof cache.store === "function") {
+          try { cache.store(t, r.url, r.mime); } catch (e) { /* 忽略 */ }
+        }
+        return rememberOnlineTrack(buildOnlineTrack(t, r.url, r.mime, false));
+      });
     });
   }
 
-  function playOnlineTrack(t) {
-    toast("正在解析「" + t.title + "」…");
+  /** 换源：在其它已启用源里找同名版本并播放。 */
+  function switchSourcePlay(t, silent) {
+    return window.XPlayerSources.findAlternatives(t, { max: 5 }).then(function (list) {
+      if (!list.length) {
+        if (!silent) toast("没有找到其它可播的版本", { type: "warn" });
+        return false;
+      }
+      var best = list[0];
+      if (!silent) toast("换到「" + best.sourceName + "」：" + best.title, { type: "success" });
+      return ensureOnlineTrack(best).then(function (tr) {
+        player.playTrack(tr.id, [tr.id]);
+        return true;
+      });
+    }).catch(function () { return false; });
+  }
+
+  function playOnlineTrack(t, opts) {
+    opts = opts || {};
+    if (!opts.silent) toast("正在解析「" + t.title + "」…");
     ensureOnlineTrack(t).then(function (tr) {
       player.playTrack(tr.id, [tr.id]);
-      toast("正在播放「" + t.title + "」" + (t.previewOnly ? "（30 秒试听）" : ""), { type: "success" });
+      var note = tr.cached ? "（本地缓存）" : (t.previewOnly ? "（30 秒试听）" : "");
+      toast("正在播放「" + t.title + "」" + note, { type: "success" });
     }).catch(function (err) {
+      // 这个源播不了 → 自动换源再试一次（不给用户添一次点击）
+      if (!opts._retried) {
+        toast("这个源播不了，正在换源…", { type: "warn" });
+        switchSourcePlay(t, true).then(function (ok) {
+          if (!ok) toast("解析失败：" + (err.code || "") + " " + err.message, { type: "error" });
+        });
+        return;
+      }
       toast("解析失败：" + (err.code || "") + " " + err.message, { type: "error" });
     });
   }
@@ -1646,6 +1688,23 @@
     }).catch(function (err) {
       toast("解析失败：" + (err.code || "") + " " + err.message, { type: "error" });
     });
+  }
+
+  /** 在线结果行的「⋯」菜单：比本地面板菜单多一个「换源」。 */
+  function openOnlineMenu(t, x, y) {
+    var items = [
+      { label: "播放", onSelect: function () { playOnlineTrack(t); } },
+      { label: "加入队列", onSelect: function () { enqueueOnlineTrack(t); } },
+      { label: "换源播放", onSelect: function () { switchSourcePlay(t); } },
+      { separator: true },
+      { label: "查看曲目详情", onSelect: function () {
+          ensureOnlineTrack(t).then(function (tr) {
+            window.location.hash = "#/now";
+            void tr;
+          }).catch(function () {});
+        } }
+    ];
+    openMenu(items, x, y);
   }
 
   function renderSearchView(q) {
@@ -2114,6 +2173,48 @@
       pluginConfigHtml(p);
   }
 
+  function formatBytes(n) {
+    var v = Number(n) || 0;
+    if (v < 1024) return v + " B";
+    if (v < 1024 * 1024) return (v / 1024).toFixed(1) + " KB";
+    if (v < 1024 * 1024 * 1024) return (v / 1024 / 1024).toFixed(1) + " MB";
+    return (v / 1024 / 1024 / 1024).toFixed(2) + " GB";
+  }
+
+  function cacheRowHtml() {
+    var C = window.XPlayerCache;
+    if (!C || typeof C.available !== "function" || !C.available()) {
+      return '<div class="settings-row"><div class="settings-row-info">' +
+        '<span class="settings-row-title">试听缓存</span>' +
+        '<span class="settings-row-desc">需要 XShell v0.3 并批准 net.download；批准后播过的在线曲目会落盘，二次播放不联网</span>' +
+        "</div></div>";
+    }
+    var s = C.stats();
+    return '<div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-title">试听缓存</span>' +
+      '<span class="settings-row-desc">已缓存 ' + s.count + " 首 · " + formatBytes(s.bytes) +
+      "；播过的在线曲目存在本机，二次播放不联网</span>" +
+      '</div><div class="settings-actions">' +
+      '<button type="button" class="btn btn-sm" data-cache-act="clear"' + (s.count ? "" : " disabled") + ">清理</button>" +
+      "</div></div>";
+  }
+
+  function bindCacheRow(box) {
+    var btn = box.querySelector('[data-cache-act="clear"]');
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      if (!window.confirm("清空试听缓存？已缓存的在线曲目下次播放需要重新联网。")) return;
+      btn.disabled = true;
+      window.XPlayerCache.clear().then(function () {
+        toast("已清空试听缓存", { type: "success" });
+        renderPluginsCard();
+      }).catch(function (e) {
+        btn.disabled = false;
+        toast("清理失败：" + (e.message || e), { type: "error" });
+      });
+    });
+  }
+
   function renderPluginsCard() {
     var box = $("#plugins-card-body");
     if (!box) return;
@@ -2131,11 +2232,13 @@
         '<span class="settings-row-desc">' + (canScan
           ? "把插件目录放进应用数据目录的 plugins/ 下（壳托盘 → 应用 → 打开数据目录），然后点「重新扫描」。"
           : "在线音源需要装进 XShell v0.3 并批准 net.fetch。") +
-        "</span></div></div>";
+        "</span></div></div>" + cacheRowHtml();
+      bindCacheRow(box);
       return;
     }
-    box.innerHTML = list.map(pluginRowHtml).join("");
+    box.innerHTML = list.map(pluginRowHtml).join("") + cacheRowHtml();
     bindPluginRows(box);
+    bindCacheRow(box);
 
     var rescan = $("#btn-plugins-rescan");
     if (rescan && !rescan.dataset.bound) {

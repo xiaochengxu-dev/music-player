@@ -309,6 +309,74 @@
     return Promise.resolve(adapter.lyric(track)).catch(function () { return null; });
   }
 
+  /* ---------------- 换源 ---------------- */
+
+  /** Dice 系数（bigram）：够判断"是不是同一首"，比编辑距离便宜。 */
+  function sim(a, b) {
+    function norm(s) {
+      return String(s || "").toLowerCase()
+        .replace(/[\s\-_·・.,!?()（）\[\]{}:;'"《》〈〉「」【】]/g, "");
+    }
+    var x = norm(a);
+    var y = norm(b);
+    if (!x || !y) return 0;
+    if (x === y) return 1;
+    if (x.indexOf(y) !== -1 || y.indexOf(x) !== -1) return 0.9;
+    function grams(s) {
+      var m = Object.create(null);
+      for (var i = 0; i < s.length - 1; i++) {
+        var g = s.substr(i, 2);
+        m[g] = (m[g] || 0) + 1;
+      }
+      return m;
+    }
+    var A = grams(x);
+    var B = grams(y);
+    var inter = 0;
+    var total = 0;
+    Object.keys(A).forEach(function (g) {
+      total += A[g];
+      if (B[g]) inter += Math.min(A[g], B[g]);
+    });
+    Object.keys(B).forEach(function (g) { total += B[g]; });
+    return total ? (2 * inter) / total : 0;
+  }
+
+  /**
+   * 换源：在其它已启用源里找「同名 · 歌手像 · 时长接近」的版本。
+   * 用途：试听源没有目标曲目、或直链失效时的抢救。
+   */
+  function findAlternatives(track, opts) {
+    opts = opts || {};
+    if (!track) return Promise.resolve([]);
+    var others = Object.keys(entries).filter(function (id) {
+      return id !== track.source && entries[id];
+    });
+    if (!others.length) return Promise.resolve([]);
+
+    var artist = String(track.artist || "").split("/")[0].trim();
+    var q = (String(track.title || "").trim() + (artist ? " " + artist : "")).trim();
+    if (!q) return Promise.resolve([]);
+
+    return search(q, { sources: others, limit: opts.limit || 8, timeoutMs: opts.timeoutMs || 3000 })
+      .then(function (r) {
+        var scored = [];
+        r.tracks.forEach(function (c) {
+          var titleScore = sim(c.title, track.title);
+          if (titleScore < 0.55) return;
+          if (track.artist && sim(c.artist, track.artist) < 0.35 && titleScore < 0.9) return;
+          var d1 = Number(c.durationMs) || 0;
+          var d2 = Number(track.durationMs) || 0;
+          if (d1 && d2 && Math.abs(d1 - d2) > Math.max(15000, d2 * 0.15)) return;
+          if (c.previewOnly && !track.previewOnly && titleScore < 0.9) return; // 别把整曲换成 30 秒
+          scored.push({ track: c, score: titleScore });
+        });
+        scored.sort(function (a, b) { return b.score - a.score; });
+        return scored.slice(0, opts.max || 5).map(function (x) { return x.track; });
+      })
+      .catch(function () { return []; });
+  }
+
   function trackFromId(id) {
     var p = splitId(id);
     return { id: id, source: p[0], sourceId: p[1] };
@@ -328,6 +396,8 @@
     search: search,
     resolve: resolve,
     lyric: lyric,
+    sim: sim,
+    findAlternatives: findAlternatives,
     trackId: trackId,
     splitId: splitId,
     trackFromId: trackFromId,

@@ -44,9 +44,9 @@
   ],
   "x_shell": {
     "min_shell_version": "0.2",
-    "permissions": ["fs.dir.external", "win.overlay", "window.frameless", "hotkey.global", "notify", "clipboard", "net.fetch"],
+    "permissions": ["fs.dir.external", "win.overlay", "window.frameless", "hotkey.global", "notify", "clipboard", "net.fetch", "net.download"],
     "net": {
-      "hosts": ["music.163.com", "*.music.126.net", "itunes.apple.com"]
+      "hosts": ["music.163.com", "*.music.126.net", "itunes.apple.com", "*.itunes.apple.com"]
     }
   }
 }

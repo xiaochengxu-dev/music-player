@@ -2944,3 +2944,7 @@ html[data-frameless="1"] .resize-frame {
   font-size: var(--t-micro-size);
   vertical-align: 1px;
 }
+
+/* 试听曲目：弱化一档，避免被当成整曲 */
+.online-row.is-preview { opacity: .72; }
+.online-row.is-preview:hover { opacity: 1; }
