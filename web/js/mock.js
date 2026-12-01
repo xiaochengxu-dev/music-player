@@ -661,11 +661,174 @@
   // Optional BroadcastChannel for syncing with overlay.html when open in same origin
   var channel = null;
   try {
-    if (typeof BroadcastChannel !== "undefined") {
+    if (global.__XSHELL__ && typeof global.__XSHELL__.call === "function") {
+      // 壳内两个 WebView 没有共享 JS 上下文：用 ev.publish / __XSHELL_EV__ 代替 BroadcastChannel。
+      channel = {
+        onmessage: null,
+        postMessage: function (msg) {
+          try {
+            global
+              .__XSHELL__.call("ev.publish", { topic: "xplayer.sync", data: msg, target: "others" })
+              .catch(function () {});
+          } catch (e) { /* 桥不可用时静默 */ }
+        }
+      };
+      global.__XSHELL_EV__ = function (topic, data) {
+        if (topic !== "xplayer.sync" || !channel.onmessage) return;
+        try { channel.onmessage({ data: data }); } catch (e) { /* 忽略 */ }
+      };
+    } else if (typeof BroadcastChannel !== "undefined") {
       channel = new BroadcastChannel("xplayer-sync");
     }
   } catch (e) {
     channel = null;
+  }
+
+  /* ---------- 真实音频后端（曲目带 src 时启用；否则沿用假时钟） ---------- */
+  var audioElCache = null;
+
+  function audio() {
+    if (audioElCache) return audioElCache;
+    var el = document.getElementById("audio-slot");
+    if (!el) {
+      el = document.createElement("audio");
+      el.id = "audio-slot";
+      el.preload = "none";
+      el.hidden = true;
+      document.body.appendChild(el);
+    }
+    el.addEventListener("timeupdate", function () {
+      if (!trackHasSrc() || state.status !== "playing") return;
+      state.positionMs = Math.round(el.currentTime * 1000);
+      notifyState(false);
+    });
+    el.addEventListener("loadedmetadata", function () {
+      if (!trackHasSrc()) return;
+      if (isFinite(el.duration) && el.duration > 0) {
+        state.durationMs = Math.round(el.duration * 1000);
+        var tr = currentTrack();
+        if (tr) tr.durationMs = state.durationMs;
+        notifyState(false);
+      }
+    });
+    el.addEventListener("ended", function () {
+      if (!trackHasSrc()) return;
+      if (state.repeat === "one") {
+        el.currentTime = 0;
+        el.play().catch(function () {});
+        state.positionMs = 0;
+        notifyState(false);
+      } else {
+        player.next(true);
+      }
+    });
+    el.addEventListener("error", function () {
+      if (!trackHasSrc()) return;
+      var tr = currentTrack();
+      // 壳模式：media.open 的 URL 有 TTL（默认 12h），过期后换一个再试一次
+      if (tr && tr.grant && tr.rel && el.dataset.retried !== "1") {
+        el.dataset.retried = "1";
+        resolveMedia(tr);
+        return;
+      }
+      emit("error", { code: "PLAYBACK_ERROR", message: "无法播放：" + (tr ? tr.title : "未知曲目") });
+      state.status = "paused";
+      notifyState(false);
+    });
+    audioElCache = el;
+    return el;
+  }
+
+  function currentTrack() {
+    return state.trackId ? repo.getTrack(state.trackId) : null;
+  }
+
+  function trackHasSrc() {
+    var tr = currentTrack();
+    return !!(tr && (tr.src || (tr.grant && tr.rel)));
+  }
+
+  /** 壳模式：track.grant + track.rel 异步换一个可直接喂给 <audio> 的 URL。 */
+  function resolveMedia(tr) {
+    var h = global.XPlayerHost;
+    if (!h || typeof h.openMedia !== "function") {
+      emit("error", { code: "EUNSUPPORTED", message: "当前宿主不支持 media.open" });
+      state.status = "paused";
+      notifyState(false);
+      return;
+    }
+    var el = audio();
+    el.dataset.trackId = tr.id;
+    el.dataset.resolving = "1";
+    el.removeAttribute("src");
+    try { el.load(); } catch (e) {}
+    h.openMedia(tr.grant, tr.rel)
+      .then(function (media) {
+        if (state.trackId !== tr.id) return;
+        el.dataset.retried = "";
+        el.dataset.resolving = "";
+        el.src = media.url;
+        el.volume = state.volume;
+        el.load();
+        if (state.status === "playing") {
+          el.play().catch(function () {});
+        }
+      })
+      .catch(function (err) {
+        el.dataset.resolving = "";
+        if (state.trackId !== tr.id) return;
+        emit("error", {
+          code: (err && err.code) || "PLAYBACK_ERROR",
+          message: "打开音频失败：" + ((err && err.message) || "")
+        });
+        state.status = "paused";
+        notifyState(false);
+      });
+  }
+
+  function attachSrc(tr) {
+    var el = audio();
+    el.pause();
+    if (!tr) {
+      el.removeAttribute("src");
+      el.dataset.trackId = "";
+      try { el.load(); } catch (e) {}
+      return;
+    }
+    if (tr.src) {
+      el.dataset.trackId = tr.id;
+      el.src = tr.src;
+      el.volume = state.volume;
+      el.load();
+      return;
+    }
+    if (tr.grant && tr.rel) {
+      resolveMedia(tr);
+      return;
+    }
+    el.removeAttribute("src");
+    el.dataset.trackId = "";
+    try { el.load(); } catch (e) {}
+  }
+
+  function playAudioIfNeeded() {
+    if (!trackHasSrc()) return;
+    var tr = currentTrack();
+    var el = audio();
+    if (el.dataset.trackId !== state.trackId) {
+      attachSrc(tr);
+      return;
+    }
+    if (!el.getAttribute("src")) {
+      // 壳模式：media.open 还在进行中（resolveMedia 拿到 URL 后会自己 play）
+      if (el.dataset.resolving === "1") return;
+      attachSrc(tr);
+      return;
+    }
+    el.volume = state.volume;
+    el.play().catch(function () {
+      /* 自动播放被浏览器拒绝：保持 paused 语义，用户点播放即可 */
+    });
   }
 
   function broadcastState() {
@@ -709,6 +872,17 @@
     lastTickAt = performance.now();
     tickTimer = setInterval(function () {
       if (state.status !== "playing" || !state.trackId) return;
+      if (trackHasSrc()) {
+        var el = audio();
+        if (!el.paused) {
+          state.positionMs = Math.round(el.currentTime * 1000);
+          if (isFinite(el.duration) && el.duration > 0) {
+            state.durationMs = Math.round(el.duration * 1000);
+          }
+          notifyState(false);
+        }
+        return;
+      }
       var now = performance.now();
       var delta = Math.min(250, Math.max(0, now - lastTickAt));
       lastTickAt = now;
@@ -769,6 +943,8 @@
       state.durationMs = tr.durationMs;
       state.positionMs = 0;
       state.status = "playing";
+      attachSrc(tr);
+      playAudioIfNeeded();
       startClock();
       notifyState(true);
       return true;
@@ -781,6 +957,7 @@
         return false;
       }
       state.status = "playing";
+      playAudioIfNeeded();
       startClock();
       notifyState(false);
       return true;
@@ -788,6 +965,7 @@
     pause: function () {
       if (state.status !== "playing") return;
       state.status = "paused";
+      if (trackHasSrc()) audio().pause();
       stopClock();
       notifyState(false);
     },
@@ -800,7 +978,10 @@
     },
     seek: function (ms) {
       if (!state.trackId) return;
-      state.positionMs = Math.max(0, Math.min(state.durationMs, Math.round(ms)));
+      state.positionMs = Math.max(0, Math.min(state.durationMs || 0, Math.round(ms)));
+      if (trackHasSrc()) {
+        audio().currentTime = state.positionMs / 1000;
+      }
       notifyState(false);
     },
     seekRelative: function (deltaMs) {
@@ -833,6 +1014,8 @@
           state.durationMs = candidate.durationMs;
           state.positionMs = 0;
           state.status = "playing";
+          attachSrc(candidate);
+          playAudioIfNeeded();
           startClock();
           notifyState(true);
           return;
@@ -854,6 +1037,8 @@
         state.durationMs = candidate.durationMs;
         state.positionMs = 0;
         state.status = "playing";
+        attachSrc(candidate);
+        playAudioIfNeeded();
         startClock();
         notifyState(true);
       }
@@ -862,6 +1047,10 @@
       var clamped = Math.max(0, Math.min(1, Math.round(vol * 100) / 100));
       state.volume = clamped;
       if (clamped > 0) mutedVolumeBackup = clamped;
+      if (trackHasSrc()) {
+        audio().volume = clamped;
+        audio().muted = clamped === 0;
+      }
       notifyState(false);
     },
     toggleMute: function () {
@@ -870,6 +1059,10 @@
         state.volume = 0;
       } else {
         state.volume = mutedVolumeBackup > 0 ? mutedVolumeBackup : 0.6;
+      }
+      if (trackHasSrc()) {
+        audio().volume = state.volume;
+        audio().muted = state.volume === 0;
       }
       notifyState(false);
     },
@@ -901,6 +1094,7 @@
     },
     clearPlayback: function () {
       stopClock();
+      attachSrc(null);
       state.trackId = null;
       state.status = "idle";
       state.positionMs = 0;
@@ -917,6 +1111,11 @@
         else if (msg.cmd === "next") player.next(false);
         else if (msg.cmd === "prev") player.prev();
         else if (msg.cmd === "request-sync") broadcastState();
+        else if (msg.cmd === "close") {
+          try {
+            global.dispatchEvent(new CustomEvent("xplayer:close-overlay"));
+          } catch (e) { /* 忽略 */ }
+        }
       }
     };
   }

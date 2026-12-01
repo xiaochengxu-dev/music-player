@@ -2,9 +2,14 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <!-- 发布时由流水线替换成真实 build-id；本地开发保持 __BUILD_ID__（前端会跳过版本轮询） -->
+  <meta name="build-id" content="__BUILD_ID__">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>桌面歌词 — 音匣</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23FF7A45'/%3E%3Cpath d='M10 17V6l8-1.6v10' stroke='%230B0C0E' stroke-width='1.9' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='7.6' cy='17' r='2.3' fill='%230B0C0E'/%3E%3Ccircle cx='15.6' cy='15.4' r='2.3' fill='%230B0C0E'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#0B0C0E">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="音匣">
   <link rel="stylesheet" href="css/tokens.css">
   <style>
     /* Fully transparent desktop lyrics window (wry transparent overlay) */
@@ -348,6 +353,7 @@
 
   <button type="button" class="harness-toggle" id="harness-toggle">切换壁纸对比 (W)</button>
 
+  <script src="js/host.js"></script>
   <script>
   /* Desktop Lyrics Overlay — standalone transparent page.
    * Data is received from the main window via BroadcastChannel; when opened
@@ -373,12 +379,55 @@
     var demoTimer = null;
     var fadeTimer = null;
 
+    var host = window.XPlayerHost || null;
+    var hostReady = host ? host.ready : Promise.resolve(null);
+    var winId = "";
+    var autoLockTimer = null;
+    // 只有主窗口成功绑上「切换编辑/穿透」全局快捷键时，才允许锁定 + 点击穿透；
+    // 否则锁定后用户无法再点回来（逃生舱只剩壳的 Ctrl+Alt+L）。
+    var allowClickThrough = !(window.__XSHELL__ && typeof window.__XSHELL__.call === "function");
+
     try {
-      if (typeof BroadcastChannel !== "undefined") {
+      var savedFont = parseInt(localStorage.getItem("xplayer.overlayFontSize"), 10);
+      if (savedFont >= 24 && savedFont <= 72) state.fontSize = savedFont;
+      var savedStyle = localStorage.getItem("xplayer.overlayStyle");
+      if (savedStyle === "single-line" || savedStyle === "two-line") state.style = savedStyle;
+    } catch (e) { /* 忽略 */ }
+
+    try {
+      if (window.__XSHELL__ && typeof window.__XSHELL__.call === "function") {
+        // 壳内：用 ev.publish / __XSHELL_EV__ 代替 BroadcastChannel
+        channel = {
+          onmessage: null,
+          postMessage: function (msg) {
+            try {
+              window.__XSHELL__.call("ev.publish", { topic: "xplayer.sync", data: msg, target: "others" }).catch(function () {});
+            } catch (e) { /* 忽略 */ }
+          }
+        };
+        window.__XSHELL_EV__ = function (topic, data) {
+          if (topic !== "xplayer.sync" || !channel.onmessage) return;
+          try { channel.onmessage({ data: data }); } catch (e) { /* 忽略 */ }
+        };
+      } else if (typeof BroadcastChannel !== "undefined") {
         channel = new BroadcastChannel("xplayer-sync");
       }
     } catch (e) {
       channel = null;
+    }
+
+    function persistPrefs() {
+      try {
+        localStorage.setItem("xplayer.overlayFontSize", String(state.fontSize));
+        localStorage.setItem("xplayer.overlayStyle", state.style);
+      } catch (e) { /* 忽略 */ }
+    }
+
+    function scheduleAutoLock() {
+      clearTimeout(autoLockTimer);
+      autoLockTimer = setTimeout(function () {
+        if (state.mode === "editing") setMode("locked");
+      }, 8000);
     }
 
     function applyFontSize() {
@@ -387,9 +436,18 @@
     }
 
     function setMode(mode) {
+      if (mode === "locked" && !allowClickThrough) mode = "editing";
       state.mode = mode;
       document.body.setAttribute("data-mode", mode);
-      if (mode === "editing") wakeToolbar();
+      if (mode === "editing") {
+        wakeToolbar();
+        scheduleAutoLock();
+      } else {
+        clearTimeout(autoLockTimer);
+      }
+      if (host && winId && host.has("win.set")) {
+        host.setOverlay(winId, { click_through: mode === "locked" }).catch(function () {});
+      }
     }
 
     /* Toolbar auto-fades 3s after the last interaction in editing mode */
@@ -580,17 +638,19 @@
     document.getElementById("tb-toggle").addEventListener("click", function () { send("toggle"); wakeToolbar(); });
     document.getElementById("tb-lock").addEventListener("click", function () { setMode("locked"); });
     document.getElementById("tb-close").addEventListener("click", function () {
+      send("close");
       document.body.innerHTML = "";
-      window.close();
     });
     document.getElementById("tb-font-up").addEventListener("click", function () {
       state.fontSize = Math.min(72, state.fontSize + 2);
       applyFontSize();
+      persistPrefs();
       wakeToolbar();
     });
     document.getElementById("tb-font-down").addEventListener("click", function () {
       state.fontSize = Math.max(24, state.fontSize - 2);
       applyFontSize();
+      persistPrefs();
       wakeToolbar();
     });
 
@@ -619,12 +679,28 @@
       var node = e.target;
       if (!(node instanceof Element)) return;
       if (node.closest(".overlay-toolbar") || node.closest(".resize-grip")) return;
-      dragState = { x: e.screenX, y: e.screenY, sx: window.screenX, sy: window.screenY };
+      dragState = { x: e.screenX, y: e.screenY, sx: window.screenX, sy: window.screenY, pending: null };
       document.addEventListener("mousemove", onDrag);
       document.addEventListener("mouseup", endDrag);
       function onDrag(ev) {
         var dx = ev.screenX - dragState.x;
         var dy = ev.screenY - dragState.y;
+        if (host && winId && host.has("win.set")) {
+          // 壳内：位置是物理像素，且 window.moveTo 在 WebView2 里不可靠
+          var dpr = window.devicePixelRatio || 1;
+          dragState.pending = {
+            x: Math.round((dragState.sx + dx) * dpr),
+            y: Math.round((dragState.sy + dy) * dpr)
+          };
+          if (!dragState.raf) {
+            dragState.raf = requestAnimationFrame(function () {
+              dragState.raf = null;
+              if (!dragState.pending) return;
+              host.setOverlay(winId, dragState.pending).catch(function () {});
+            });
+          }
+          return;
+        }
         try {
           window.moveTo(dragState.sx + dx, dragState.sy + dy);
         } catch (err) {
@@ -652,6 +728,7 @@
       function onUp() {
         document.removeEventListener("mousemove", onMove);
         document.removeEventListener("mouseup", onUp);
+        persistPrefs();
       }
       document.addEventListener("mousemove", onMove);
       document.addEventListener("mouseup", onUp);
@@ -675,6 +752,32 @@
       if (new URLSearchParams(location.search).get("edit") === "1") startMode = "editing";
     } catch (e) { /* URLSearchParams 不可用时回退锁定态 */ }
     setMode(startMode);
+
+    if (host) {
+      hostReady.then(function () {
+        winId = (host.state && host.state.chrome && host.state.chrome.windowId) || "";
+        if (winId && host.has("win.set")) {
+          // 壳内首次打开：先给 8 秒编辑态（可拖动/关闭），随后自动锁定并穿透
+          if (!window.__overlayFirstRunDone) {
+            window.__overlayFirstRunDone = true;
+            setMode("editing");
+          }
+        }
+        host.listHotkeys().then(function (list) {
+          allowClickThrough = (list || []).some(function (b) { return b.action === "toggle-lyric-edit"; });
+          if (!allowClickThrough) {
+            clearTimeout(autoLockTimer);
+            if (state.mode === "locked") setMode("editing");
+          }
+        }).catch(function () {});
+        host.onEvent(function (topic, data) {
+          if (topic === "hotkey" && data && data.action === "toggle-lyric-edit") {
+            allowClickThrough = true;
+            setMode(state.mode === "editing" ? "locked" : "editing");
+          }
+        });
+      });
+    }
   })();
   </script>
 </body>

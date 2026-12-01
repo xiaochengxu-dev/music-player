@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <!-- 发布时由流水线替换成真实 build-id；离线页也带一份，便于核对缓存新旧 -->
+  <meta name="build-id" content="__BUILD_ID__">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>音匣 · 离线</title>
+  <meta name="theme-color" content="#0B0C0E">
+  <style>
+    :root { color-scheme: dark; --bg:#0B0C0E; --elev:#14161A; --line:#262A31; --text:#F2F3F5; --muted:#A8AFBA; --accent:#FF7A45; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--bg); color: var(--text); display: grid; place-items: center; padding: 24px;
+      font-family: "Microsoft YaHei UI", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+    }
+    .card { max-width: 400px; display: grid; gap: 14px; justify-items: center; text-align: center; }
+    .logo {
+      width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center;
+      font-size: 28px; font-weight: 700; color: #0B0C0E; background: var(--accent);
+    }
+    h1 { font-size: 18px; margin: 0; }
+    p { margin: 0; font-size: 13px; line-height: 1.7; color: var(--muted); }
+    button {
+      font: inherit; font-size: 13px; color: var(--text); background: var(--elev);
+      border: 1px solid var(--line); border-radius: 8px; padding: 8px 18px; cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    .hint { font-size: 11px; color: #6B7280; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo" aria-hidden="true">&#9835;</div>
+    <h1>当前处于离线状态</h1>
+    <p>播放器界面已经缓存在本地，联网后会自动恢复。已添加的曲库与设置不会丢失。</p>
+    <button id="retry" type="button">重新加载</button>
+    <p class="hint" id="hint">正在等待网络恢复…</p>
+  </div>
+  <script>
+    var hint = document.getElementById("hint");
+    document.getElementById("retry").addEventListener("click", function () { location.replace("./"); });
+    window.addEventListener("online", function () {
+      hint.textContent = "网络已恢复，正在重新加载…";
+      location.replace("./");
+    });
+  </script>
+</body>
+</html>

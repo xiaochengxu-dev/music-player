@@ -891,3 +891,32 @@ body.is-bare .harness {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ==========================================================================
+ * 无边框窗口的边缘拖拽改尺寸（与主界面一致）
+ * ========================================================================== */
+.resize-frame {
+  display: none;
+}
+
+html[data-frameless="1"] .resize-frame {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+}
+
+.resize-frame .rf {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.rf-n { top: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.rf-s { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.rf-e { right: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.rf-w { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.rf-ne { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.rf-nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.rf-se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.rf-sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }

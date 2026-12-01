@@ -1,0 +1,49 @@
+{
+  "id": "./",
+  "name": "音匣 XPlayer",
+  "short_name": "音匣",
+  "description": "本地音乐播放器：直读音乐文件夹，离线也能听，桌面歌词与迷你播放器随叫随到。",
+  "lang": "zh-CN",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0B0C0E",
+  "theme_color": "#0B0C0E",
+  "categories": ["music", "entertainment", "utilities"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "./icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    {
+      "name": "全部歌曲",
+      "short_name": "曲库",
+      "description": "打开曲库列表",
+      "url": "./index.html#/songs",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "迷你播放器",
+      "short_name": "迷你",
+      "description": "打开迷你播放器窗口",
+      "url": "./mini.html",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "桌面歌词",
+      "short_name": "歌词",
+      "description": "打开独立桌面歌词窗",
+      "url": "./overlay.html",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
+  ],
+  "x_shell": {
+    "min_shell_version": "0.2",
+    "permissions": ["fs.dir.external", "win.overlay", "window.frameless", "hotkey.global", "notify", "clipboard"]
+  }
+}

@@ -2,14 +2,76 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- 发布时由流水线替换成真实 build-id；本地开发保持 __BUILD_ID__（前端会跳过版本轮询） -->
+  <meta name="build-id" content="__BUILD_ID__">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>音匣 XPlayer — 本地音乐播放器</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23FF7A45'/%3E%3Cpath d='M10 17V6l8-1.6v10' stroke='%230B0C0E' stroke-width='1.9' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='7.6' cy='17' r='2.3' fill='%230B0C0E'/%3E%3Ccircle cx='15.6' cy='15.4' r='2.3' fill='%230B0C0E'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      try {
+        if (location.search.indexOf("view=main") !== -1) {
+          localStorage.setItem("xplayer.lastMode", "main");
+          return;
+        }
+        var mode = localStorage.getItem("xplayer.startupMode") || "last";
+        var last = localStorage.getItem("xplayer.lastMode") || "main";
+        if (mode === "mini" || (mode === "last" && last === "mini")) {
+          location.replace("mini.html");
+          return;
+        }
+        localStorage.setItem("xplayer.lastMode", "main");
+      } catch (e) { /* 隐私模式下忽略 */ }
+    })();
+  </script>
+  <meta name="description" content="本地音乐播放器：直读音乐文件夹，离线也能听，桌面歌词与迷你播放器随叫随到。">
+  <meta name="theme-color" content="#0B0C0E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="alternate icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="音匣">
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
   <div class="app-shell" id="app">
+    <!-- 无边框模式下的自绘标题栏（壳 v0.2 + window.frameless 权限，默认隐藏） -->
+    <div class="titlebar" id="app-titlebar" hidden>
+      <span class="titlebar-brand" aria-hidden="true">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+          <rect width="24" height="24" rx="5.2" fill="#FF7A45"/>
+          <path d="M10 17V6l8-1.6v10" stroke="#0B0C0E" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="7.6" cy="17" r="2.3" fill="#0B0C0E"/>
+          <circle cx="15.6" cy="15.4" r="2.3" fill="#0B0C0E"/>
+        </svg>
+      </span>
+      <span class="titlebar-title">音匣 XPlayer</span>
+      <span class="titlebar-drag" id="titlebar-drag"></span>
+      <button type="button" class="titlebar-btn" id="tb-min" title="最小化" aria-label="最小化">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><line x1="1" y1="5" x2="9" y2="5" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+      <button type="button" class="titlebar-btn" id="tb-max" title="最大化 / 还原" aria-label="最大化或还原">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+      <button type="button" class="titlebar-btn is-close" id="tb-close" title="关闭" aria-label="关闭">
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><line x1="1.5" y1="1.5" x2="8.5" y2="8.5" stroke="currentColor" stroke-width="1.2"/><line x1="8.5" y1="1.5" x2="1.5" y2="8.5" stroke="currentColor" stroke-width="1.2"/></svg>
+      </button>
+    </div>
+
+    <!-- 无边框窗口的边缘拖拽改尺寸（仅 frameless 模式显示） -->
+    <div class="resize-frame" id="resize-frame" aria-hidden="true">
+      <div class="rf rf-n" data-dir="north"></div>
+      <div class="rf rf-e" data-dir="east"></div>
+      <div class="rf rf-s" data-dir="south"></div>
+      <div class="rf rf-w" data-dir="west"></div>
+      <div class="rf rf-ne" data-dir="north_east"></div>
+      <div class="rf rf-nw" data-dir="north_west"></div>
+      <div class="rf rf-se" data-dir="south_east"></div>
+      <div class="rf rf-sw" data-dir="south_west"></div>
+    </div>
+
     <div class="app-body">
       <!-- AppSidebar (220px, collapsible to 64px) -->
       <aside class="sidebar" id="sidebar" aria-label="主导航">
@@ -129,6 +191,9 @@
   <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 
   <script src="js/mock.js"></script>
+  <script src="js/host.js"></script>
+  <script src="js/library.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/pwa.js"></script>
 </body>
 </html>

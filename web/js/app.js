@@ -1728,8 +1728,28 @@
   }
 
   /* ---------- P8 Settings ---------- */
+  /* ---------- 启动界面偏好 ---------- */
+  var STARTUP_KEY = "xplayer.startupMode";
+
+  function getStartupMode() {
+    try {
+      return localStorage.getItem(STARTUP_KEY) || "last";
+    } catch (e) {
+      return "last";
+    }
+  }
+
+  function setStartupMode(mode) {
+    try {
+      localStorage.setItem(STARTUP_KEY, mode);
+    } catch (e) {
+      /* 忽略 */
+    }
+  }
+
   function renderSettingsView() {
     setTopbarTitle("设置");
+    var libSupported = !!(window.XPlayerLibrary && window.XPlayerLibrary.supported);
     var dirs = repo.getDirectories();
     var prefs = app.preferences;
 
@@ -1746,7 +1766,7 @@
       '<div><h1 class="page-title">设置</h1><p class="page-subtitle">曲库、播放、歌词与外观</p></div>' +
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">曲库目录</h2>' +
-      '<button type="button" class="btn btn-sm" id="btn-add-dir">' + svgIcon("plus", 14) + "添加文件夹</button></div>" +
+      '<button type="button" class="btn btn-sm" id="btn-add-dir">' + svgIcon("plus", 14) + (libSupported ? "选择音乐文件夹" : "添加文件夹") + "</button></div>" +
       dirs.map(function (d) {
         var broken = d.status === "broken";
         return (
@@ -1767,14 +1787,27 @@
       }).join("") +
       "</section>" +
 
+      '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">运行环境</h2>' +
+      '<a class="btn btn-sm" id="btn-host-check" href="host-check.html">接入自检</a></div>' +
+      '<div id="host-card-body"><div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-desc">正在检测宿主能力…</span></div></div></div>' +
+      "</section>" +
+
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">播放</h2></div>' +
+      '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">启动时打开</span>' +
+      '<span class="settings-row-desc">「记住上次」= 上次停在哪个界面，下次就开哪个</span></div>' +
+      '<select class="select-input" id="select-startup">' +
+      '<option value="last">记住上次</option>' +
+      '<option value="main">完整界面</option>' +
+      '<option value="mini">迷你播放器</option>' +
+      "</select></div>" +
       toggleRow("无缝播放", "在曲目之间消除间隙", "gapless") +
       toggleRow("音量归一化", "统一不同曲目的响度", "normalize") +
       toggleRow("淡入淡出", "切歌时平滑过渡", "fade") +
       "</section>" +
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">歌词</h2></div>' +
-      toggleRow("启用桌面歌词窗", "在桌面上显示独立歌词窗口", "desktopLyric") +
+      toggleRow("启用桌面歌词窗", "独立桌面歌词窗；Ctrl+Alt+O 切换编辑 / 穿透", "desktopLyric") +
       '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">桌面歌词字号</span>' +
       '<span class="settings-row-desc">当前 ' + prefs.overlayFontSize + "px（范围 24–72）</span></div>" +
       '<div class="settings-actions"><input type="range" min="24" max="72" value="' + prefs.overlayFontSize + '" id="range-overlay-size" style="width:160px"></div></div>' +
@@ -1814,6 +1847,276 @@
     );
 
     bindSettings();
+    paintHostCard();
+  }
+
+  /* ---------- 运行环境 / 宿主适配 ---------- */
+  function browserLabel() {
+    var ua = navigator.userAgent;
+    if (/Edg\//.test(ua)) return "Edge";
+    if (/OPR\//.test(ua)) return "Opera";
+    if (/Firefox\//.test(ua)) return "Firefox";
+    if (/Chrome\//.test(ua)) return "Chrome";
+    if (/Safari\//.test(ua)) return "Safari";
+    return "浏览器";
+  }
+
+  function paintHostCard() {
+    var body = $("#host-card-body");
+    if (!body) return;
+
+    var host = window.XPlayerHost;
+    var pwa = window.XPlayerPWA;
+
+    if (!host) {
+      body.innerHTML =
+        '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-desc">' +
+        "宿主适配层（js/host.js）没有加载，运行环境未知。</span></div></div>";
+      return;
+    }
+
+    var st = host.state;
+    if (st.kind === "xshell" && !st.info && !st.error) {
+      host.ready.then(function () {
+        if (app.route.name === "settings") paintHostCard();
+      });
+      return;
+    }
+
+    var runtime =
+      st.kind === "xshell"
+        ? "XShell " + escapeHtml(st.shellVersion || "") + " · 桌面宿主"
+        : st.kind === "file"
+          ? "本地文件（file://）· 无 Service Worker"
+          : browserLabel() + " · 浏览器";
+
+    var chips = host
+      .capabilities()
+      .map(function (cap) {
+        return (
+          '<span class="host-chip ' + (cap.available ? "is-ok" : "is-missing") + '" title="' +
+          (cap.available ? "可用" : "当前宿主不提供 " + cap.name + "（需 XShell v0.2）") + '">' +
+          escapeHtml(cap.label) + "</span>"
+        );
+      })
+      .join("");
+
+    var canPick = host.has("fs.dir.pick");
+    var rows = "";
+
+    rows +=
+      '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">运行方式</span>' +
+      '<span class="settings-row-desc">' + escapeHtml(runtime) + "</span></div></div>";
+
+    rows +=
+      '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">宿主能力</span>' +
+      '<div class="host-chips">' + chips + "</div>" +
+      '<span class="settings-row-desc">' +
+      (canPick
+        ? "已可直读本地目录：在壳里选择一次音乐文件夹，重启后授权仍然有效。"
+        : "当前宿主不支持直读目录；桌面版需要 XShell v0.2（fs.dir.pick / media.open / win.create）。") +
+      "</span></div>" +
+      (canPick
+        ? '<div class="settings-actions"><button type="button" class="btn btn-sm" id="btn-host-pick">选择音乐目录</button></div>'
+        : "") +
+      "</div>";
+
+    if (st.kind === "xshell") {
+      var missing = [];
+      if (!host.hasPerm("fs.dir.external")) missing.push("fs.dir.external（直读音乐目录）");
+      if (!host.hasPerm("window.frameless")) missing.push("window.frameless（隐藏系统标题栏）");
+      if (missing.length) {
+        rows +=
+          '<div class="settings-row is-broken"><div class="settings-row-info">' +
+          '<span class="settings-row-title">权限待批准</span>' +
+          '<span class="settings-row-warn">壳里还缺：' + escapeHtml(missing.join("、")) +
+          "。托盘面板 → 音匣 → 检查更新 → 批准后重新打开应用。</span></div></div>";
+      }
+      var grantText = "未授权";
+      try {
+        var savedGrant = JSON.parse(localStorage.getItem("xplayer.libGrant") || "null");
+        if (savedGrant && savedGrant.grant_id) grantText = "已授权 · " + (savedGrant.display_path || savedGrant.label || savedGrant.grant_id);
+      } catch (e) { /* 忽略 */ }
+      rows +=
+        '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">曲库授权</span>' +
+        '<span class="settings-row-desc">' + escapeHtml(grantText) + (host.hasPerm("fs.dir.external") ? "（一次授权，重启自动恢复）" : "（需要先批准 fs.dir.external）") + "</span></div></div>";
+    }
+
+    if (pwa) {
+      var installText;
+      var installBtn = "";
+      var inShell = typeof pwa.inShell === "function" && pwa.inShell();
+      if (pwa.state.standalone) {
+        installText = "已作为独立应用运行，界面与曲库缓存都会离线可用。";
+      } else if (pwa.state.canInstall) {
+        installText = "可以安装到桌面 / 开始菜单，像普通应用一样启动。";
+        installBtn =
+          '<div class="settings-actions"><button type="button" class="btn btn-sm" id="btn-pwa-install">安装到桌面</button></div>';
+      } else if (inShell) {
+        installText = "由 XShell 托管，安装入口在壳的面板里，不需要浏览器安装。";
+      } else {
+        installText = "用 Chrome / Edge 打开本页可安装到桌面；装好后可从开始菜单启动。";
+      }
+      rows +=
+        '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">安装</span>' +
+        '<span class="settings-row-desc">' + escapeHtml(installText) + "</span></div>" + installBtn + "</div>";
+    }
+
+    body.innerHTML = rows;
+
+    var pick = $("#btn-host-pick");
+    if (pick) {
+      pick.addEventListener("click", function () {
+        pick.disabled = true;
+        host
+          .pickDir("音乐库", "ro")
+          .then(function (grant) {
+            if (!grant || grant.cancelled) {
+              toast("已取消选择目录", { type: "warn" });
+              return;
+            }
+            toast("已授权「" + (grant.display_path || grant.label || grant.grant_id) + "」", { type: "success" });
+          })
+          .catch(function (err) {
+            toast("选择目录失败：" + (err.code || "EERROR") + " " + (err.message || ""), { type: "error" });
+          })
+          .then(function () {
+            pick.disabled = false;
+          });
+      });
+    }
+
+    var install = $("#btn-pwa-install");
+    if (install) {
+      install.addEventListener("click", function () {
+        pwa.install();
+      });
+    }
+  }
+
+  /* ---------- 无边框窗口：自绘标题栏 ---------- */
+  function setupTitlebar() {
+    var bar = document.getElementById("app-titlebar");
+    if (!bar) return;
+    var host = window.XPlayerHost;
+    var frameless = document.documentElement.getAttribute("data-frameless") === "1";
+    bar.hidden = !frameless;
+    if (!frameless || bar.dataset.bound === "1") return;
+    bar.dataset.bound = "1";
+
+    function callHost(method) {
+      if (host && typeof host[method] === "function") {
+        host[method]().catch(function (err) {
+          toast("窗口操作失败：" + (err && err.message ? err.message : err), { type: "error" });
+        });
+      }
+    }
+
+    bar.addEventListener("mousedown", function (e) {
+      if (e.button !== 0) return;
+      if (e.target.closest && e.target.closest(".titlebar-btn")) return;
+      e.preventDefault();
+      if (host && typeof host.startDrag === "function") host.startDrag().catch(function () {});
+    });
+
+    bar.addEventListener("dblclick", function (e) {
+      if (e.target.closest && e.target.closest(".titlebar-btn")) return;
+      callHost("toggleMaximize");
+    });
+
+    var min = $("#tb-min");
+    if (min) min.addEventListener("click", function () { callHost("minimize"); });
+    var max = $("#tb-max");
+    if (max) max.addEventListener("click", function () { callHost("toggleMaximize"); });
+    var close = $("#tb-close");
+    if (close) close.addEventListener("click", function () { callHost("closeWindow"); });
+  }
+
+  /* ---------- 桌面歌词浮层（win.create + ev.publish） ---------- */
+  var LYRIC_HOTKEY = "Ctrl+Alt+O";
+
+  function findLyricWindow() {
+    var host = window.XPlayerHost;
+    if (!host || !host.has("win.list")) return Promise.resolve(null);
+    return host.listWindows().then(function (list) {
+      for (var i = 0; i < list.length; i += 1) {
+        if (String(list[i].window_id || "").indexOf("overlay:lyric") === 0) return list[i];
+      }
+      return null;
+    }).catch(function () { return null; });
+  }
+
+  function ensureLyricHotkey() {
+    var host = window.XPlayerHost;
+    if (!host || !host.has("hotkey.bind")) return Promise.resolve(false);
+    return host.listHotkeys().then(function (list) {
+      var has = (list || []).some(function (b) { return b.action === "toggle-lyric-edit"; });
+      if (has) return true;
+      return host.bindHotkey(LYRIC_HOTKEY, "toggle-lyric-edit", "歌词窗编辑/穿透").then(function () { return true; });
+    }).catch(function () { return false; });
+  }
+
+  function openLyricWindow() {
+    var host = window.XPlayerHost;
+    if (!host || !host.has("win.create")) {
+      toast("桌面歌词需要 XShell v0.2 与 win.overlay 权限", { type: "warn" });
+      return Promise.resolve(false);
+    }
+    // 先绑热键（浮层启动时会检测它是否可用，决定要不要进入「锁定 + 穿透」）
+    return ensureLyricHotkey()
+      .then(function () { return findLyricWindow(); })
+      .then(function (existing) {
+        if (existing) return host.setOverlay(existing.window_id, { visible: true }).then(function () { return true; });
+        var w = 720;
+        var h = 180;
+        var dpr = window.devicePixelRatio || 1;
+        var x = Math.round(((screen.availWidth - w) / 2) * dpr);
+        var y = Math.round((screen.availHeight - h - 96) * dpr);
+        return host.openOverlay("lyric", "overlay.html", {
+          width: w,
+          height: h,
+          x: x,
+          y: y,
+          transparent: true,
+          topmost: true,
+          frameless: true,
+          skip_taskbar: true,
+          click_through: false,
+          resizable: true
+        });
+      })
+      .catch(function (err) {
+        toast("打开歌词窗失败：" + (err.code || "EERROR") + " " + (err.message || ""), { type: "error" });
+        return false;
+      });
+  }
+
+  function closeLyricWindow() {
+    var host = window.XPlayerHost;
+    if (!host || !host.has("win.close")) return Promise.resolve(false);
+    return findLyricWindow().then(function (w) {
+      if (!w) return false;
+      return host.closeOverlay(w.window_id).then(function () { return true; });
+    }).catch(function () { return false; });
+  }
+
+  /* ---------- 无边框窗口：边缘拖拽改尺寸 ---------- */
+  function setupResizeFrame() {
+    var frame = document.getElementById("resize-frame");
+    if (!frame) return;
+    var host = window.XPlayerHost;
+    var frameless = document.documentElement.getAttribute("data-frameless") === "1";
+    frame.hidden = !frameless;
+    if (!frameless || frame.dataset.bound === "1") return;
+    frame.dataset.bound = "1";
+    frame.addEventListener("mousedown", function (e) {
+      var node = e.target && e.target.closest ? e.target.closest(".rf") : null;
+      if (!node) return;
+      e.preventDefault();
+      if (host && typeof host.startResize === "function") {
+        host.startResize(node.dataset.dir || "south_east").catch(function () {});
+      }
+    });
   }
 
   function bindSettings() {
@@ -1823,7 +2126,17 @@
         app.preferences[key] = !app.preferences[key];
         btn.setAttribute("aria-checked", app.preferences[key] ? "true" : "false");
         if (key === "desktopLyric") {
-          toast(app.preferences.desktopLyric ? "桌面歌词窗已启用" : "桌面歌词窗已关闭", { type: "success" });
+          if (app.preferences.desktopLyric) {
+            openLyricWindow().then(function (ok) {
+              if (!ok) {
+                app.preferences.desktopLyric = false;
+                if (app.route.name === "settings") renderSettingsView();
+              }
+            });
+          } else {
+            closeLyricWindow();
+            toast("桌面歌词窗已关闭", { type: "success" });
+          }
         }
       });
     });
@@ -1859,6 +2172,21 @@
     var addBtn = $("#btn-add-dir");
     if (addBtn) {
       addBtn.addEventListener("click", function () {
+        var library = window.XPlayerLibrary;
+        if (library && library.supported) {
+          library.choose()
+            .then(function (res) {
+              if (!res || res.cancelled) {
+                toast("未选择文件夹", { type: "warn" });
+                return;
+              }
+              toast("已载入 " + res.count + " 首本地歌曲", { type: "success" });
+            })
+            .catch(function (err) {
+              toast("载入失败：" + (err && err.message ? err.message : err), { type: "error" });
+            });
+          return;
+        }
         openDialog({
           title: "添加曲库文件夹",
           renderBody: function (body) {
@@ -1893,10 +2221,21 @@
       });
     }
 
+    var startupSelect = $("#select-startup");
+    if (startupSelect) {
+      startupSelect.value = getStartupMode();
+      startupSelect.addEventListener("change", function () {
+        setStartupMode(startupSelect.value);
+        var labels = { last: "记住上次", main: "完整界面", mini: "迷你播放器" };
+        toast("下次启动将打开：" + (labels[startupSelect.value] || startupSelect.value), { type: "success" });
+      });
+    }
+
     var sizeRange = $("#range-overlay-size");
     if (sizeRange) {
       sizeRange.addEventListener("input", function () {
         app.preferences.overlayFontSize = Number(sizeRange.value);
+        try { localStorage.setItem("xplayer.overlayFontSize", sizeRange.value); } catch (e) {}
         var desc = sizeRange.closest(".settings-row").querySelector(".settings-row-desc");
         desc.textContent = "当前 " + sizeRange.value + "px（范围 24–72）";
         $("#mini-overlay-host").style.setProperty("--overlay-font-base", sizeRange.value + "px");
@@ -1907,6 +2246,7 @@
     if (styleSelect) {
       styleSelect.addEventListener("change", function () {
         app.preferences.overlayStyle = styleSelect.value;
+        try { localStorage.setItem("xplayer.overlayStyle", styleSelect.value); } catch (e) {}
       });
     }
 
@@ -2442,6 +2782,34 @@
     renderCurrentView();
     renderPlaybar();
     renderMiniOverlay();
+
+    // PWA 安装 / 更新状态变化时刷新设置页里的「运行环境」卡片
+    window.addEventListener("xplayer:pwa", function () {
+      if (app.route.name === "settings") paintHostCard();
+    });
+
+    // 从 localStorage 恢复歌词窗偏好（overlay.html 也读同一份）
+    try {
+      var savedFont = parseInt(localStorage.getItem("xplayer.overlayFontSize"), 10);
+      if (savedFont >= 24 && savedFont <= 72) app.preferences.overlayFontSize = savedFont;
+      var savedStyle = localStorage.getItem("xplayer.overlayStyle");
+      if (savedStyle === "single-line" || savedStyle === "two-line") app.preferences.overlayStyle = savedStyle;
+    } catch (e) { /* 忽略 */ }
+
+    window.addEventListener("xplayer:close-overlay", function () {
+      app.preferences.desktopLyric = false;
+      closeLyricWindow();
+      if (app.route.name === "settings") renderSettingsView();
+    });
+
+    // 壳能力探测完成后（异步）再决定是否启用自绘标题栏 / 刷新环境卡片
+    setupTitlebar();
+    setupResizeFrame();
+    window.addEventListener("xplayer:host", function () {
+      setupTitlebar();
+      setupResizeFrame();
+      if (app.route.name === "settings") paintHostCard();
+    });
   }
 
   boot();

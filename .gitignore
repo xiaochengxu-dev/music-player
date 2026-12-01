@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.tmp_*
+
+# 发布时由 webhook 流水线注入，不入库
+web/build.json
+
+# 本地/工具的临时产物，不属于站点源码
+backups/
+.trae-html-share-packages/
+.screenshots/.tmp/

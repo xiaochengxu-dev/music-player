@@ -1,0 +1,185 @@
+# 音匣 XPlayer
+
+本地音乐播放器的**高保真界面原型 + PWA + XShell 宿主适配层**。纯静态（HTML/CSS/JS），无构建步骤。
+
+- 界面：曲库 / 专辑 / 艺术家 / 歌单 / 正在播放 / 设置，虚拟滚动、播放条、队列抽屉、桌面歌词预览；
+- PWA：可安装到桌面、断网可用（manifest + Service Worker + 图标 + 离线页）；
+- XShell 接入：同一份 manifest 声明壳权限，`js/host.js` 做能力探测，`host-check.html` 可逐项自检。
+
+> 当前曲库数据来自 `web/js/mock.js`（静态演示数据），播放引擎尚未接入；
+> 完整产品规划见 `docs/音乐播放器-可行性与架构建议.md`。
+
+**线上地址：<https://music-player.xiaozhai.dev/>**（mf01 静态托管，Cloudflare → 香港泛域入口）。
+
+## 快速开始
+
+```powershell
+pwsh tools/serve.ps1              # 默认 http://127.0.0.1:8787/
+python tools/serve.py --port 8788 # 端口被占用时换一个
+```
+
+打开 <http://127.0.0.1:8787/>。需要 Python 3（脚本会把 `.webmanifest` 映射为正确 MIME）。
+
+## 部署（生产）
+
+生产站跑在 mf01 的 `~/zhai-demo/nginx/html/music-player/`，vhost 是 `90-music-player.conf`（源文件在本仓库 `deploy/xiaozhai/`）。
+
+**正常发布 = 直接 push**，没有别的步骤：
+
+```
+git push origin main
+  → GitHub webhook（https://webhook.xiaozhai.dev/hooks/github）
+  → mf01 上的 webhook 服务：HMAC 校验 → 入队 → 串行执行本仓库的发布流水线
+  → fetch 这个 commit → 校验 → 注入 build-id → rsync → nginx reload（改了 vhost 才 reload）
+  → 线上自校验（build.json / sw.js VERSION / 首页 / manifest）
+```
+
+- 流水线定义在 **`xiaozhai-dev/webhook`** 仓库的 `projects/music-player.sh`，改发布步骤去那边改；
+- 发布失败的作业不会动线上，日志在 mf01 `~/webhook/logs/jobs/`（`bash ~/webhook/bin/ctl.sh status` 看队列）；
+- 校验门禁：`node --check` 全部 JS、manifest 必须是合法 JSON、`sw.js` 预缓存清单里的文件必须都存在。任一条不过就**不发布**。
+
+手动兜底（webhook 服务挂了 / 本地调试）仍然可用旧脚本：
+
+```powershell
+pwsh tools/deploy-xiaozhai.ps1            # 打包 web/ → scp → 解压 → nginx -t/reload → 公网校验
+pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件
+```
+
+链路：Cloudflare DNS → 香港 `190.92.241.251:443` → frps `20072` → mf01 `zhai-frpc` → `zhai-demo-router:8088` 按 Host 分发。
+**新增一级子域不用改 DNS / 香港 / frp，只改 mf01 的 router 配置**（见 `D:\xiaozhai.dev\qcloud\xiaozhai-dev`）。
+
+缓存口径：`css/js/图标` 不带内容哈希，服务器统一 `no-cache`；SW 与 manifest 同样 `no-cache`；离线缓存由站内 `sw.js` 负责。
+
+### build-id：发布后浏览器自己换到新版
+
+每次发布会注入一个 build-id（`20261201T031858Z-16d9e0c` 形式，时间 + commit 短 sha），落在三处：
+
+| 位置 | 作用 |
+|---|---|
+| `build.json` | 线上当前构建（`Cache-Control: no-store`，SW **不拦截**） |
+| `sw.js` 的 `const VERSION` | 缓存名随 build-id 变，旧缓存在新 SW activate 时清掉 |
+| 各页面 `<meta name="build-id">` | 页面自证版本（本地开发是 `__BUILD_ID__`，前端跳过轮询） |
+
+`js/pwa.js` 每 60 秒（以及标签页重新获得焦点时）比对一次 `build.json` 与页面 meta：
+**后台标签页直接刷新；前台弹「新版本已发布，3 秒后自动刷新」（可点「稍后」）**。
+刷新前会先让新 SW 接管，避免导航命中旧壳白刷一轮；用 `sessionStorage` 记尝试次数，防止「旧页面 ↔ 新 build」来回刷。
+
+## 放你自己的音乐（File API）
+
+1. 打开应用 → 设置 → **曲库目录 → 选择音乐文件夹**；
+2. 选 `D:\Music` 这类目录，曲目按「上一层 = 艺术家、本层 = 专辑、文件名 = 标题」建索引，双击即播（FLAC / MP3 / M4A / OGG / WAV…）；
+3. 播放走真实 `<audio>`（拖动进度、音量、上一首/下一首、循环、随机都生效），没有真实音源的 demo 曲目仍用假时钟，方便看界面。
+
+- **在 XShell v0.2 里**：点「选择音乐文件夹」会弹壳的系统目录框，选完把 `grant_id` 记在本地，**重启自动恢复**（目录被移走 / 授权被撤销时自动清掉）；
+- **在浏览器里**：走 `<input webkitdirectory>`，File 句柄不跨会话，每次启动要重选一次。
+
+播放层按 `track.src`（Blob）或 `track.grant + track.rel`（壳 `media.open`）分流，两条来源的 UI 完全一致。
+已装旧版应用需要先：托盘面板 → 音匣 → **检查更新** → 批准 `fs.dir.external` 等新增权限。
+
+## 安装为 PWA
+
+1. 用 Chrome / Edge 打开上面的地址（HTTPS 或 localhost）；
+2. 点地址栏的安装图标，或左下角提示条里的「安装」；
+3. 之后断网也能从开始菜单打开（应用壳已被 Service Worker 缓存）。
+
+## 启动时打开哪个界面
+
+设置 → 播放 → **启动时打开**：
+
+- **记住上次**（默认）：上次停在完整界面 / 迷你播放器，下次开哪个；
+- **完整界面** / **迷你播放器**：固定一个（迷你界面里点「完整界面」可切回来，不会来回跳）。
+
+## 桌面歌词（XShell v0.2）
+
+- 设置 → 歌词 → **启用桌面歌词窗**：壳里调用 `win.create` 开一个透明、置顶、不进任务栏/Alt+Tab 的浮层（`overlay.html`）；
+- 首次打开进入编辑态 8 秒（拖动 / 调字号 / 关闭），之后自动锁定并**点击穿透**；
+- 全局快捷键 **`Ctrl+Alt+O`** 随时切换编辑 / 穿透（焦点在别的应用里也能按）；壳另外保留 `Ctrl+Alt+L` 作为穿透总开关（逃生舱）；
+- 同步：主窗口用 `ev.publish`（topic `xplayer.sync`）推播放状态 + 歌词，浮层按钮反向发 `overlay-cmd`；
+- 位置按壳的 `overlay_prefs` 持久化（物理像素），重启恢复；
+- 需要权限：`win.overlay` + `hotkey.global`。
+
+## 窗口外观（XShell v0.2）
+
+- 批准 `window.frameless` 后，系统标题栏换成应用内 32px 自绘栏：品牌图标 + 「音匣 XPlayer」+ 最小化 / 最大化 / 关闭；
+- 拖拽标题栏走壳的 `drag_window()`（网页里 `window.moveTo` 在 WebView2 不可靠）；
+- 窗口四边/四角有 8 个透明热区，拖拽改尺寸走 `start_resize` → tao `drag_resize_window`；
+- 壳会用 manifest 里缓存的 192/512 PNG 设置窗口图标，Alt+Tab / 任务栏不再是默认图标；
+- 新桥能力 `win.chrome`（权限 `window.frameless`）：`minimize` / `toggle_maximize` / `close` / `start_drag`；
+- 迷你播放器同样支持无边框：标题栏拖拽、最小化、关闭都走壳。
+
+## 秒开
+
+- Service Worker 把**导航**改成「缓存优先 + 后台更新」：本机有应用壳时立刻返回，不再等香港入口的 RTT（弱网下原来还要等 4s 超时）；
+- 静态资源仍走 stale-while-revalidate，发布后后台自动更新，下次打开即最新；
+- 需要「这次发布立刻生效」时，把 `web/sw.js` 的 `VERSION` +1（会清掉旧缓存）。
+
+## 装进 XShell
+
+1. 直接装线上地址（本地调试时再起 `pwsh tools/serve.ps1`）；
+2. XShell 面板 → 安装应用 → 填 `https://music-player.xiaozhai.dev/`（本地调试用 `http://127.0.0.1:8787/`）。壳会自动发现 `<link rel="manifest">`；
+3. 审批页批准 `fs.dir.external`（直读音乐目录）、`win.overlay`（歌词浮层）、`window.frameless`（自绘标题栏）、
+   `hotkey.global`（歌词窗编辑/穿透快捷键），以及 `notify` / `clipboard`；
+4. 打开设置页可看到「运行环境」卡片；点「接入自检」进入 `host-check.html` 验证能力与错误码。
+
+> 直读本地曲库、音频流播放、桌面歌词浮层需要 XShell v0.2 的 R1–R5，
+> 见 `docs/XShell-v0.2-能力扩展需求文档.md` 与 `docs/PWA与XShell接入方案.md`。
+
+## 目录
+
+```
+web/
+  index.html  mini.html  overlay.html  host-check.html
+  manifest.webmanifest   PWA 清单 + x_shell 权限声明
+  sw.js                  Service Worker（应用壳预缓存 / 导航 network-first / 静态 SWR）
+  offline.html           离线兜底页
+  js/  app.js  mock.js  mini.js  host.js  pwa.js
+  css/ tokens.css  app.css  mini.css
+  icons/                 icon.svg + 192/512/maskable/apple-touch PNG
+tools/
+  serve.py  serve.ps1        本地静态服务
+  gen_icons.py               生成 PWA 图标（需要 Pillow）
+  deploy-xiaozhai.ps1        发布到 https://music-player.xiaozhai.dev
+deploy/xiaozhai/
+  90-music-player.conf       mf01 上的 nginx vhost 源文件
+docs/
+  PWA与XShell接入方案.md      PWA 实现 + 壳接入步骤 / 验收清单
+  XShell-v0.2-能力扩展需求文档.md  壳侧待实现能力（R1–R9）
+  音乐播放器-可行性与架构建议.md
+  播放器-UI设计文档.md
+.screenshots/            验证截图
+```
+
+## 文档
+
+- [PWA 与 XShell 接入方案](docs/PWA与XShell接入方案.md)
+- [XShell v0.2 能力扩展需求文档](docs/XShell-v0.2-能力扩展需求文档.md)
+- [播放器可行性与架构建议](docs/音乐播放器-可行性与架构建议.md)
+- [播放器 UI 设计文档](docs/播放器-UI设计文档.md)
+
+## 验证记录
+
+- `node --check` 覆盖全部脚本（app / mock / mini / host / pwa / sw）通过；
+- Service Worker 注册成功，应用壳 20 个资源预缓存；杀掉本地服务后 reload 仍完整渲染；
+- 设置页「运行环境」在浏览器里正确显示 5 项壳能力缺失；自检页的错误码路径（`EUNSUPPORTED` / 通知权限）可复现；
+- 线上（2026-12-01 发布）：`https://music-player.xiaozhai.dev/` → 200；`/manifest.webmanifest` → `application/manifest+json` + `no-cache`；`/sw.js` → 200 + `no-cache`；未知路径 404；
+- 线上 SW 预缓存有实证：router access log 里 `/sw.js` 之后跟着应用壳资源，请求 referer 均为 `https://music-player.xiaozhai.dev/sw.js`；真实浏览器里 `host-check.html` 显示「Service Worker 已接管」；
+- 本地曲库自检：合成 2.5s WAV → `XPlayerLibrary.load([file])` → `audio.src=blob:`、`readyState=4`、`duration=2.50`、`state.durationMs=2500`；
+- 壳模式自检（模拟 XShell v0.2 宿主）：grant 扫描出 2 首 → 艺术家/专辑正确 → `media.open` 异步换 URL → `readyState=4`、播放状态与时长同步；
+- XShell v0.2.0 已构建并重启：`win.chrome`（含 8 方向 `start_resize`）、窗口图标、持久 grant、`win.create`/`ev.publish` 可用；
+- 桌面歌词接线：`win.create` 浮层 + `ev.publish(xplayer.sync)` 状态/歌词同步 + `Ctrl+Alt+O` 编辑/穿透 + 关闭命令回主窗；
+- 旧版应用需在面板「检查更新」批准新增权限（`fs.dir.external` / `win.overlay` / `window.frameless` / `hotkey.global`）。
+- 截图见 `.screenshots/`（`pwa-home` / `pwa-settings` / `pwa-offline` / `pwa-host-check` / `pwa-mini` / `pwa-overlay` / `live-home` / `live-settings` / `live-host-check`）。
+
+## 截图
+
+![曲库](.screenshots/pwa-home.png)
+
+![设置 · 运行环境](.screenshots/pwa-settings.png)
+
+![XShell 接入自检](.screenshots/pwa-host-check.png)
+
+![线上生产站](.screenshots/live-home.png)
+
+## 许可
+
+仅用于原型演示；参考实现见各自仓库。

@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <!-- 发布时由流水线替换成真实 build-id；本地开发保持 __BUILD_ID__（前端会跳过版本轮询） -->
+  <meta name="build-id" content="__BUILD_ID__">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>XShell 接入自检 — 音匣</title>
+  <meta name="theme-color" content="#0B0C0E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="stylesheet" href="css/tokens.css">
+  <style>
+    html { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--bg-base);
+      color: var(--text-1);
+      font-family: var(--font-ui);
+      font-size: var(--t-body-size);
+      line-height: var(--t-body-lh);
+      user-select: text;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; padding: var(--s-6) var(--s-5) var(--s-8); display: grid; gap: var(--s-4); }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+    .back { color: var(--text-2); text-decoration: none; font-size: var(--t-small-size); }
+    .back:hover { color: var(--accent); }
+    h1 { margin: 0; font-size: var(--t-h1-size); font-weight: var(--t-h1-w); }
+    .lead { margin: var(--s-1) 0 0; color: var(--text-2); font-size: var(--t-small-size); }
+    .card { background: var(--bg-elev-1); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+    .card-head { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+    .card-title { font-size: var(--t-h2-size); font-weight: var(--t-h2-w); margin: 0; }
+    .card-body { padding: var(--s-4); display: grid; gap: var(--s-3); }
+    .kv { display: grid; grid-template-columns: 128px 1fr; gap: var(--s-2) var(--s-4); font-size: var(--t-small-size); }
+    .kv dt { color: var(--text-3); }
+    .kv dd { margin: 0; color: var(--text-1); word-break: break-all; }
+    .pill { display: inline-flex; align-items: center; gap: var(--s-1); padding: 1px var(--s-2); border-radius: 999px; border: 1px solid var(--line); font-size: var(--t-micro-size); color: var(--text-3); }
+    .pill.ok { color: var(--success); border-color: rgba(61, 220, 151, 0.35); background: var(--success-soft); }
+    .pill.miss { color: var(--text-3); border-style: dashed; }
+    .caps { display: grid; gap: var(--s-2); }
+    .cap-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); font-size: var(--t-small-size); padding: var(--s-2) 0; border-bottom: 1px solid var(--line-subtle); }
+    .cap-row:last-child { border-bottom: 0; }
+    .cap-name { color: var(--text-1); display: flex; align-items: center; gap: var(--s-2); }
+    .cap-id { font-family: var(--font-mono); font-size: var(--t-micro-size); color: var(--text-3); }
+    .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0 var(--s-3); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--bg-elev-2); color: var(--text-1); font: inherit; font-size: var(--t-small-size); cursor: pointer; }
+    .btn:hover:not(:disabled) { background: var(--bg-elev-3); }
+    .btn:disabled { opacity: 0.38; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); font-weight: var(--t-weight-semibold); }
+    .btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .banner { padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r-sm); background: var(--bg-elev-2); font-size: var(--t-small-size); color: var(--text-2); }
+    .banner.warn { border-left-color: var(--warn); }
+    .log { font-family: var(--font-mono); font-size: var(--t-caption-size); max-height: 260px; overflow: auto; display: grid; gap: 2px; background: var(--bg-base); border: 1px solid var(--line-subtle); border-radius: var(--r-sm); padding: var(--s-3); }
+    .log-line { display: grid; grid-template-columns: 68px 64px 1fr; gap: var(--s-2); white-space: pre-wrap; word-break: break-word; }
+    .log-time { color: var(--text-3); }
+    .log-tag { font-weight: 700; }
+    .log-tag.ok { color: var(--success); }
+    .log-tag.err { color: var(--danger); }
+    .log-tag.warn { color: var(--warn); }
+    .log-tag.info { color: var(--text-3); }
+    .hint { font-size: var(--t-caption-size); color: var(--text-3); }
+    .steps { margin: 0; padding-left: 1.2em; color: var(--text-2); font-size: var(--t-small-size); display: grid; gap: var(--s-1-5); }
+    audio { width: 100%; margin-top: var(--s-2); }
+    code { font-family: var(--font-mono); font-size: 0.92em; background: var(--bg-elev-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="top">
+        <a class="back" href="index.html">&#8592; 返回播放器</a>
+        <span class="pill" id="env-pill">检测中</span>
+      </div>
+      <h1>XShell 接入自检</h1>
+      <p class="lead">逐项点一遍，确认壳能力、授权与降级路径都符合预期。所有调用都经桥的真实校验链，失败会显示错误码。</p>
+    </header>
+
+    <div class="banner" id="mode-banner" hidden></div>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">运行环境</h2><span class="hint">sys.info / navigator</span></div>
+      <div class="card-body"><dl class="kv" id="env-kv"></dl></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">能力探测</h2><span class="hint">sys.info.caps</span></div>
+      <div class="card-body">
+        <div class="caps" id="caps"></div>
+        <p class="hint">判据一律是「能力名是否存在」，不是版本号比较。v0.1 的壳没有 caps 字段（一律按缺失处理）；v0.2 起按清单判断。</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">目录与播放</h2><span class="hint" id="sel-status">未选择目录</span></div>
+      <div class="card-body">
+        <div class="actions">
+          <button class="btn primary" type="button" id="btn-pick">选择音乐目录</button>
+          <button class="btn" type="button" id="btn-list" disabled>列出目录</button>
+          <button class="btn" type="button" id="btn-read" disabled>读文件头 256KB</button>
+          <button class="btn" type="button" id="btn-play" disabled>用 &lt;audio&gt; 播放</button>
+        </div>
+        <div id="list-out" class="hint">选中目录后，这里会显示前 12 个条目。</div>
+        <div id="read-out" class="hint"></div>
+        <audio id="audio" controls preload="none"></audio>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">系统集成</h2><span class="hint">notify / ev.publish</span></div>
+      <div class="card-body">
+        <div class="actions">
+          <button class="btn" type="button" id="btn-notify">发送系统通知</button>
+          <button class="btn" type="button" id="btn-event">广播事件（ev.publish）</button>
+        </div>
+        <p class="hint">事件通道用于主窗口 → 桌面歌词窗的同步；壳在 v0.2 才提供。通知走 WebView2 的权限处理器，需已批准 manifest 的 notify。</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">调用日志</h2>
+        <button class="btn" type="button" id="btn-clear">清空</button>
+      </div>
+      <div class="card-body"><div class="log" id="log"></div></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">怎么装进 XShell</h2></div>
+      <div class="card-body">
+        <ol class="steps">
+          <li>正式入口：<code>https://music-player.xiaozhai.dev/</code>（mf01 静态托管，走香港泛域入口）；本地调试可 <code>pwsh tools/serve.ps1</code> 起 <code>http://127.0.0.1:8787/</code>。</li>
+          <li>XShell 面板 → 安装应用 → 填上面的 URL。壳会自动发现页面里的 <code>&lt;link rel="manifest"&gt;</code>。</li>
+          <li>安装审批页批准 <code>fs.dir.external</code>（直读音乐目录）、<code>win.overlay</code>（歌词浮层）、<code>window.frameless</code>（自绘标题栏）。</li>
+          <li>已装过的应用：托盘面板 → 音匣 → <b>检查更新</b> → 批准新增权限 → 重新打开应用。</li>
+          <li>装好后回到本页：能力探测应显示新能力可用，再逐项点上面的按钮验证。</li>
+        </ol>
+      </div>
+    </section>
+  </div>
+
+  <script src="js/host.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var host = window.XPlayerHost;
+      var $ = function (id) { return document.getElementById(id); };
+      var grant = null;
+      var lastItems = [];
+      var audio = $("audio");
+
+      function stamp() {
+        return new Date().toLocaleTimeString("zh-CN", { hour12: false });
+      }
+
+      function log(kind, title, detail) {
+        var line = document.createElement("div");
+        line.className = "log-line";
+        var time = document.createElement("span");
+        time.className = "log-time";
+        time.textContent = stamp();
+        var tag = document.createElement("span");
+        tag.className = "log-tag " + kind;
+        tag.textContent = kind === "ok" ? "OK" : kind === "err" ? "ERR" : kind === "warn" ? "WARN" : "INFO";
+        var msg = document.createElement("span");
+        msg.textContent = title + (detail ? " · " + detail : "");
+        line.appendChild(time);
+        line.appendChild(tag);
+        line.appendChild(msg);
+        var box = $("log");
+        box.appendChild(line);
+        box.scrollTop = box.scrollHeight;
+      }
+
+      function errText(err) {
+        if (!err) return "未知错误";
+        return (err.code || "EERROR") + " · " + (err.message || String(err));
+      }
+
+      function pill(ok) {
+        var span = document.createElement("span");
+        span.className = "pill " + (ok ? "ok" : "miss");
+        span.textContent = ok ? "可用" : "缺失";
+        return span;
+      }
+
+      function renderEnv() {
+        var st = host.state;
+        var kv = $("env-kv");
+        kv.textContent = "";
+        var rows = [
+          ["运行环境", host.describe() + (st.error ? "（sys.info 调用失败：" + st.error.code + "）" : "")],
+          ["能力桥", st.kind === "xshell" ? "window.__XSHELL__.call(cap, args)" : "无，走浏览器降级"],
+          ["页面来源", location.origin + location.pathname],
+          ["Service Worker", navigator.serviceWorker && navigator.serviceWorker.controller ? "已接管（离线可用）" : "未接管（首次访问或非安全上下文）"],
+          ["浏览器目录 API", st.fsAccess ? "showDirectoryPicker 可用" : "不可用"],
+          ["已批权限", (st.granted && st.granted.length ? st.granted.join("、") : "—")]
+        ];
+        rows.forEach(function (row) {
+          var dt = document.createElement("dt");
+          dt.textContent = row[0];
+          var dd = document.createElement("dd");
+          dd.textContent = row[1];
+          kv.appendChild(dt);
+          kv.appendChild(dd);
+        });
+
+        var envPill = $("env-pill");
+        envPill.className = "pill " + (st.kind === "xshell" ? "ok" : "miss");
+        envPill.textContent = st.kind === "xshell" ? "XShell" : st.kind === "file" ? "本地文件" : "浏览器";
+
+        var banner = $("mode-banner");
+        if (st.kind === "xshell") {
+          banner.hidden = true;
+        } else {
+          banner.hidden = false;
+          banner.className = "banner warn";
+          banner.textContent =
+            "当前不在 XShell 里：壳能力（目录直读 / 媒体流 / 浮层 / 事件）全部按缺失处理，" +
+            "下面会用 Chrome/Edge 的 File System Access API 做等效演示（选择目录 → 列目录 → 播放）。" +
+            "要验证真实壳能力，请按文末步骤把本页装进 XShell。";
+        }
+      }
+
+      function renderCaps() {
+        var box = $("caps");
+        box.textContent = "";
+        host.capabilities().forEach(function (cap) {
+          var row = document.createElement("div");
+          row.className = "cap-row";
+          var name = document.createElement("div");
+          name.className = "cap-name";
+          var label = document.createElement("span");
+          label.textContent = cap.label;
+          var id = document.createElement("span");
+          id.className = "cap-id";
+          id.textContent = cap.name;
+          name.appendChild(label);
+          name.appendChild(id);
+          row.appendChild(name);
+          row.appendChild(pill(cap.available));
+          box.appendChild(row);
+        });
+      }
+
+      function syncButtons() {
+        var picked = !!grant;
+        $("btn-list").disabled = !picked;
+        $("btn-read").disabled = !picked;
+        $("btn-play").disabled = !picked;
+      }
+
+      function firstAudioRel() {
+        for (var i = 0; i < lastItems.length; i += 1) {
+          var it = lastItems[i];
+          if (!it.is_dir && /[.](mp3|flac|m4a|aac|ogg|opus|wav)$/i.test(it.name)) return it.name;
+        }
+        return null;
+      }
+
+      function firstFileRel() {
+        for (var i = 0; i < lastItems.length; i += 1) {
+          if (!lastItems[i].is_dir) return lastItems[i].name;
+        }
+        return null;
+      }
+
+      function bind() {
+        $("btn-pick").addEventListener("click", function () {
+          $("btn-pick").disabled = true;
+          host.pickDir("音乐库", "ro").then(function (g) {
+            if (!g || g.cancelled) {
+              log("warn", "选择目录", "用户取消，未创建授权");
+              return;
+            }
+            grant = g;
+            lastItems = [];
+            $("sel-status").textContent = (g.display_path || g.label || g.grant_id) + " · " + g.mode;
+            log("ok", "选择目录", "grant_id=" + g.grant_id + " · display=" + (g.display_path || g.label || "-") + (g.browser ? "（浏览器降级）" : ""));
+            syncButtons();
+          }).catch(function (err) {
+            log("err", "选择目录", errText(err));
+          }).then(function () {
+            $("btn-pick").disabled = false;
+          });
+        });
+
+        $("btn-list").addEventListener("click", function () {
+          host.listDir(grant).then(function (res) {
+            lastItems = res.items || [];
+            var names = lastItems.slice(0, 12).map(function (it) { return (it.is_dir ? "[D] " : "    ") + it.name; });
+            $("list-out").textContent = lastItems.length + " 个条目（列出前 12 个）" + "\n" + names.join("\n");
+            log("ok", "列出目录", "items=" + lastItems.length);
+          }).catch(function (err) {
+            log("err", "列出目录", errText(err));
+          });
+        });
+
+        $("btn-read").addEventListener("click", function () {
+          var rel = firstFileRel();
+          if (!rel) {
+            log("warn", "读文件头", "目录里没有文件，先点「列出目录」");
+            return;
+          }
+          var started = performance.now();
+          host.readRange(grant, rel, 0, 262144).then(function (res) {
+            var head = Array.prototype.slice.call(res.bytes.slice(0, 8)).map(function (b) {
+              return ("0" + b.toString(16)).slice(-2);
+            }).join(" ");
+            $("read-out").textContent = rel + " · 读到 " + res.len + " 字节 / 共 " + res.size + " 字节 · 前 8 字节: " + head;
+            log("ok", "读文件头", rel + " · len=" + res.len + " · " + Math.round(performance.now() - started) + "ms");
+          }).catch(function (err) {
+            log("err", "读文件头", errText(err));
+          });
+        });
+
+        $("btn-play").addEventListener("click", function () {
+          var rel = firstAudioRel();
+          if (!rel) {
+            log("warn", "播放", "目录里没有音频文件，先点「列出目录」");
+            return;
+          }
+          host.openMedia(grant, rel).then(function (media) {
+            audio.src = media.url;
+            audio.play().catch(function () { /* 文件是无声数据时 play() 会失败，不影响 URL 校验 */ });
+            log("ok", "播放", rel + " · " + media.mime + " · " + media.size + " 字节 · " + media.url);
+          }).catch(function (err) {
+            log("err", "播放", errText(err));
+          });
+        });
+
+        $("btn-notify").addEventListener("click", function () {
+          host.notify("音匣 · 接入自检", "通知通道正常 · " + stamp()).then(function () {
+            log("ok", "通知", "已发送（若系统未弹出，请检查专注助手 / 通知设置）");
+          }).catch(function (err) {
+            log("err", "通知", errText(err));
+          });
+        });
+
+        $("btn-event").addEventListener("click", function () {
+          host.publish("selftest", { t: Date.now() }).then(function (res) {
+            log("ok", "广播事件", "delivered=" + (res && res.delivered != null ? res.delivered : "?"));
+          }).catch(function (err) {
+            log("err", "广播事件", errText(err));
+          });
+        });
+
+        $("btn-clear").addEventListener("click", function () {
+          $("log").textContent = "";
+        });
+      }
+
+      host.onEvent(function (topic, data) {
+        log("info", "收到事件", topic + " · " + JSON.stringify(data));
+      });
+
+      renderEnv();
+      renderCaps();
+      bind();
+      log("info", "自检页就绪", "host=" + host.state.kind);
+
+      host.ready.then(function () {
+        renderEnv();
+        renderCaps();
+        log("info", "能力探测完成", "caps=" + host.state.caps.length + (host.state.error ? " · " + host.state.error.code : ""));
+      });
+    })();
+  </script>
+</body>
+</html>

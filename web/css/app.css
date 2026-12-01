@@ -2722,3 +2722,180 @@ a {
     transform: scaleY(0.6);
   }
 }
+
+/* =========================================================
+ * 无边框窗口的自绘标题栏（壳 v0.2 + window.frameless）
+ * ========================================================= */
+.titlebar {
+  display: none;
+}
+
+html[data-frameless="1"] .titlebar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: 32px;
+  flex: none;
+  padding: 0 var(--s-2) 0 var(--s-3);
+  background: var(--bg-elev-1);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+}
+
+html[data-frameless="1"] .titlebar-brand {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  flex: none;
+}
+
+.titlebar-title {
+  font-size: var(--t-caption-size);
+  font-weight: var(--t-weight-medium);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.titlebar-drag {
+  flex: 1;
+  align-self: stretch;
+  cursor: default;
+}
+
+.titlebar-btn {
+  width: 30px;
+  height: 22px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.titlebar-btn:hover {
+  background: var(--bg-elev-3);
+  color: var(--text-1);
+}
+
+.titlebar-btn.is-close:hover {
+  background: var(--danger);
+  color: var(--text-pure);
+}
+
+/* 无边框窗口的边缘拖拽改尺寸 */
+.resize-frame {
+  display: none;
+}
+
+html[data-frameless="1"] .resize-frame {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-toast) + 1);
+  pointer-events: none;
+}
+
+.resize-frame .rf {
+  position: absolute;
+  pointer-events: auto;
+}
+
+.rf-n { top: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.rf-s { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.rf-e { right: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.rf-w { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.rf-ne { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.rf-nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.rf-se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.rf-sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+
+/* =========================================================
+ * PWA / 宿主适配层（js/pwa.js · js/host.js）
+ * ========================================================= */
+
+/* 设置页「运行环境」里的能力胶囊 */
+.host-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-1-5);
+  margin-top: var(--s-1);
+}
+
+.host-chip {
+  font-size: var(--t-micro-size);
+  line-height: 1.6;
+  padding: 1px var(--s-2);
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-elev-2);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.host-chip.is-ok {
+  color: var(--success);
+  border-color: rgba(61, 220, 151, 0.35);
+  background: var(--success-soft);
+}
+
+.host-chip.is-missing {
+  border-style: dashed;
+  color: var(--text-3);
+}
+
+/* 安装 / 更新提示条（左下角，避开播放条与 toast） */
+.pwa-banner {
+  position: fixed;
+  left: var(--s-5);
+  bottom: calc(var(--playbar-h) + var(--s-4));
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: min(560px, calc(100% - var(--s-8)));
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  border-left: var(--border-accent-w) solid var(--accent);
+  background: var(--bg-elev-2);
+  box-shadow: var(--shadow-toast);
+  color: var(--text-1);
+  font-size: var(--t-small-size);
+}
+
+.pwa-banner[hidden] {
+  display: none;
+}
+
+.pwa-banner-msg {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.pwa-banner .btn {
+  flex: none;
+}
+
+/* 离线角标：只提示“看到的是缓存”，不阻断操作 */
+.offline-chip {
+  position: fixed;
+  top: calc(var(--topbar-h, 56px) + var(--s-2));
+  right: var(--s-4);
+  z-index: var(--z-toast);
+  padding: 2px var(--s-2);
+  border-radius: 999px;
+  border: 1px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--t-micro-size);
+}
+
+.offline-chip[hidden] {
+  display: none;
+}
+

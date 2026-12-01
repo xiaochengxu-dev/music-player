@@ -2,9 +2,15 @@
 <html lang="zh-CN" data-mode="player">
 <head>
   <meta charset="UTF-8">
+  <!-- 发布时由流水线替换成真实 build-id；本地开发保持 __BUILD_ID__（前端会跳过版本轮询） -->
+  <meta name="build-id" content="__BUILD_ID__">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>迷你播放器 — 音匣</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23FF7A45'/%3E%3Cpath d='M10 17V6l8-1.6v10' stroke='%230B0C0E' stroke-width='1.9' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='7.6' cy='17' r='2.3' fill='%230B0C0E'/%3E%3Ccircle cx='15.6' cy='15.4' r='2.3' fill='%230B0C0E'/%3E%3C/svg%3E">
+  <meta name="theme-color" content="#0B0C0E">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="音匣">
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/mini.css">
 </head>
@@ -21,7 +27,20 @@
       <div class="seg" id="seg-skin"></div>
       <button type="button" class="hbtn" id="btn-popup">弹出为独立小窗</button>
       <button type="button" class="hbtn" id="btn-lyrics-win">打开歌词窗</button>
+      <button type="button" class="hbtn" id="btn-lib">选择音乐文件夹</button>
+      <button type="button" class="hbtn" id="btn-full">完整界面</button>
     </div>
+  </div>
+
+  <div class="resize-frame" id="resize-frame" aria-hidden="true">
+    <div class="rf rf-n" data-dir="north"></div>
+    <div class="rf rf-e" data-dir="east"></div>
+    <div class="rf rf-s" data-dir="south"></div>
+    <div class="rf rf-w" data-dir="west"></div>
+    <div class="rf rf-ne" data-dir="north_east"></div>
+    <div class="rf rf-nw" data-dir="north_west"></div>
+    <div class="rf rf-se" data-dir="south_east"></div>
+    <div class="rf rf-sw" data-dir="south_west"></div>
   </div>
 
   <div class="mwin" id="mwin">
@@ -66,6 +85,11 @@
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <path d="M14 4h6v6"></path><path d="M20 4l-8 8"></path>
           <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path>
+        </svg>
+      </button>
+      <button type="button" class="mtb" id="btn-min" title="最小化" aria-label="最小化">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <line x1="5" y1="12" x2="19" y2="12"></line>
         </svg>
       </button>
       <button type="button" class="mtb mtb-close" id="btn-close" title="关闭" aria-label="关闭">
@@ -172,6 +196,8 @@
   <div class="mtoast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="js/mock.js"></script>
+  <script src="js/host.js"></script>
+  <script src="js/library.js"></script>
   <script src="js/mini.js"></script>
 </body>
 </html>

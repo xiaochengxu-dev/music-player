@@ -40,6 +40,11 @@
   var params = new URLSearchParams(location.search);
   var IS_BARE = params.get("win") === "1";
 
+  // 记录「上次用的界面」，供 index.html 的启动偏好（记住上次）使用
+  try {
+    localStorage.setItem("xplayer.lastMode", "mini");
+  } catch (e) { /* 忽略 */ }
+
   try {
     var saved = JSON.parse(localStorage.getItem(LS_KEY) || "null");
     if (saved && typeof saved === "object") {
@@ -98,6 +103,66 @@
   var segTheme = document.getElementById("seg-theme");
   var segSkin = document.getElementById("seg-skin");
   var btnPopup = document.getElementById("btn-popup");
+  var btnMin = document.getElementById("btn-min");
+  var btnLib = document.getElementById("btn-lib");
+  var btnFull = document.getElementById("btn-full");
+
+  if (btnLib) {
+    btnLib.addEventListener("click", function () {
+      var library = window.XPlayerLibrary;
+      if (!library || !library.supported) {
+        toast("当前环境不支持选择文件夹");
+        return;
+      }
+      library
+        .pick()
+        .then(function (res) {
+          if (!res || res.cancelled) {
+            toast("未选择文件夹");
+            return;
+          }
+          var tracks = repo.getTracks();
+          toast("已载入 " + res.count + " 首本地歌曲");
+          if (tracks.length) {
+            player.playTrack(
+              tracks[0].id,
+              tracks.slice(0, 80).map(function (t) { return t.id; })
+            );
+          }
+        })
+        .catch(function (err) {
+          toast("载入失败：" + (err && err.message ? err.message : err));
+        });
+    });
+  }
+
+  if (btnFull) {
+    btnFull.addEventListener("click", function () {
+      location.href = "index.html?view=main";
+    });
+  }
+
+  /* 无边框窗口：边缘拖拽改尺寸 */
+  function setupResizeFrame() {
+    var frame = document.getElementById("resize-frame");
+    if (!frame) return;
+    var host = window.XPlayerHost;
+    var frameless = document.documentElement.getAttribute("data-frameless") === "1";
+    frame.hidden = !frameless;
+    if (!frameless || frame.dataset.bound === "1") return;
+    frame.dataset.bound = "1";
+    frame.addEventListener("mousedown", function (e) {
+      var node = e.target && e.target.closest ? e.target.closest(".rf") : null;
+      if (!node) return;
+      e.preventDefault();
+      if (host && typeof host.startResize === "function") {
+        host.startResize(node.dataset.dir || "south_east").catch(function () {});
+      }
+    });
+  }
+
+  setupResizeFrame();
+  window.addEventListener("xplayer:host", setupResizeFrame);
 
   /* =======================================================
    * 工具
@@ -713,6 +778,34 @@
   }
 
   function openLyricsWindow() {
+    var host = window.XPlayerHost;
+    if (host && host.has("win.create")) {
+      host
+        .listWindows()
+        .then(function (list) {
+          var existing = (list || []).filter(function (w) {
+            return String(w.window_id || "").indexOf("overlay:lyric") === 0;
+          })[0];
+          if (existing) return host.setOverlay(existing.window_id, { visible: true });
+          var dpr = window.devicePixelRatio || 1;
+          return host.openOverlay("lyric", "overlay.html", {
+            width: 720,
+            height: 180,
+            x: Math.round(((screen.availWidth - 720) / 2) * dpr),
+            y: Math.round((screen.availHeight - 180 - 96) * dpr),
+            transparent: true,
+            topmost: true,
+            frameless: true,
+            skip_taskbar: true,
+            click_through: false,
+            resizable: true
+          });
+        })
+        .catch(function (err) {
+          toast("打开歌词窗失败：" + (err && err.message ? err.message : err));
+        });
+      return;
+    }
     window.open(
       lyricsWindowUrl(),
       "xplayer-lyrics",
@@ -797,9 +890,25 @@
   });
 
   btnClose.addEventListener("click", function () {
+    var host = window.XPlayerHost;
+    if (host && host.has("win.chrome")) {
+      host.closeWindow().catch(function () {});
+      return;
+    }
     if (IS_BARE) window.close();
     else toast("原型预览：点「弹出为独立小窗」后在窗口里可关闭");
   });
+
+  if (btnMin) {
+    btnMin.addEventListener("click", function () {
+      var host = window.XPlayerHost;
+      if (host && host.has("win.chrome")) {
+        host.minimize().catch(function () {});
+      } else {
+        toast("最小化由壳提供（需要 XShell v0.2 无边框窗口）");
+      }
+    });
+  }
 
   /* =======================================================
    * 标题栏拖拽
@@ -812,6 +921,12 @@
     mwin.querySelector(".mbar").addEventListener("mousedown", function (e) {
       var node = e.target;
       if (node instanceof Element && node.closest("button")) return;
+      var host = window.XPlayerHost;
+      if (host && host.has("win.chrome")) {
+        // 无边框壳窗口：交给宿主拖拽（window.moveTo 在 WebView2 里不可靠）
+        host.startDrag().catch(function () {});
+        return;
+      }
       dragging = true;
       start = { x: e.screenX, y: e.screenY };
       try { origin = { x: window.screenX, y: window.screenY }; } catch (err) { origin = { x: 0, y: 0 }; }
