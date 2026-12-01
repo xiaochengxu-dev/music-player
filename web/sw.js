@@ -3,7 +3,7 @@
  * 这是一个没有构建步骤的多页面静态应用（index / mini / overlay / host-check），
  * 所以版本策略刻意做得很朴素，不依赖任何构建产物哈希：
  *
- *   导航 HTML           network-first（4s 超时）→ 本页缓存 → 应用壳 → offline.html
+ *   导航 HTML           缓存优先（本机有壳就秒开），4s 内后台刷新缓存 → 应用壳 → offline.html
  *   css/js/图标/清单    stale-while-revalidate：先给缓存，后台拉新，下次打开就是新版
  *   /sw.js              不拦截，更新交给浏览器
  *   /build.json         不拦截（发布版本探针，必须每次打到网络，否则永远读到旧值）

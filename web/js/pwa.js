@@ -84,7 +84,10 @@
 
     var close = el("button", "btn btn-sm btn-ghost", "稍后");
     close.type = "button";
-    close.addEventListener("click", hideBanner);
+    close.addEventListener("click", function () {
+      cancelIdleReload();   // 「稍后」= 连「暂停后自动刷新」也一起取消
+      hideBanner();
+    });
     bar.appendChild(close);
 
     bar.hidden = false;
@@ -173,13 +176,57 @@
     ]);
   }
 
+  /* ---------------- 播放中不打断 ----------------
+   *
+   * build-id 命中后默认 3 秒自动刷新，但迷你窗 / 主窗都可能在放歌：刷新会把 <audio>
+   * 一起销毁（demo 曲目能恢复，用户自己文件夹里的要重新扫一遍）。所以播放中只提示，
+   * 等 pause / ended 再刷；用户点「稍后」则连这个等待一起取消。
+   */
+
+  function isAudioPlaying() {
+    var nodes = document.querySelectorAll("audio");
+    for (var i = 0; i < nodes.length; i += 1) {
+      var audio = nodes[i];
+      if (!audio.paused && !audio.ended && audio.readyState > 2) return true;
+    }
+    return false;
+  }
+
+  var idleReload = null;   // { id, handler }：等暂停后再刷新
+
+  function cancelIdleReload() {
+    if (!idleReload) return;
+    document.removeEventListener("pause", idleReload.handler, true);
+    document.removeEventListener("ended", idleReload.handler, true);
+    idleReload = null;
+  }
+
+  function deferReloadUntilPause(id) {
+    cancelIdleReload();
+    var handler = function () {
+      if (isAudioPlaying()) return;
+      cancelIdleReload();
+      reloadForBuild(id);
+    };
+    document.addEventListener("pause", handler, true);
+    document.addEventListener("ended", handler, true);
+    idleReload = { id: id, handler: handler };
+  }
+
   /* ---------------- 注册 ---------------- */
 
   function register() {
     if (!("serviceWorker" in global.navigator) || !isSecureContextOk()) return;
     state.swSupported = true;
 
+    // 首次安装时 activate 里的 clients.claim() 也会触发 controllerchange；此时页面本来
+    // 就没被 SW 控过，再刷一遍纯属白刷（首屏被完整加载两次）。只有「换人接管」才 reload。
+    var hadController = !!global.navigator.serviceWorker.controller;
     global.navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
       if (reloading) return;
       reloading = true;
       global.location.reload();
@@ -289,6 +336,15 @@
       left -= 1;
       if (left <= 0) {
         cancelCountdown();
+        if (isAudioPlaying()) {
+          state.updateReady = true;
+          emit();
+          deferReloadUntilPause(id);
+          showBanner("新版本已发布。正在播放，暂停后自动刷新。", [
+            { label: "立刻刷新", primary: true, onClick: function () { reloadForBuild(id); } }
+          ]);
+          return;
+        }
         reloadForBuild(id);
         return;
       }
@@ -298,6 +354,7 @@
 
   /** 让新 SW 接管后再刷新；拿不到就直接刷，并用 sessionStorage 防「旧壳 ↔ 新 build」死循环。 */
   function reloadForBuild(id) {
+    cancelIdleReload();
     var key = "xplayer:reload-for:" + id;
     var seen = 0;
     try {
@@ -372,7 +429,14 @@
         if (!next || next === current) return;
         if (countdownId === next) return;       // 已经在倒计时了
         if (document.visibilityState === "hidden") {
-          reloadForBuild(next);                 // 后台标签页：直接换掉，不打扰用户
+          // 后台标签页：直接换掉，不打扰用户；但在放歌就等暂停（刷新会掐掉播放）
+          if (isAudioPlaying()) {
+            state.updateReady = true;
+            emit();
+            deferReloadUntilPause(next);
+          } else {
+            reloadForBuild(next);
+          }
           return;
         }
         startCountdown(next);

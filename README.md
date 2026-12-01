@@ -38,17 +38,41 @@ git push origin main
 - 发布失败的作业不会动线上，日志在 mf01 `~/webhook/logs/jobs/`（`bash ~/webhook/bin/ctl.sh status` 看队列）；
 - 校验门禁：`node --check` 全部 JS、manifest 必须是合法 JSON、`sw.js` 预缓存清单里的文件必须都存在。任一条不过就**不发布**。
 
-手动兜底（webhook 服务挂了 / 本地调试）仍然可用旧脚本：
+手动兜底（webhook 服务挂了 / 本地调试）：
 
 ```powershell
-pwsh tools/deploy-xiaozhai.ps1            # 打包 web/ → scp → 解压 → nginx -t/reload → 公网校验
-pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件
+pwsh tools/deploy-xiaozhai.ps1            # 注入 build-id → scp → 解压 → nginx -t/reload → 线上核对
+pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件（仍注入 build-id）
+pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物，不发布
 ```
+
+> 2026-12-01 修：兜底脚本以前**不注入 build-id**。手工发一次会把线上打回
+> `content="__BUILD_ID__"` + `sw.js VERSION = "v14"`，`pwa.js` 看到占位符直接跳过轮询，
+> 「发布后自动刷新」整段失效，缓存名也不再随发布轮换。现在脚本按 webhook 的口径注入
+> `build.json` / `sw.js VERSION` / 每个页面的 `<meta name="build-id">`，并在发布后核对线上值，
+> 对不上直接失败。
 
 链路：Cloudflare DNS → 香港 `190.92.241.251:443` → frps `20072` → mf01 `zhai-frpc` → `zhai-demo-router:8088` 按 Host 分发。
 **新增一级子域不用改 DNS / 香港 / frp，只改 mf01 的 router 配置**（见 `D:\xiaozhai.dev\qcloud\xiaozhai-dev`）。
 
 缓存口径：`css/js/图标` 不带内容哈希，服务器统一 `no-cache`；SW 与 manifest 同样 `no-cache`；离线缓存由站内 `sw.js` 负责。
+
+压缩口径：文本资源在 `deploy/xiaozhai/90-music-player.conf` 的 server 块开 `gzip`（`text/html` 默认、其余显式列，
+`gzip_vary on` + `gzip_static on`）。实测站内文本约 400 KB → gzip 后约 110 KB（`app.js` 121 KB → 30 KB，
+`app.css` 61 KB → 10 KB）。`/build.json` 只有 200 B，低于 `gzip_min_length`，仍然明文。
+
+传输层现状（2026-12-01 实测）：
+
+| 项 | 现状 | 说明 |
+|---|---|---|
+| HTTP/2 | ✅ | 香港入口 vhost `listen 443 ssl http2`，ALPN 协商 `h2`；curl（无 nghttp2 的 Windows 版）会退回 1.1，浏览器走 h2 |
+| HTTP/3 | ✅ | 香港入口 `xiaozhai.dev.conf` 已 `listen 443 quic` + `Alt-Svc: h3=":443"; ma=3600`（443/udp 与 `00-sites.conf` 的 quic 监听共用套接字）。2026-12-01 用 aioquic 客户端实测：QUIC 握手 + ALPN `h3` + `GET /build.json` 返回 200，端到端可用。DNS 仍是 DNS-only，不经 CDN |
+| gzip / brotli | gzip ✅ / brotli ❌ | 站点 vhost 开 gzip；nginx 镜像没编 brotli 模块，要 brotli 得换镜像或走 CDN |
+
+> 注意：香港入口的 `hk/xiaozhai.dev.conf`（`D:\xiaozhai.dev\qcloud\xiaozhai-dev` 仓库副本）还是旧版，没有
+> `listen 443 quic` / `Alt-Svc` 两行——线上是直接改服务器生效的，仓库副本待同步，别照着副本回滚。
+
+
 
 ### build-id：发布后浏览器自己换到新版
 
@@ -63,6 +87,15 @@ pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件
 `js/pwa.js` 每 60 秒（以及标签页重新获得焦点时）比对一次 `build.json` 与页面 meta：
 **后台标签页直接刷新；前台弹「新版本已发布，3 秒后自动刷新」（可点「稍后」）**。
 刷新前会先让新 SW 接管，避免导航命中旧壳白刷一轮；用 `sessionStorage` 记尝试次数，防止「旧页面 ↔ 新 build」来回刷。
+
+两个补充（2026-12-01）：
+
+- **迷你窗也装配 PWA**：壳里默认启动的是 `mini.html`（`index.html` 在 `<head>` 里就 `location.replace` 走了，
+  页面脚本一个都没执行），以前 mini 页不加载 `pwa.js`，只从迷你窗启动的新装机**根本没有 Service Worker**，
+  也没有 build-id 轮询。现在 `mini.html` 末尾引 `pwa.js`，`mini.css` 补了提示条/离线角标样式。
+- **播放中不自动刷新**：自动刷新会销毁 `<audio>`（用户自己文件夹里的曲目要重扫），所以检测到正在播放时
+  只弹提示、等 `pause` / `ended` 再刷；点「稍后」连这个等待也取消。
+
 
 ## 内置示例曲库（不用准备音乐）
 
@@ -127,7 +160,11 @@ pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件
 
 - Service Worker 把**导航**改成「缓存优先 + 后台更新」：本机有应用壳时立刻返回，不再等香港入口的 RTT（弱网下原来还要等 4s 超时）；
 - 静态资源仍走 stale-while-revalidate，发布后后台自动更新，下次打开即最新；
-- 需要「这次发布立刻生效」时，把 `web/sw.js` 的 `VERSION` +1（会清掉旧缓存）。
+- 需要「这次发布立刻生效」时，把 `web/sw.js` 的 `VERSION` +1（会清掉旧缓存）；
+- 文本资源走 gzip（约 400 KB → 约 110 KB），首次安装 / SW 更新的预缓存下载量随之下降；
+- 冷启动链路实测：TCP 29 ms + TLS 61 ms + 首字节 113 ms（上海 → 香港 → frp → mf01），
+  静态资源复用连接后每请求约 45 ms（frp 每连接一跳），所以「装完之后」的打开基本只花解析/渲染时间。
+
 
 ## 装进 XShell
 
@@ -146,7 +183,7 @@ pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件
 web/
   index.html  mini.html  overlay.html  host-check.html
   manifest.webmanifest   PWA 清单 + x_shell 权限声明
-  sw.js                  Service Worker（应用壳预缓存 / 导航 network-first / 静态 SWR）
+  sw.js                  Service Worker（应用壳预缓存 / 导航缓存优先+后台更新 / 静态 SWR）
   offline.html           离线兜底页
   js/  app.js  mock.js  mini.js  host.js  pwa.js
   css/ tokens.css  app.css  mini.css
@@ -179,6 +216,14 @@ docs/
 - 设置页「运行环境」在浏览器里正确显示 5 项壳能力缺失；自检页的错误码路径（`EUNSUPPORTED` / 通知权限）可复现；
 - 线上（2026-12-01 发布）：`https://music-player.xiaozhai.dev/` → 200；`/manifest.webmanifest` → `application/manifest+json` + `no-cache`；`/sw.js` → 200 + `no-cache`；未知路径 404；
 - 线上 SW 预缓存有实证：router access log 里 `/sw.js` 之后跟着应用壳资源，请求 referer 均为 `https://music-player.xiaozhai.dev/sw.js`；真实浏览器里 `host-check.html` 显示「Service Worker 已接管」；
+- 2026-12-01 传输层复核（`curl -D` / `openssl s_client` / 香港 `nginx -V` / aioquic）：
+  - 修复前：`Accept-Encoding: gzip` 下 `/js/app.js` 仍是 `Content-Length: 120896` 且无 `Content-Encoding` → 全链路无压缩；
+  - 修复前：线上 `sw.js` 是 `VERSION = "v14"`、首页 meta 是 `__BUILD_ID__`，而 `build.json` 是 `20261201T042543Z-4453efa` → 那次是手工脚本发的，build-id 注入被绕过，自动刷新失效；
+  - 现在：`/js/app.js` 121,030 B → 29,643 B、`/` 11,296 B → 3,382 B、`/css/app.css` 61,298 B → 9,750 B（`Content-Encoding: gzip` + `Vary: Accept-Encoding`）；
+  - 现在：所有响应带 `Alt-Svc: h3=":443"; ma=3600`；aioquic 实测 QUIC 握手 + ALPN `h3` + `/build.json` 200（首次握手 188 ms，含版本协商）；
+  - 现在：`build.json` = `sw.js VERSION` = 首页 meta（`20261201T060637Z-4453efa-dirty`），`build.json` 仍 `no-store`；
+  - vhost 打开 gzip 前先用 `nginx:1.30-alpine` 容器验证过语法与压缩行为，发布后线上复测一致；
+  - `tools/deploy-xiaozhai.ps1 -DryRun` 注入结果核对：5 个页面 meta + `sw.js VERSION` + `build.json` 都是同一个 build-id，中文未乱码（PS 5.1 读写显式走 UTF-8）。
 - 本地曲库自检：合成 2.5s WAV → `XPlayerLibrary.load([file])` → `audio.src=blob:`、`readyState=4`、`duration=2.50`、`state.durationMs=2500`；
 - 壳模式自检（模拟 XShell v0.2 宿主）：grant 扫描出 2 首 → 艺术家/专辑正确 → `media.open` 异步换 URL → `readyState=4`、播放状态与时长同步；
 - XShell v0.2.0 已构建并重启：`win.chrome`（含 8 方向 `start_resize`）、窗口图标、持久 grant、`win.create`/`ev.publish` 可用；

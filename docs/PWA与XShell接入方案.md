@@ -23,14 +23,14 @@
 | 文件 | 作用 |
 |---|---|
 | `web/manifest.webmanifest` | PWA 清单 + `x_shell` 权限声明（壳安装时读的就是它） |
-| `web/sw.js` | Service Worker：应用壳预缓存 + 导航 network-first + 静态资源 SWR |
-| `web/js/pwa.js` | 注册 SW、安装提示、更新提示、离线角标 |
+| `web/sw.js` | Service Worker：应用壳预缓存 + 导航缓存优先（4s 后台更新）+ 静态资源 SWR |
+| `web/js/pwa.js` | 注册 SW、build-id 轮询、安装提示、更新提示、离线角标（`index.html` 与 `mini.html` 都引） |
 | `web/js/host.js` | 宿主适配层：XShell 能力桥 / 浏览器 File System Access 双实现 |
 | `web/host-check.html` | XShell 接入自检页：环境、能力、目录、播放、通知、事件、错误码 |
 | `web/offline.html` | 离线兜底页（网络恢复自动重载） |
 | `web/icons/*` + `tools/gen_icons.py` | 192/512/maskable/apple-touch 图标，由同一份几何生成 |
 | `tools/serve.py` + `tools/serve.ps1` | 本地静态服务（正确 MIME、SW 不缓存） |
-| `web/index.html` / `mini.html` / `overlay.html` | 补 manifest / theme-color / apple 元信息；主页面接入 host.js 与 pwa.js |
+| `web/index.html` / `mini.html` / `overlay.html` | 补 manifest / theme-color / apple 元信息；主页面与迷你窗都接入 host.js 与 pwa.js（壳里默认落在迷你窗，它也必须自己注册 SW） |
 | `web/js/app.js` · `web/css/app.css` | 设置页新增「运行环境」卡片（宿主 / 能力 / 安装 / 自检入口） |
 
 ---
@@ -106,9 +106,10 @@ marktext 的版本识别依赖 Next 构建号（Vercel 注释 / Cloudflare 资�
 
 ### 2.8 启动界面记忆
 
-- `localStorage["xplayer.startupMode"]`：`last`（默认）/ `main` / `mini`；
+- `localStorage["xplayer.startupMode"]`：`mini`（**桌面壳默认**）/ `last`（浏览器默认）/ `main`；
 - `localStorage["xplayer.lastMode"]`：由两个页面各自写入；
-- `index.html` 的 head 里有一小段内联脚本：命中「mini」就直接 `location.replace("mini.html")`，避免先画完整界面再跳；
+- `index.html` 的 head 里有一小段内联脚本：命中「mini」就直接 `location.replace("mini.html?win=1")`。
+  **壳里也是同一个窗口换页面**（迷你播放器 = 应用窗口本身），不再另开小窗 + 最小化主窗；
 - 迷你界面里的「完整界面」按钮带 `?view=main`，防止被启动偏好再次弹回迷你。
 
 ---
@@ -250,15 +251,22 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 
 浏览器安装仍要求 HTTPS（localhost 例外）；离线能力由站内 SW 承担——壳不落地资源（XShell 已知限制）。
 
-### 3.10 迷你播放器窗（win.create 第二窗口）
+### 3.10 迷你播放器（= 应用主窗口，不是第二个窗口）
 
-- 侧栏小窗图标 / 设置 → 迷你播放器窗 → `win.create("mini", "mini.html?win=1", {width:400,height:640,frameless:true,resizable:true,skip_taskbar:false})`；
-- 浮层窗口不能调 `win.chrome`（只对主窗口），所以：
-  - 拖拽 → `win.set {x,y}`（物理像素、rAF 节流）；
-  - 关闭 → `win.close(window_id)`；最小化按钮在浮层里隐藏（壳没有浮层最小化能力）；
-  - 「完整界面」→ 关闭迷你窗（主窗在任务栏 / 托盘）；
-- 启动时打开=迷你播放器：壳里主窗启动后自动创建迷你窗并最小化主窗；浏览器里仍是同窗口跳 `mini.html`；
-- 播放器只在存在浮层时 `ev.publish`（用 `win.list` 维护一个计数），避免无浮层时 20 次/秒空转、撞壳的 30 次/秒限流。
+- 桌面壳里**默认就是迷你播放器**：主窗加载 `index.html` 时 head 脚本直接 `location.replace("mini.html?win=1")`，
+  **一个窗口、一个 WebView**——不再用 `win.create` 开小窗再最小化主窗（那样会多一份渲染进程，
+  且浮层里既拖不动、也不能再建浮层窗口）；
+- 侧栏小窗图标 = 同一个窗口切回迷你档位：`win.chrome set_size(360×560)` → 跳 `mini.html?win=1`；
+  「完整界面」反向：`set_size(完整尺寸)` → 跳 `index.html?view=main`；
+- **列表 = 整窗展开/收缩**：`win.chrome set_size { width, height, anchor:"east" }` 把窗口整体拉到
+  800×560，再点收起回 360×560。宽高是逻辑像素；`anchor:"east"` 表示右边缘不动、窗口往左长——
+  页面拿不到原生窗口边框宽度，自己算 x 会每切一次漂几个像素。壳改完还会把窗口夹进当前显示器，
+  并把尺寸写回 `window_prefs`，下次开窗直接是上次的大小；
+- 老壳不认尺寸时空：`mini.css` 用 `@media (max-width: 799px)` 把列表改成覆盖式抽屉，仍然可用，不会「挤一块」；
+- 拖拽 / 边缘改尺寸 / 最小化直接走 `win.chrome`（`start_drag` / `start_resize` / `hide_to_tray`），
+  和完整界面同一套原生手感；
+- 桌面歌词浮层现在由**主窗口**创建（迷你播放器就是主窗），`ev.publish` 的状态也由它推；
+  播放器只在存在浮层时广播（用 `win.list` 维护计数），避免空转撞壳的 30 次/秒限流。
 
 ### 3.11 桌面歌词浮层（win.create + ev.publish）
 
@@ -291,7 +299,8 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 - [ ] 桌面歌词：打开浮层 → 编辑态 8 秒后锁定穿透；`Ctrl+Alt+O` 切回编辑；拖动位置重启后恢复；
 - [ ] 桌面歌词：浮层按钮（上一首/播放/下一首）能控制主窗口；关闭浮层后设置页开关同步为关。
 - [x] 内置示例曲库：首次启动无需任何操作即出现 4 首公有领域曲目，双击可播、进度/时长正确（线上实测 0:05）；
-- [ ] 迷你播放器窗：侧栏图标 / 设置按钮打开独立小窗；拖拽、关闭可用；启动模式=迷你时主窗自动最小化。
+- [ ] 迷你播放器：桌面壳默认启动即迷你（同一窗口）；侧栏小窗图标 = 切回迷你档位、迷你「完整界面」= 撑大后换页；拖拽/边缘改尺寸/托盘隐藏走 `win.chrome`，与大播放器同手感；
+- [ ] 点列表 → 整窗从 360×560 展开到 800×560（右边缘不动），再点收起 → 缩回 360×560；老壳不认尺寸时列表以抽屉形式覆盖播放器；
 
 **本机浏览器（已执行）**
 

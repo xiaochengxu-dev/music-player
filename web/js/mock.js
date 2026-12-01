@@ -848,6 +848,9 @@
     }
   }
 
+  // 浮层（桌面歌词）点「重新同步」时要能立刻推一帧，而不是等下一次 tick
+  global.__xplayerPushState = broadcastState;
+
   function emit(type, payload) {
     var list = listeners[type];
     if (!list) return;
@@ -920,6 +923,29 @@
       if (!listeners[event]) return;
       var idx = listeners[event].indexOf(cb);
       if (idx !== -1) listeners[event].splice(idx, 1);
+    },
+    /**
+     * 只「选中」一首歌，不预取字节、不进入播放：迷你窗启动时用来把第一首摆到台面上。
+     * 这里不调 attachSrc，所以 <audio> 没有 src，用户按播放才真正发第一个字节请求
+     * （示例曲库第一首 2.7 MB，启动就拉一遍是纯浪费）。
+     */
+    selectTrack: function (trackId, newQueue) {
+      var tr = repo.getTrack(trackId);
+      if (!tr || tr.missing) return false;
+      if (Array.isArray(newQueue) && newQueue.length > 0) {
+        state.queue = newQueue.slice();
+        var idx = state.queue.indexOf(trackId);
+        state.queueIndex = idx >= 0 ? idx : 0;
+      } else if (state.queue.indexOf(trackId) === -1) {
+        state.queue.unshift(trackId);
+        state.queueIndex = 0;
+      }
+      state.trackId = trackId;
+      state.durationMs = tr.durationMs;
+      state.positionMs = 0;
+      state.status = "paused";
+      notifyState(true);
+      return true;
     },
     playTrack: function (trackId, newQueue) {
       var tr = repo.getTrack(trackId);
