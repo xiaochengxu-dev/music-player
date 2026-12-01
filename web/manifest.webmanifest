@@ -44,6 +44,9 @@
   ],
   "x_shell": {
     "min_shell_version": "0.2",
-    "permissions": ["fs.dir.external", "win.overlay", "window.frameless", "hotkey.global", "notify", "clipboard"]
+    "permissions": ["fs.dir.external", "win.overlay", "window.frameless", "hotkey.global", "notify", "clipboard", "net.fetch"],
+    "net": {
+      "hosts": ["music.163.com", "*.music.126.net"]
+    }
   }
 }

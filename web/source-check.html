@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="build-id" content="__BUILD_ID__">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>音源自检 — 音匣</title>
+  <meta name="theme-color" content="#0B0C0E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="stylesheet" href="css/tokens.css">
+  <style>
+    html { color-scheme: dark; }
+    body {
+      margin: 0; min-height: 100%;
+      background: var(--bg-base); color: var(--text-1);
+      font-family: var(--font-ui); font-size: var(--t-body-size); line-height: var(--t-body-lh);
+      user-select: text;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; padding: var(--s-6) var(--s-5) var(--s-8); display: grid; gap: var(--s-4); }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+    .back { color: var(--text-2); text-decoration: none; font-size: var(--t-small-size); }
+    .back:hover { color: var(--accent); }
+    h1 { margin: 0; font-size: var(--t-h1-size); font-weight: var(--t-h1-w); }
+    .lead { margin: var(--s-1) 0 0; color: var(--text-2); font-size: var(--t-small-size); }
+    .card { background: var(--bg-elev-1); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+    .card-head { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+    .card-title { font-size: var(--t-h2-size); font-weight: var(--t-h2-w); margin: 0; }
+    .card-body { padding: var(--s-4); display: grid; gap: var(--s-3); }
+    .kv { display: grid; grid-template-columns: 128px 1fr; gap: var(--s-2) var(--s-4); font-size: var(--t-small-size); }
+    .kv dt { color: var(--text-3); }
+    .kv dd { margin: 0; color: var(--text-1); word-break: break-all; }
+    .pill { display: inline-flex; align-items: center; padding: 1px var(--s-2); border-radius: 999px; border: 1px solid var(--line); font-size: var(--t-micro-size); color: var(--text-3); }
+    .pill.ok { color: var(--success); border-color: rgba(61, 220, 151, 0.35); background: var(--success-soft); }
+    .pill.warn { color: var(--warn); border-color: rgba(255, 176, 32, 0.35); }
+    .pill.miss { color: var(--text-3); border-style: dashed; }
+    .row { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+    input[type="search"] {
+      flex: 1 1 320px; height: 34px; padding: 0 var(--s-3);
+      background: var(--bg-base); color: var(--text-1);
+      border: 1px solid var(--line); border-radius: var(--r-sm);
+      font: inherit; font-size: var(--t-small-size);
+    }
+    input[type="search"]:focus { outline: none; border-color: var(--accent); }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 var(--s-4);
+      border-radius: var(--r-sm); border: 1px solid var(--line);
+      background: var(--bg-elev-2); color: var(--text-1); font: inherit; font-size: var(--t-small-size); cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: var(--bg-elev-3); }
+    .btn:disabled { opacity: .38; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); font-weight: var(--t-weight-semibold); }
+    .banner { padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r-sm); background: var(--bg-elev-2); font-size: var(--t-small-size); color: var(--text-2); }
+    .banner.warn { border-left-color: var(--warn); }
+    .banner.err { border-left-color: var(--danger); }
+    .results { display: grid; gap: 1px; }
+    .item {
+      display: grid; grid-template-columns: 1fr auto; gap: var(--s-2) var(--s-3);
+      padding: var(--s-2) var(--s-1); border-bottom: 1px solid var(--line-subtle);
+      cursor: pointer; align-items: center; font-size: var(--t-small-size);
+    }
+    .item:hover { background: var(--bg-elev-2); }
+    .item-title { color: var(--text-1); }
+    .item-sub { color: var(--text-3); font-size: var(--t-caption-size); }
+    .item-meta { color: var(--text-3); font-size: var(--t-caption-size); font-variant-numeric: tabular-nums; text-align: right; }
+    audio { width: 100%; }
+    .log { font-family: var(--font-mono); font-size: var(--t-caption-size); max-height: 240px; overflow: auto; display: grid; gap: 2px; background: var(--bg-base); border: 1px solid var(--line-subtle); border-radius: var(--r-sm); padding: var(--s-3); }
+    .log-line { display: grid; grid-template-columns: 68px 56px 1fr; gap: var(--s-2); white-space: pre-wrap; word-break: break-word; }
+    .log-time { color: var(--text-3); }
+    .log-tag { font-weight: 700; }
+    .log-tag.ok { color: var(--success); }
+    .log-tag.err { color: var(--danger); }
+    .log-tag.warn { color: var(--warn); }
+    .log-tag.info { color: var(--text-2); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>音源自检</h1>
+      <p class="lead">真机验证「搜索 → 解析 → 出声」这条链路：宿主能力、音源插件、直链、<code>&lt;audio&gt;</code> 全在一条页面上。</p>
+    </div>
+    <a class="back" href="index.html">‹ 返回播放器</a>
+  </div>
+
+  <div id="banner" class="banner">正在检测宿主能力…</div>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">宿主与能力</h2><span id="env-pill" class="pill miss">检测中</span></div>
+    <div class="card-body">
+      <dl class="kv" id="env"></dl>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">搜索探针</h2><span id="src-pill" class="pill miss">-</span></div>
+    <div class="card-body">
+      <div class="row">
+        <input id="q" type="search" placeholder="输入歌名或歌手，例如 晴天" autocomplete="off">
+        <button id="go" class="btn primary" type="button">搜索</button>
+      </div>
+      <div id="results" class="results"></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">播放探针</h2><span id="play-pill" class="pill miss">未开始</span></div>
+    <div class="card-body">
+      <div id="now" class="item-sub">点上方任一首，自动走 resolve → &lt;audio&gt;。</div>
+      <audio id="audio" controls preload="none"></audio>
+      <dl class="kv" id="play-info"></dl>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">日志</h2><button id="clear" class="btn" type="button">清空</button></div>
+    <div class="card-body"><div id="log" class="log"></div></div>
+  </section>
+</div>
+
+<script src="js/host.js"></script>
+<script src="js/sources.js"></script>
+<script src="plugins/netease.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var host = window.XPlayerHost;
+  var S = window.XPlayerSources;
+
+  function log(tag, msg) {
+    var line = document.createElement("div");
+    line.className = "log-line";
+    var t = new Date();
+    var hh = String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0") + ":" + String(t.getSeconds()).padStart(2, "0");
+    line.innerHTML = '<span class="log-time">' + hh + '</span>' +
+      '<span class="log-tag ' + tag + '">' + tag.toUpperCase() + '</span>' +
+      '<span></span>';
+    line.lastChild.textContent = msg;
+    $("log").appendChild(line);
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+
+  function kv(el, obj) {
+    el.innerHTML = "";
+    Object.keys(obj).forEach(function (k) {
+      var dt = document.createElement("dt"); dt.textContent = k;
+      var dd = document.createElement("dd"); dd.textContent = String(obj[k]);
+      el.appendChild(dt); el.appendChild(dd);
+    });
+  }
+
+  function fmtMs(ms) {
+    if (!ms) return "--:--";
+    var s = Math.round(ms / 1000);
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+
+  /* ---------- 环境 ---------- */
+  function renderEnv() {
+    var kind = (host && host.state && host.state.kind) || "browser";
+    var info = (host && host.state && host.state.info) || null;
+    var canNet = !!(S && S.available);
+    var granted = (host && host.state && host.state.granted) || [];
+    var hosts = [];
+    try { hosts = (S && S.approvedHosts && S.approvedHosts()) || []; } catch (e) {}
+
+    kv($("env"), {
+      "运行环境": kind,
+      "壳版本": (host && host.state && host.state.shellVersion) || "—",
+      "桥版本": (info && info.bridge_version) || "—",
+      "net.fetch": canNet ? "可用" : "不可用",
+      "net.download": (S && S.downloadAvailable && S.downloadAvailable()) ? "可用" : "不可用",
+      "已批准权限": granted.length ? granted.join(", ") : "（无）",
+      "私有主机": hosts.length ? hosts.map(function (h) { return h.host + (h.port ? ":" + h.port : ""); }).join(", ") : "（无）",
+      "音源插件": (S && S.list ? S.list().map(function (s) { return s.name; }).join(", ") : "无") || "无"
+    });
+
+    var pill = $("env-pill");
+    if (canNet) { pill.className = "pill ok"; pill.textContent = "可搜"; }
+    else { pill.className = "pill warn"; pill.textContent = "缺 net.fetch"; }
+
+    var banner = $("banner");
+    if (canNet) {
+      banner.className = "banner";
+      banner.textContent = "宿主能力就绪：搜索走壳的 net.fetch，解析出的 https 直链直接交给 <audio> 播放。";
+    } else if (kind === "xshell") {
+      banner.className = "banner warn";
+      banner.textContent = "壳在跑，但 net.fetch 不可用：需要 XShell v0.3+，并在托盘面板给本应用批准 net.fetch 权限（manifest 已声明）。";
+    } else {
+      banner.className = "banner warn";
+      banner.textContent = "当前是浏览器（无壳）。平台接口不开 CORS，搜索会失败——这是预期降级；请装进 XShell 再试。";
+    }
+    var sp = $("src-pill");
+    sp.className = canNet ? "pill ok" : "pill warn";
+    sp.textContent = canNet ? "就绪" : "不可用";
+  }
+
+  /* ---------- 搜索 ---------- */
+  function renderResults(res) {
+    var box = $("results");
+    box.innerHTML = "";
+    if (res.errors && res.errors.length) {
+      res.errors.forEach(function (e) {
+        log("err", e.name + " 失败：" + e.code + " · " + e.message);
+      });
+    }
+    if (!res.tracks.length) {
+      var empty = document.createElement("div");
+      empty.className = "item-sub";
+      empty.textContent = "没有结果。先看上方错误码：EPERM=域名未放行；EUNSUPPORTED=没有 net.fetch；ETIMEOUT=平台超时。";
+      box.appendChild(empty);
+      return;
+    }
+    log("ok", "共 " + res.tracks.length + " 条");
+    res.tracks.forEach(function (t) {
+      var row = document.createElement("div");
+      row.className = "item";
+      row.innerHTML = '<div><div class="item-title"></div><div class="item-sub"></div></div><div class="item-meta"></div>';
+      row.querySelector(".item-title").textContent = t.title;
+      row.querySelector(".item-sub").textContent = (t.artist || "—") + " · " + (t.album || "—") + " · " + t.sourceName;
+      row.querySelector(".item-meta").textContent = fmtMs(t.durationMs);
+      row.addEventListener("click", function () { play(t); });
+      box.appendChild(row);
+    });
+  }
+
+  function doSearch() {
+    var q = $("q").value.trim();
+    if (!q) return;
+    $("go").disabled = true;
+    $("results").innerHTML = "";
+    log("info", "搜索「" + q + "」…");
+    var t0 = Date.now();
+    S.search(q, { limit: 20, timeoutMs: 4000 }).then(function (res) {
+      log("info", "搜索耗时 " + (Date.now() - t0) + "ms");
+      renderResults(res);
+    }).catch(function (err) {
+      log("err", "搜索失败：" + (err.code || "EIO") + " · " + err.message);
+      $("results").innerHTML = '<div class="item-sub">搜索失败：' + (err.message || err) + "</div>";
+    }).then(function () { $("go").disabled = false; });
+  }
+
+  /* ---------- 播放 ---------- */
+  function setPlayInfo(obj) { kv($("play-info"), obj); }
+
+  function play(track) {
+    var audio = $("audio");
+    var pill = $("play-pill");
+    $("now").textContent = track.title + " — " + track.artist + "（" + track.sourceName + "）";
+    pill.className = "pill warn"; pill.textContent = "解析中";
+    log("info", "resolve " + track.id);
+    var t0 = Date.now();
+
+    S.resolve(track).then(function (r) {
+      log("ok", "解析完成 " + (Date.now() - t0) + "ms · 策略=" + (r.strategy || "?") + " · " + r.url.slice(0, 96) + (r.url.length > 96 ? "…" : ""));
+      setPlayInfo({
+        "策略": r.strategy || "(直接)",
+        "mime": r.mime,
+        "需要浏览器跟随 302": r.needsRedirect ? "是" : "否",
+        "直链": r.url
+      });
+      pill.className = "pill warn"; pill.textContent = "加载中";
+      audio.src = r.url;
+      audio.play().then(function () {
+        pill.className = "pill ok"; pill.textContent = "播放中";
+      }).catch(function (err) {
+        pill.className = "pill miss"; pill.textContent = "未自动播放";
+        log("warn", "自动播放被拦（需用户手势）：" + err.message);
+      });
+    }).catch(function (err) {
+      pill.className = "pill miss"; pill.textContent = "解析失败";
+      log("err", "解析失败：" + (err.code || "EIO") + " · " + err.message);
+    });
+
+    audio.onloadedmetadata = function () {
+      log("ok", "元数据就绪 · duration=" + audio.duration.toFixed(2) + "s");
+      pill.className = "pill ok"; pill.textContent = "可播 " + fmtMs(audio.duration * 1000);
+    };
+    audio.onerror = function () {
+      var code = audio.error ? audio.error.code : 0;
+      var map = { 1: "MEDIA_ERR_ABORTED", 2: "MEDIA_ERR_NETWORK", 3: "MEDIA_ERR_DECODE", 4: "MEDIA_ERR_SRC_NOT_SUPPORTED" };
+      pill.className = "pill miss"; pill.textContent = "播放失败";
+      log("err", "audio 错误：" + (map[code] || code) + "（3/4 多半是混合内容或直链过期）");
+    };
+    audio.onwaiting = function () { log("info", "缓冲中…"); };
+    audio.onseeking = function () { log("info", "seek → " + audio.currentTime.toFixed(1) + "s"); };
+  }
+
+  /* ---------- 启动 ---------- */
+  function boot() {
+    renderEnv();
+    if (!(host && host.ready)) {
+      log("warn", "XPlayerHost 未就绪，按浏览器模式继续");
+      return;
+    }
+    host.ready.then(function () {
+      renderEnv();
+      log("ok", "宿主就绪：" + (host.state.kind || "?"));
+      host.state.caps.forEach(function (c) {
+        log(c.name === "net.fetch" ? "ok" : "info", "能力 " + c.name + " @" + c.since);
+      });
+    }).catch(function (err) {
+      log("err", "宿主握手失败：" + (err && err.message));
+      renderEnv();
+    });
+  }
+
+  $("go").addEventListener("click", doSearch);
+  $("q").addEventListener("keydown", function (e) { if (e.key === "Enter") doSearch(); });
+  $("clear").addEventListener("click", function () { $("log").innerHTML = ""; });
+
+  boot();
+})();
+</script>
+</body>
+</html>

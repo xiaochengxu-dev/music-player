@@ -9,3 +9,6 @@ web/build.json
 backups/
 .trae-html-share-packages/
 .screenshots/.tmp/
+
+# 本地音源引擎（go-music-dl）跑在本目录时留下的数据
+data/
