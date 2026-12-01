@@ -21,7 +21,9 @@
     { name: "win.chrome", label: "窗口控制", since: "0.2" },
     { name: "hotkey.bind", label: "全局快捷键", since: "0.2" },
     { name: "win.create", label: "桌面歌词浮层", since: "0.2" },
-    { name: "ev.publish", label: "多窗口同步", since: "0.2" }
+    { name: "ev.publish", label: "多窗口同步", since: "0.2" },
+    { name: "net.fetch", label: "在线音源出网", since: "0.3" },
+    { name: "net.download", label: "在线音源下载", since: "0.3" }
   ];
 
   var shell = global.__XSHELL__;

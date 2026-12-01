@@ -1808,7 +1808,9 @@
       "</section>" +
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">运行环境</h2>' +
-      '<a class="btn btn-sm" id="btn-host-check" href="host-check.html">接入自检</a></div>' +
+      '<div style="display:flex;gap:var(--s-2)">' +
+      '<a class="btn btn-sm" href="source-check.html">音源自检</a>' +
+      '<a class="btn btn-sm" id="btn-host-check" href="host-check.html">接入自检</a></div></div>' +
       '<div id="host-card-body"><div class="settings-row"><div class="settings-row-info">' +
       '<span class="settings-row-desc">正在检测宿主能力…</span></div></div></div>' +
       "</section>" +
