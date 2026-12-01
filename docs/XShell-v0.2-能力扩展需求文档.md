@@ -248,7 +248,7 @@ call("win.create", {
   }
 }) → { window_id: string, token_hint?: never }   // 不返回 token，见下
 
-call("win.set", { window_id, opts })    // 运行期改：topmost / click_through / bounds
+call("win.set", { window_id, opts })    // 运行期改：topmost / click_through / bounds（x/y 物理像素，width/height 逻辑像素）
 call("win.close", { window_id })
 call("win.list", {}) → [{ window_id, name, visible }]
 ```

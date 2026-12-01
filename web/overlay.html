@@ -39,8 +39,9 @@
 
     body[data-mode="editing"] {
       pointer-events: auto;
-      background: var(--overlay-edit-bg);
+      background: transparent;
       box-shadow: inset 0 0 0 1px var(--overlay-edit-border);
+      border-radius: var(--r-lg);
       cursor: move;
     }
 
@@ -54,6 +55,10 @@
       gap: var(--s-1);
       padding: var(--s-4) var(--s-5);
       text-align: center;
+      /* 半透明底：壁纸深浅都能读清歌词，同时透出后面的桌面 */
+      background: var(--overlay-panel-bg);
+      border-radius: var(--r-lg);
+      backdrop-filter: blur(10px);
       transition: opacity var(--d-switch) var(--ease);
     }
 
@@ -423,13 +428,6 @@
       } catch (e) { /* 忽略 */ }
     }
 
-    function scheduleAutoLock() {
-      clearTimeout(autoLockTimer);
-      autoLockTimer = setTimeout(function () {
-        if (state.mode === "editing") setMode("locked");
-      }, 8000);
-    }
-
     function applyFontSize() {
       document.documentElement.style.setProperty("--overlay-font-base", state.fontSize + "px");
       fontLabel.textContent = String(state.fontSize);
@@ -441,7 +439,6 @@
       document.body.setAttribute("data-mode", mode);
       if (mode === "editing") {
         wakeToolbar();
-        scheduleAutoLock();
       } else {
         clearTimeout(autoLockTimer);
       }
@@ -679,6 +676,12 @@
       var node = e.target;
       if (!(node instanceof Element)) return;
       if (node.closest(".overlay-toolbar") || node.closest(".resize-grip")) return;
+      // 浮层也能走原生拖动（壳的 win.chrome 支持 window_id）：和主窗口一样顺滑
+      if (host && winId && host.has("win.chrome") && typeof host.startDrag === "function") {
+        e.preventDefault();
+        host.startDrag(winId).catch(function () {});
+        return;
+      }
       dragState = { x: e.screenX, y: e.screenY, sx: window.screenX, sy: window.screenY, pending: null };
       document.addEventListener("mousemove", onDrag);
       document.addEventListener("mouseup", endDrag);
@@ -714,10 +717,15 @@
       }
     });
 
-    /* Resize grip scales font, not the whole page (0.8x - 2.0x range) */
+    /* Resize grip: 原生改窗口大小（页面拿不到边框宽度，交给壳做 drag_resize） */
     document.getElementById("resize-grip").addEventListener("mousedown", function (e) {
       e.preventDefault();
       e.stopPropagation();
+      if (host && winId && host.has("win.chrome") && typeof host.startResize === "function") {
+        host.startResize("south_east", winId).catch(function () {});
+        return;
+      }
+      // 浏览器里没有原生窗口：退回「拖拽改字号」
       var startX = e.screenX;
       var startSize = state.fontSize;
       function onMove(ev) {
@@ -743,26 +751,28 @@
       toggleWallpaper();
     });
 
+    /* Ctrl + 滚轮调字号（和工具栏 ± 一致） */
+    document.addEventListener("wheel", function (e) {
+      if (!e.ctrlKey || state.mode !== "editing") return;
+      e.preventDefault();
+      var step = e.deltaY > 0 ? -2 : 2;
+      state.fontSize = Math.max(24, Math.min(72, state.fontSize + step));
+      applyFontSize();
+      persistPrefs();
+      wakeToolbar();
+    }, { passive: false });
+
     applyFontSize();
     showSkeleton();
     startDemo();
-    /* ?edit=1 时以可编辑态打开（作为独立歌词窗使用），否则保持锁定态 */
-    var startMode = "locked";
-    try {
-      if (new URLSearchParams(location.search).get("edit") === "1") startMode = "editing";
-    } catch (e) { /* URLSearchParams 不可用时回退锁定态 */ }
-    setMode(startMode);
+    /* 默认就是可编辑态：能拖、能改大小、悬停出工具栏。锁定（点击穿透）是显式动作：
+     * 工具栏「锁定」按钮 / 双击歌词 / Esc / Ctrl+Alt+O。 */
+    setMode("editing");
 
     if (host) {
       hostReady.then(function () {
         winId = (host.state && host.state.chrome && host.state.chrome.windowId) || "";
-        if (winId && host.has("win.set")) {
-          // 壳内首次打开：先给 8 秒编辑态（可拖动/关闭），随后自动锁定并穿透
-          if (!window.__overlayFirstRunDone) {
-            window.__overlayFirstRunDone = true;
-            setMode("editing");
-          }
-        }
+        setMode("editing");
         host.listHotkeys().then(function (list) {
           allowClickThrough = (list || []).some(function (b) { return b.action === "toggle-lyric-edit"; });
           if (!allowClickThrough) {

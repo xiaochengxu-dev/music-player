@@ -1731,12 +1731,18 @@
   /* ---------- 启动界面偏好 ---------- */
   var STARTUP_KEY = "xplayer.startupMode";
 
+  /** 是否在桌面壳里（壳在页面脚本前注入 __XSHELL__，所以这里可以同步判断）。 */
+  function isShellEnv() {
+    return !!(window.__XSHELL__ && typeof window.__XSHELL__.call === "function");
+  }
+
   function getStartupMode() {
     try {
-      return localStorage.getItem(STARTUP_KEY) || "last";
-    } catch (e) {
-      return "last";
-    }
+      var saved = localStorage.getItem(STARTUP_KEY);
+      if (saved) return saved;
+    } catch (e) { /* 隐私模式下忽略 */ }
+    // 没设过：桌面壳里默认迷你播放器（与 index.html 的启动判断同一口径），浏览器里记住上次
+    return isShellEnv() ? "mini" : "last";
   }
 
   function setStartupMode(mode) {
@@ -2036,8 +2042,21 @@
       callHost("toggleMaximize");
     });
 
+    var miniBtn = $("#tb-mini");
+    if (miniBtn) {
+      miniBtn.addEventListener("click", function () { openMiniWindow(); });
+    }
     var min = $("#tb-min");
-    if (min) min.addEventListener("click", function () { callHost("minimize"); });
+    if (min) {
+      min.addEventListener("click", function () {
+        var h = window.XPlayerHost;
+        if (h && typeof h.hideToTray === "function") {
+          h.hideToTray().catch(function () { callHost("minimize"); });
+        } else {
+          callHost("minimize");
+        }
+      });
+    }
     var max = $("#tb-max");
     if (max) max.addEventListener("click", function () { callHost("toggleMaximize"); });
     var close = $("#tb-close");
@@ -2074,39 +2093,63 @@
     }).catch(function () { return null; });
   }
 
-  /* ---------- 迷你播放器窗 ---------- */
+  /* ---------- 迷你播放器（= 应用窗口本身） ---------- */
+  /* 迷你档位尺寸（与 mini.js 的 MODES 一致）：列表展开 = 整窗变宽，不是挤在一格里 */
+  var MINI_MODE_SIZE = {
+    bar: { w: 660, h: 96 },
+    player: { w: 360, h: 560 },
+    "player-list": { w: 800, h: 560 }
+  };
+  var MAIN_SIZE_KEY = "xplayer.main.size";
+  var MAIN_SIZE_DEFAULT = { w: 1200, h: 800 };
+
+  function miniWindowSize() {
+    var mode = "player";
+    try {
+      var saved = JSON.parse(localStorage.getItem("xplayer.mini.prefs") || "null");
+      if (saved && MINI_MODE_SIZE[saved.mode]) mode = saved.mode;
+    } catch (e) { /* 隐私模式下忽略 */ }
+    return MINI_MODE_SIZE[mode];
+  }
+
+  /** 完整界面该占多大：记住用户上次把大窗口拖成的大小。 */
+  function mainWindowSize() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(MAIN_SIZE_KEY) || "null");
+      if (saved && saved.w >= 700 && saved.h >= 500) return { w: saved.w, h: saved.h };
+    } catch (e) { /* 忽略 */ }
+    return { w: MAIN_SIZE_DEFAULT.w, h: MAIN_SIZE_DEFAULT.h };
+  }
+
+  function saveMainWindowSize(w, h) {
+    if (w < 700 || h < 500) return; // 迷你档位不覆盖完整界面的尺寸
+    try { localStorage.setItem(MAIN_SIZE_KEY, JSON.stringify({ w: Math.round(w), h: Math.round(h) })); } catch (e) { /* 忽略 */ }
+  }
+
+  function isShellMainWindow() {
+    // index.html 只会跑在主窗口里，所以「在壳里」就等于「壳的主窗口」
+    return !!(window.__XSHELL__ && typeof window.__XSHELL__.call === "function");
+  }
+
+  /**
+   * 切到迷你播放器：壳里就是同一个窗口换页面（先把窗口缩到迷你档位，再跳）；
+   * 浏览器里维持原来的独立小窗。
+   */
   function openMiniWindow() {
     var host = window.XPlayerHost;
-    if (!host || !host.has("win.create")) {
-      window.open("mini.html?win=1", "xplayer-mini", "width=420,height=680,menubar=no,toolbar=no,location=no,status=no,resizable=yes");
-      return Promise.resolve(false);
+    if (isShellMainWindow() && host && typeof host.setMainSize === "function" && host.has("win.chrome")) {
+      var mini = miniWindowSize();
+      saveMainWindowSize(window.innerWidth, window.innerHeight);
+      return host.setMainSize(mini.w, mini.h, "east")
+        .catch(function () { /* 老壳不改尺寸：页面照样切过去 */ })
+        .then(function () {
+          location.href = "mini.html?win=1";
+          return true;
+        });
     }
-    // 迷你窗是独立播放器：先暂停主窗口，避免两个窗口同时出声
-    try { if (player && typeof player.pause === "function") player.pause(); } catch (e) { /* 忽略 */ }
-    findOverlayWindow("mini").then(function (existing) {
-      if (existing) {
-        host.setOverlay(existing.window_id, { visible: true }).catch(function () {});
-        return;
-      }
-      var dpr = window.devicePixelRatio || 1;
-      window.__xplayerRemoteWindows = 1; // 让播放器开始向浮层同步
-      host.openOverlay("mini", "mini.html?win=1", {
-        width: 400,
-        height: 640,
-        x: Math.round((screen.availWidth - 440) * dpr),
-        y: Math.round(96 * dpr),
-        transparent: false,
-        topmost: false,
-        frameless: true,
-        skip_taskbar: false,
-        click_through: false,
-        resizable: true
-      }).catch(function (err) {
-        window.__xplayerRemoteWindows = 0;
-        toast("打开迷你窗失败：" + (err.code || "EERROR") + " " + (err.message || ""), { type: "error" });
-      }).then(refreshRemoteWindowCount);
-    }).catch(function () {});
-    return Promise.resolve(true);
+    var m0 = miniWindowSize();
+    window.open("mini.html?win=1", "xplayer-mini", "width=" + m0.w + ",height=" + m0.h + ",menubar=no,toolbar=no,location=no,status=no,resizable=yes");
+    return Promise.resolve(false);
   }
 
   /* ---------- 桌面歌词浮层（win.create + ev.publish） ---------- */
@@ -2841,10 +2884,17 @@
   /* =======================================================
    * Resize-aware rendering (sidebar collapse hint)
    * ======================================================= */
+  var mainSizeTimer = 0;
   window.addEventListener("resize", function () {
     if (window.innerWidth < 960) {
       $("#sidebar").classList.add("is-collapsed");
     }
+    // 完整界面被拖大/拖小时记住尺寸，下次从迷你切回来还是这个大小
+    if (!isShellMainWindow()) return;
+    clearTimeout(mainSizeTimer);
+    mainSizeTimer = setTimeout(function () {
+      saveMainWindowSize(window.innerWidth, window.innerHeight);
+    }, 500);
   });
 
   /* =======================================================
@@ -2867,16 +2917,15 @@
     var miniBtn = $("#btn-mini-window");
     if (miniBtn) miniBtn.addEventListener("click", function () { openMiniWindow(); });
 
-    if (document.documentElement.getAttribute("data-start-mini") === "1") {
-      var hostForStart = window.XPlayerHost;
-      if (hostForStart) {
-        hostForStart.ready.then(function () {
-          openMiniWindow();
-          if (hostForStart.has("win.chrome")) {
-            hostForStart.minimize().catch(function () {});
-          }
-        });
-      }
+    // 壳里主窗可能还停在迷你档位（刚从迷你切过来 / 上次就停在迷你）：完整界面至少要撑开
+    var hostBoot = window.XPlayerHost;
+    if (hostBoot && hostBoot.has("win.chrome") && typeof hostBoot.setMainSize === "function") {
+      hostBoot.ready.then(function () {
+        if (hostBoot.state.kind !== "xshell") return;
+        if (window.innerWidth >= 700 && window.innerHeight >= 500) return;
+        var s = mainWindowSize();
+        hostBoot.setMainSize(s.w, s.h).catch(function () { /* 老壳不改尺寸，保持原样 */ });
+      });
     }
 
     // 从 localStorage 恢复歌词窗偏好（overlay.html 也读同一份）

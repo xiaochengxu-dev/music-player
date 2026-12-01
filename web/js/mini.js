@@ -98,6 +98,7 @@
   var mbarNow = document.getElementById("mbar-now");
   var listBody = document.getElementById("mlist-body");
   var listCount = document.getElementById("mlist-count");
+  var mlistClose = document.getElementById("mlist-close");
   var toastEl = document.getElementById("toast");
   var segMode = document.getElementById("seg-mode");
   var segTheme = document.getElementById("seg-theme");
@@ -136,16 +137,35 @@
     });
   }
 
-  if (btnFull) {
-    btnFull.addEventListener("click", function () {
-      var host = window.XPlayerHost;
-      if (host && isOverlayWindow() && host.has("win.close")) {
-        host.closeOverlay(chromeWindowId()).catch(function () {});
-        return;
-      }
-      location.href = "index.html?view=main";
-    });
+  var btnFullWin = document.getElementById("btn-full-win");
+
+  /** 完整界面该占多大：和 app.js 读同一份偏好。 */
+  function mainWindowSize() {
+    try {
+      var saved = JSON.parse(localStorage.getItem("xplayer.main.size") || "null");
+      if (saved && saved.w >= 700 && saved.h >= 500) return { w: saved.w, h: saved.h };
+    } catch (e) { /* 忽略 */ }
+    return { w: 1200, h: 800 };
   }
+
+  /**
+   * 切到完整界面：壳里就是同一个窗口——先把窗口撑到完整尺寸再换页，
+   * 免得大界面先挤在迷你窗里闪一下。
+   */
+  function openFullUi() {
+    var host = window.XPlayerHost;
+    if (host && host.state.kind === "xshell" && host.has("win.chrome") && typeof host.setMainSize === "function") {
+      var s = mainWindowSize();
+      host.setMainSize(s.w, s.h).catch(function () { /* 老壳不改尺寸：照常换页 */ }).then(function () {
+        location.href = "index.html?view=main";
+      });
+      return;
+    }
+    location.href = "index.html?view=main";
+  }
+
+  if (btnFull) btnFull.addEventListener("click", openFullUi);
+  if (btnFullWin) btnFullWin.addEventListener("click", openFullUi);
 
   /* 无边框窗口：边缘拖拽改尺寸 */
   function setupResizeFrame() {
@@ -169,14 +189,19 @@
   setupResizeFrame();
   window.addEventListener("xplayer:host", setupResizeFrame);
 
-  // 作为壳里的独立迷你窗打开时：等示例曲库载入后自动选中第一首（不强制播放，按播放键即可）
+  // 作为壳里的独立迷你窗打开时：等示例曲库载入后自动选中第一首（不预取音频、不播放；
+  // 按播放键才发字节请求。之前用 playTrack + pause，启动就会拉 2.7 MB 的首曲）
   if (isOverlayWindow()) {
     var tryAdopt = function () {
       var st = player.getState();
       var tracks = repo.getTracks();
       if (!st || st.trackId || !tracks.length) return false;
-      player.playTrack(tracks[0].id, tracks.map(function (t) { return t.id; }));
-      player.pause();
+      if (typeof player.selectTrack === "function") {
+        player.selectTrack(tracks[0].id, tracks.map(function (t) { return t.id; }));
+      } else {
+        player.playTrack(tracks[0].id, tracks.map(function (t) { return t.id; }));
+        player.pause();
+      }
       return true;
     };
     setTimeout(tryAdopt, 1600);
@@ -322,7 +347,7 @@
     var t = view.track;
     if (!t) {
       titleEl.textContent = "没有正在播放的歌曲";
-      artistEl.textContent = "从主窗口挑一首开始";
+      artistEl.textContent = "点播放键开始";
       coverChar.textContent = "♪";
       artChar.textContent = "♪";
       coverEl.style.backgroundImage = "var(--cover-empty-bg)";
@@ -554,6 +579,10 @@
     btnPin.classList.toggle("is-on", prefs.pin);
     btnPin.setAttribute("aria-label", prefs.pin ? "取消窗口置顶" : "窗口置顶");
     btnPin.title = prefs.pin ? "已置顶（由壳层生效）" : "窗口置顶（由壳层生效）";
+    var host = window.XPlayerHost;
+    if (host && isOverlayWindow() && host.has("win.set")) {
+      host.setOverlay(chromeWindowId(), { topmost: prefs.pin }).catch(function () {});
+    }
   }
 
   function syncSeg(container, value) {
@@ -784,7 +813,7 @@
   function toggleList() {
     applyMode(listVisible() ? "player" : "player-list");
     savePrefs();
-    if (IS_BARE) resizeWindow();
+    syncWindowSize();
   }
 
   /* =======================================================
@@ -796,16 +825,38 @@
     return dir + "overlay.html?edit=1";
   }
 
+  var LYRIC_HOTKEY = "Ctrl+Alt+O";
+
+  /** 歌词窗「编辑 / 穿透」热键：浮层靠它判断能不能进锁定态，迷你播放器作为主窗时也要绑。 */
+  function ensureLyricHotkey() {
+    var host = window.XPlayerHost;
+    if (!host || !host.has("hotkey.bind")) return Promise.resolve(false);
+    return host
+      .listHotkeys()
+      .then(function (list) {
+        var bound = (list || []).some(function (b) { return b.action === "toggle-lyric-edit"; });
+        if (bound) return true;
+        return host.bindHotkey(LYRIC_HOTKEY, "toggle-lyric-edit", "歌词窗编辑/穿透").then(function () { return true; });
+      })
+      .catch(function () { return false; });
+  }
+
   function openLyricsWindow() {
     var host = window.XPlayerHost;
     if (host && host.has("win.create")) {
-      host
-        .listWindows()
+      ensureLyricHotkey()
+        .then(function () { return host.listWindows(); })
         .then(function (list) {
           var existing = (list || []).filter(function (w) {
             return String(w.window_id || "").indexOf("overlay:lyric") === 0;
           })[0];
-          if (existing) return host.setOverlay(existing.window_id, { visible: true });
+          // 开关语义：已经开着就关掉（同一个按钮来回切）
+          if (existing) {
+            return host.closeOverlay(existing.window_id).then(function () {
+              toast("已关闭桌面歌词");
+              return false;
+            });
+          }
           var dpr = window.devicePixelRatio || 1;
           return host.openOverlay("lyric", "overlay.html", {
             width: 720,
@@ -818,7 +869,11 @@
             skip_taskbar: true,
             click_through: false,
             resizable: true
-          });
+          }).then(function () { return true; });
+        })
+        .then(function (opened) {
+          if (btnLyrics) btnLyrics.classList.toggle("is-on", !!opened);
+          return refreshRemoteWindows();
         })
         .catch(function (err) {
           toast("打开歌词窗失败：" + (err && err.message ? err.message : err));
@@ -831,6 +886,85 @@
       "width=900,height=240,menubar=no,toolbar=no,location=no,status=no,resizable=yes"
     );
   }
+
+  function closeLyricsWindow() {
+    var host = window.XPlayerHost;
+    if (!host || !host.has("win.close")) return Promise.resolve(false);
+    return host
+      .listWindows()
+      .then(function (list) {
+        var w = (list || []).filter(function (x) {
+          return String(x.window_id || "").indexOf("overlay:lyric") === 0;
+        })[0];
+        if (!w) return false;
+        return host.closeOverlay(w.window_id).then(function () { return true; });
+      })
+      .then(function (closed) {
+        refreshRemoteWindows();
+        return closed;
+      })
+      .catch(function () { return false; });
+  }
+
+  /**
+   * 迷你播放器现在就是主窗口，歌词浮层的状态要由它推：mock.js 只在
+   * `__xplayerRemoteWindows > 0` 时广播（避免空转撞壳的 30 次/秒限额）。
+   */
+  function refreshRemoteWindows() {
+    var host = window.XPlayerHost;
+    if (!host || !host.has("win.list")) {
+      window.__xplayerRemoteWindows = 0;
+      return Promise.resolve(0);
+    }
+    return host
+      .listWindows()
+      .then(function (list) {
+        var n = (list || []).filter(function (w) {
+          return String(w.window_id || "").indexOf("overlay:") === 0;
+        }).length;
+        window.__xplayerRemoteWindows = n;
+        return n;
+      })
+      .catch(function () {
+        window.__xplayerRemoteWindows = 0;
+        return 0;
+      });
+  }
+
+  /** 歌词浮层上的按钮（prev/next/toggle/close）走 ev.publish 回来，这里落地成播放器操作。 */
+  function onOverlayCommand(cmd) {
+    switch (cmd) {
+      case "toggle":
+        adoptIfNeeded();
+        player.togglePlay();
+        break;
+      case "prev":
+        adoptIfNeeded();
+        player.prev();
+        break;
+      case "next":
+        adoptIfNeeded();
+        player.next(false);
+        break;
+      case "close":
+        closeLyricsWindow();
+        break;
+      case "request-sync":
+        if (typeof window.__xplayerPushState === "function") window.__xplayerPushState();
+        break;
+      default:
+        break;
+    }
+  }
+
+  (function bindOverlayCommands() {
+    var host = window.XPlayerHost;
+    if (!host || typeof host.onEvent !== "function") return;
+    host.onEvent(function (topic, data) {
+      if (topic !== "xplayer.sync" || !data || data.type !== "overlay-cmd") return;
+      onOverlayCommand(data.cmd);
+    });
+  })();
 
   /* =======================================================
    * 原型档位切换台
@@ -845,7 +979,7 @@
       b.addEventListener("click", function () {
         applyMode(m.id);
         savePrefs();
-        if (IS_BARE) resizeWindow();
+        syncWindowSize();
       });
       segMode.appendChild(b);
     });
@@ -881,10 +1015,74 @@
     btnPopup.addEventListener("click", openPopup);
   }
 
-  function resizeWindow() {
+  /* =======================================================
+   * 窗口尺寸 = 档位尺寸（列表 = 整窗展开 / 收起）
+   * =======================================================
+   * 迷你播放器就是**应用窗口本身**：列表不是挤进小播放器，而是让整窗变宽。
+   * 壳里走 win.chrome set_size（width/height 逻辑像素 + anchor:"east" 保持右边缘），
+   * 浏览器弹窗退回 window.resizeTo。页面算不出原生窗口边框宽度，所以位置交给壳，
+   * 自己不传 x/y——否则每切一次就会漂几个像素。
+   * 老壳不认尺寸时窗口不变，靠 mini.css 的窄窗兜底把列表做成抽屉，仍然可用。
+   */
+  var sizeRequest = "";
+
+  function sizeKey(m) {
+    return m.w + "x" + m.h;
+  }
+
+  function needWindowSync() {
     var m = MODE_BY_ID[prefs.mode];
-    if (!m) return;
+    if (!m) return false;
+    return Math.abs(window.innerWidth - m.w) > 2 || Math.abs(window.innerHeight - m.h) > 2;
+  }
+
+  function syncWindowSize(force, anchor) {
+    var m = MODE_BY_ID[prefs.mode] || MODE_BY_ID.player;
+    var key = sizeKey(m);
+    if (!force && key === sizeRequest) return Promise.resolve();
+
+    var host = window.XPlayerHost;
+    if (host && host.state.kind === "xshell") {
+      if (isOverlayWindow() && host.has("win.set")) {
+        sizeRequest = key;
+        return host
+          .setOverlay(chromeWindowId(), { width: m.w, height: m.h, anchor: anchor || null })
+          .catch(function () { /* 壳不支持改尺寸：保持原位，列表走抽屉兜底 */ });
+      }
+      if (host.has("win.chrome") && typeof host.setMainSize === "function") {
+        sizeRequest = key;
+        // 展开/收起都保持**左上角**不动：窗口往右长，鼠标下面的按钮不会跑掉。
+        // 只有当窗口要越过整个虚拟桌面边界时，壳才会把它推回来。
+        return host
+          .setMainSize(m.w, m.h, anchor || null)
+          .catch(function () { /* 老壳不改尺寸：保持原位，列表走抽屉兜底 */ });
+      }
+    }
+
+    // 浏览器弹窗（window.open 出来的子窗口才允许改尺寸）
+    if (!IS_BARE) return Promise.resolve();
+    sizeRequest = key;
     try { window.resizeTo(m.w, m.h); } catch (e) { /* 普通标签页无法调整窗口，忽略 */ }
+    return Promise.resolve();
+  }
+
+  /** 壳能力是异步探测的：等到 sys.info 回来再做第一次尺寸对齐。 */
+  function whenHostReady(fn) {
+    var host = window.XPlayerHost;
+    if (host && host.ready && typeof host.ready.then === "function") {
+      host.ready.then(fn, fn);
+      return;
+    }
+    fn();
+  }
+
+  function bootWindowSize() {
+    if (!IS_BARE) return;
+    whenHostReady(function () {
+      // 开窗尺寸由壳按上次的大小给，这里只兜「档位尺寸 ≠ 实际窗口」的偏差（不挪位置）
+      if (needWindowSync()) syncWindowSize(true);
+      refreshRemoteWindows();
+    });
   }
 
   function openPopup() {
@@ -898,6 +1096,9 @@
   btnPop.addEventListener("click", openPopup);
 
   btnList && btnList.addEventListener("click", toggleList);
+  mlistClose && mlistClose.addEventListener("click", function () {
+    if (listVisible()) toggleList();
+  });
   btnLyrics && btnLyrics.addEventListener("click", openLyricsWindow);
   btnLyricsWin && btnLyricsWin.addEventListener("click", openLyricsWindow);
 
@@ -941,7 +1142,12 @@
         return;
       }
       if (host && host.has("win.chrome")) {
-        host.minimize().catch(function () {});
+        // 和大播放器一致：收进托盘（从壳面板点应用可再唤出来）
+        if (typeof host.hideToTray === "function") {
+          host.hideToTray().catch(function () { host.minimize().catch(function () {}); });
+        } else {
+          host.minimize().catch(function () {});
+        }
       } else {
         toast("最小化由壳提供（需要 XShell v0.2 无边框窗口）");
       }
@@ -1071,7 +1277,7 @@
       if (m) {
         applyMode(m.id);
         savePrefs();
-        if (IS_BARE) resizeWindow();
+        syncWindowSize();
       }
     } else if (e.key === "Escape" && IS_BARE) {
       window.close();
@@ -1112,6 +1318,34 @@
     try { channel.postMessage({ type: "overlay-cmd", cmd: "request-sync" }); } catch (e) { /* noop */ }
   }
 
+  /** 打开就有歌：曲库是异步载入的（示例曲库 / 壳里授权的目录），载入后把队列铺好并选一首。 */
+  function seedQueue() {
+    var tracks = repo.getTracks ? repo.getTracks() : [];
+    if (!tracks.length) return false;
+    var st = player.getState();
+    if (st.trackId && st.queue && st.queue.length) return true;
+    var ids = tracks.map(function (t) { return t.id; });
+    var target = st.trackId || tracks[0].id;
+    if (st.status === "playing") {
+      player.playTrack(target, ids);
+      return true;
+    }
+    // 只是「把台面摆好」：别用 playTrack（它会 attachSrc + play，浏览器立刻发音频请求，
+    // 示例曲库首曲 2.7 MB 就白拉了）；selectTrack 只改状态，按播放键才发字节
+    if (typeof player.selectTrack === "function") {
+      player.selectTrack(target, ids);
+    } else {
+      player.playTrack(target, ids);
+      player.pause();
+    }
+    return true;
+  }
+
+  // 没有曲库就绪事件：载入是异步的（fetch 示例曲库 / 壳授权目录扫描），按几个时间点补种
+  [800, 2000, 4000, 7000].forEach(function (ms) {
+    setTimeout(seedQueue, ms);
+  });
+
   /* =======================================================
    * 启动
    * ======================================================= */
@@ -1130,7 +1364,7 @@
     window.VizRefresh = Viz.refresh;
     applyState(player.getState());
     renderQueue();
-    if (IS_BARE) resizeWindow();
+    bootWindowSize();
   }
 
   boot();

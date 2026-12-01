@@ -303,7 +303,7 @@
     });
   }
 
-  /** 窗口控制：minimize / toggle_maximize / close / start_drag（仅无边框主窗口）。 */
+  /** 窗口控制：minimize / toggle_maximize / restore / close / start_drag / set_size（仅无边框主窗口）。 */
   function chrome(action) {
     if (!has("win.chrome")) {
       return Promise.reject(unsupported("当前宿主不支持窗口控制（需要 XShell v0.2 + window.frameless 权限）"));
@@ -311,15 +311,53 @@
     return call("win.chrome", { action: action }).then(function () { return true; });
   }
 
+  /** 对指定窗口（主窗 / 自己这个浮层）发原生窗口动作，浮层用它做拖动与边缘改尺寸。 */
+  function chromeOn(windowId, action, extra) {
+    if (!has("win.chrome")) {
+      return Promise.reject(unsupported("当前宿主不支持窗口控制（需要 XShell v0.2 + window.frameless 权限）"));
+    }
+    var args = { action: action };
+    if (windowId) args.window_id = windowId;
+    if (extra) {
+      for (var k in extra) {
+        if (Object.prototype.hasOwnProperty.call(extra, k)) args[k] = extra[k];
+      }
+    }
+    return call("win.chrome", args).then(function () { return true; });
+  }
+
   function minimize() { return chrome("minimize"); }
   function toggleMaximize() { return chrome("toggle_maximize"); }
+  /** 把隐藏/最小化的主窗口捞回前台。 */
+  function restore() { return chrome("restore"); }
   function closeWindow() { return chrome("close"); }
-  function startDrag() { return chrome("start_drag"); }
-  function startResize(direction) {
+  /** 原生拖动窗口：不传 windowId 就是主窗；浮层传自己的 window_id 也一样顺滑。 */
+  function startDrag(windowId) { return chromeOn(windowId, "start_drag"); }
+  /** 隐藏到托盘（任务栏按钮一起消失）；从壳面板点应用可恢复。 */
+  function hideToTray() { return chrome("hide_to_tray"); }
+
+  /**
+   * 改主窗口尺寸（逻辑像素）。迷你播放器就是主窗：列表展开/收起、迷你 ↔ 完整界面都靠它。
+   * anchor "east" = 保持右边缘不动（窗口往左长），不传则左上角不动。
+   */
+  function setMainSize(width, height, anchor) {
+    if (!has("win.chrome")) {
+      return Promise.reject(unsupported("当前宿主不支持窗口改尺寸（需要 XShell v0.2 + window.frameless 权限）"));
+    }
+    var args = { action: "set_size", width: Math.round(width), height: Math.round(height) };
+    if (anchor) args.anchor = anchor;
+    return call("win.chrome", args).then(function () { return true; });
+  }
+
+  function startResize(direction, windowId) {
     if (!has("win.chrome")) {
       return Promise.reject(unsupported("当前宿主不支持窗口拖拽改尺寸"));
     }
-    return call("win.chrome", { action: "start_resize", direction: direction || "south_east" });
+    return call("win.chrome", {
+      action: "start_resize",
+      direction: direction || "south_east",
+      window_id: windowId || undefined
+    });
   }
 
   /* ---------------- 浮层窗口（R4） ---------------- */
@@ -350,6 +388,8 @@
   function listWindows() {
     if (!has("win.list")) return Promise.reject(unsupported("当前宿主不支持窗口列表"));
     return call("win.list", {}).then(function (res) {
+      // 壳回的是裸数组（契约 §6.1），也兜一手 { windows: [...] } 的老形状
+      if (Array.isArray(res)) return res;
       return (res && res.windows) || [];
     });
   }
@@ -439,8 +479,11 @@
     chrome: chrome,
     minimize: minimize,
     toggleMaximize: toggleMaximize,
+    restore: restore,
     closeWindow: closeWindow,
     startDrag: startDrag,
+    hideToTray: hideToTray,
+    setMainSize: setMainSize,
     startResize: startResize,
     openOverlay: openOverlay,
     setOverlay: setOverlay,

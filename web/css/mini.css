@@ -174,6 +174,25 @@ body.is-bare .mwin {
   color: var(--danger);
 }
 
+/* 独立小窗（is-bare）：把「弹出为独立小窗」换成「完整界面」——壳里它已经是个窗口了，
+ * 而原型档位台是隐藏的，没有这个入口就回不到完整界面。 */
+#btn-full-win {
+  display: none;
+}
+
+body.is-bare #btn-pop {
+  display: none;
+}
+
+body.is-bare #btn-full-win {
+  display: inline-flex;
+  color: var(--text-2);
+}
+
+body.is-bare #btn-full-win:hover {
+  color: var(--text-1);
+}
+
 /* ==========================================================================
  * 主体：播放器 / 队列
  * ========================================================================== */
@@ -212,6 +231,28 @@ html[data-mode="player"] .mp-list {
 html[data-mode="bar"] .mp-player,
 html[data-mode="player"] .mp-player {
   width: 100%;
+}
+
+/* ---- 窄窗兜底：窗口没能展开（老壳 / 普通标签页）时，列表做成抽屉盖住播放器 ----
+ * 正常路径是 JS 调 win.set 把整窗拉到 800px，两栏并排；这里只负责「挤不下时别硬挤」。
+ */
+@media (max-width: 799px) {
+  html[data-mode="player-list"] .mbody {
+    position: relative;
+  }
+
+  html[data-mode="player-list"] .mp-player {
+    width: 100%;
+  }
+
+  html[data-mode="player-list"] .mp-list {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    z-index: var(--z-menu);
+    border-left: 0;
+    box-shadow: var(--shadow-menu);
+  }
 }
 
 /* ==========================================================================
@@ -564,8 +605,8 @@ html[data-mode="player"] .mp-player {
   height: var(--btn-h);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--s-3);
+  gap: var(--s-2);
+  padding: 0 var(--s-2) 0 var(--s-3);
   border-bottom: 1px solid var(--line);
   font-size: var(--t-caption-size);
   color: var(--text-2);
@@ -574,8 +615,22 @@ html[data-mode="player"] .mp-player {
 }
 
 .mlist-head .mlist-count {
+  margin-left: auto;
   color: var(--text-3);
   font-weight: var(--t-weight-normal);
+}
+
+/* 收起列表：窗口整体缩回小播放器 */
+.mlist-close {
+  flex: none;
+  width: var(--icon-btn-sm);
+  height: var(--icon-btn-sm);
+  color: var(--text-3);
+}
+
+.mlist-close:hover {
+  background: var(--bg-elev-4);
+  color: var(--text-1);
 }
 
 .mlist-body {
@@ -878,6 +933,90 @@ body.is-bare .harness {
   box-shadow: inset 0 0 0 1px var(--accent-ring);
   pointer-events: none;
   z-index: 5;
+}
+
+/* ==========================================================================
+ * PWA：安装 / 更新提示条 + 离线角标
+ * （mini 窗不加载 app.css，pwa.js 注入的 .pwa-banner 必须在这里自备样式）
+ * ========================================================================== */
+.pwa-banner {
+  position: fixed;
+  left: var(--s-3);
+  right: var(--s-3);
+  bottom: calc(var(--s-4) + 72px);
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  border-left: var(--border-accent-w) solid var(--accent);
+  background: var(--bg-elev-2);
+  box-shadow: var(--shadow-toast);
+  color: var(--text-1);
+  font-size: var(--t-small-size);
+}
+
+.pwa-banner[hidden] {
+  display: none;
+}
+
+.pwa-banner-msg {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+/* 迷你窗里没有 app.css 的 .btn 体系，给提示条按钮一套紧凑外观 */
+.pwa-banner .btn {
+  flex: none;
+  border: 1px solid var(--line);
+  background: var(--bg-elev-3);
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: var(--t-caption-size);
+  padding: var(--s-1) var(--s-2-5);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  transition: background var(--d-fast) var(--ease);
+}
+
+.pwa-banner .btn:hover {
+  background: var(--bg-elev-4);
+}
+
+.pwa-banner .btn-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.pwa-banner .btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.pwa-banner .btn-ghost {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.offline-chip {
+  position: fixed;
+  top: var(--s-2);
+  right: var(--s-2);
+  z-index: var(--z-toast);
+  padding: 2px var(--s-2);
+  border-radius: 999px;
+  border: 1px solid var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--t-micro-size);
+}
+
+.offline-chip[hidden] {
+  display: none;
 }
 
 /* ==========================================================================
