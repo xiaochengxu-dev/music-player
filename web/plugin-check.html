@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="build-id" content="__BUILD_ID__">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>插件诊断 — 音匣</title>
+  <meta name="theme-color" content="#0B0C0E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="stylesheet" href="css/tokens.css">
+  <style>
+    html { color-scheme: dark; }
+    body {
+      margin: 0; min-height: 100%;
+      background: var(--bg-base); color: var(--text-1);
+      font-family: var(--font-ui); font-size: var(--t-body-size); line-height: var(--t-body-lh);
+      user-select: text;
+    }
+    .wrap { max-width: 900px; margin: 0 auto; padding: var(--s-6) var(--s-5) var(--s-8); display: grid; gap: var(--s-4); }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+    .back { color: var(--text-2); text-decoration: none; font-size: var(--t-small-size); }
+    .back:hover { color: var(--accent); }
+    h1 { margin: 0; font-size: var(--t-h1-size); font-weight: var(--t-h1-w); }
+    .lead { margin: var(--s-1) 0 0; color: var(--text-2); font-size: var(--t-small-size); }
+    .card { background: var(--bg-elev-1); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+    .card-head { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+    .card-title { font-size: var(--t-h2-size); font-weight: var(--t-h2-w); margin: 0; }
+    .card-body { padding: var(--s-4); display: grid; gap: var(--s-3); }
+    .kv { display: grid; grid-template-columns: 140px 1fr; gap: var(--s-2) var(--s-4); font-size: var(--t-small-size); }
+    .kv dt { color: var(--text-3); }
+    .kv dd { margin: 0; color: var(--text-1); word-break: break-all; }
+    .pill { display: inline-flex; align-items: center; padding: 1px var(--s-2); border-radius: 999px; border: 1px solid var(--line); font-size: var(--t-micro-size); color: var(--text-3); }
+    .pill.ok { color: var(--success); border-color: rgba(61, 220, 151, .35); background: var(--success-soft); }
+    .pill.warn { color: var(--warn); border-color: rgba(255, 176, 32, .35); }
+    .pill.bad { color: var(--danger); border-color: rgba(255, 92, 92, .35); }
+    .btn { display: inline-flex; align-items: center; justify-content: center; height: 30px; padding: 0 var(--s-3); border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--bg-elev-2); color: var(--text-1); font: inherit; font-size: var(--t-small-size); cursor: pointer; }
+    .btn:hover:not(:disabled) { background: var(--bg-elev-3); }
+    .btn:disabled { opacity: .38; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); font-weight: var(--t-weight-semibold); }
+    .plugin { border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s-3); display: grid; gap: var(--s-2); }
+    .plugin-head { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+    .plugin-name { font-weight: var(--t-weight-semibold); }
+    .mono { font-family: var(--font-mono); font-size: var(--t-caption-size); color: var(--text-3); word-break: break-all; }
+    .banner { padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r-sm); background: var(--bg-elev-2); font-size: var(--t-small-size); color: var(--text-2); }
+    .banner.warn { border-left-color: var(--warn); }
+    .banner.err { border-left-color: var(--danger); }
+    textarea { width: 100%; min-height: 180px; background: var(--bg-base); color: var(--text-2); border: 1px solid var(--line); border-radius: var(--r-sm); font-family: var(--font-mono); font-size: var(--t-caption-size); padding: var(--s-3); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>插件诊断</h1>
+      <p class="lead">看清「发现了什么 / 为什么没加载 / 需要什么授权」。不含任何密码，可安全贴出来。</p>
+    </div>
+    <a class="back" href="index.html">‹ 返回播放器</a>
+  </div>
+
+  <div id="banner" class="banner">正在采集…</div>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">宿主与目录</h2>
+      <div style="display:flex;gap:var(--s-2)">
+        <button class="btn" id="btn-rescan" type="button">重新扫描</button>
+        <button class="btn primary" id="btn-copy" type="button">复制诊断</button>
+      </div>
+    </div>
+    <div class="card-body"><dl class="kv" id="env"></dl></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">插件</h2><span id="count" class="pill">-</span></div>
+    <div class="card-body" id="plugins"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">诊断快照（可复制）</h2></div>
+    <div class="card-body"><textarea id="dump" readonly></textarea></div>
+  </section>
+</div>
+
+<script src="js/host.js"></script>
+<script src="js/sources.js"></script>
+<script src="js/plugins.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var host = window.XPlayerHost;
+  var P = window.XPlayerPlugins;
+
+  var STATUS = {
+    ready: ["ok", "可用"], disabled: ["", "已停用"], "need-confirm": ["warn", "需确认"],
+    "need-config": ["warn", "需要配置"], "host-denied": ["warn", "主机未授权"],
+    "pending-load": ["", "加载中"], loading: ["", "加载中"], discovered: ["", "待处理"],
+    error: ["bad", "出错"], invalid: ["bad", "无效"]
+  };
+
+  function kv(el, obj) {
+    el.innerHTML = "";
+    Object.keys(obj).forEach(function (k) {
+      var dt = document.createElement("dt"); dt.textContent = k;
+      var dd = document.createElement("dd"); dd.textContent = String(obj[k] == null ? "—" : obj[k]);
+      el.appendChild(dt); el.appendChild(dd);
+    });
+  }
+
+  function statusPill(st) {
+    var m = STATUS[st] || ["", st];
+    return '<span class="pill ' + m[0] + '">' + m[1] + "</span>";
+  }
+
+  function pluginHtml(p) {
+    var rows = [];
+    rows.push('<div class="plugin-head"><span class="plugin-name">' + esc(p.name) + "</span>" +
+      statusPill(p.status) +
+      '<span class="pill">' + (p.origin === "builtin" ? "内置" : "私有目录") + "</span>" +
+      (p.unofficial ? '<span class="pill bad">未授权·自用</span>' : "") +
+      (p.fingerprintChanged ? '<span class="pill warn">文件已变，需重新确认</span>' : "") +
+      "</div>");
+    rows.push('<div class="mono">id=' + esc(p.id) + " · v" + esc(p.version || "?") + " · api=" + esc(String(p.api)) +
+      " · 指纹=" + esc(p.fingerprint || "—") + "</div>");
+    if (p.capabilities && p.capabilities.length) rows.push('<div class="mono">能力：' + esc(p.capabilities.join(", ")) + "</div>");
+    if (p.hosts && p.hosts.length) rows.push('<div class="mono">联网域名：' + esc(p.hosts.join(", ")) + "</div>");
+    if (p.missingConfig && p.missingConfig.length) rows.push('<div class="mono">缺配置：' + esc(p.missingConfig.join(", ")) + "</div>");
+    if (p.error) rows.push('<div class="mono" style="color:var(--danger)">错误：' + esc(p.error) + "</div>");
+    if (p.notice) rows.push('<div class="mono" style="color:var(--warn)">提示：' + esc(p.notice) + "</div>");
+    return '<div class="plugin">' + rows.join("") + "</div>";
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function render() {
+    var st = (host && host.state) || {};
+    var grants = (st.info && st.info.dirs) || [];
+    var own = grants.filter(function (g) { return g.source === "own"; })[0];
+    var hasList = !!(host && host.has && host.has("fs.list"));
+
+    kv($("env"), {
+      "运行环境": st.kind || "unknown",
+      "壳版本": st.shellVersion || "—",
+      "桥版本": st.bridgeVersion || "—",
+      "net.fetch": (host && host.has && host.has("net.fetch")) ? "可用" : "不可用",
+      "私有目录": own ? own.grant_id + "（" + own.mode + "）" : "没有 own 授权",
+      "plugins 目录": hasList && own ? "可扫描" : "无法扫描（缺 fs.list 或无授权）",
+      "已批准能力": (st.caps || []).map(function (c) { return c.name; }).join(", ") || "—"
+    });
+
+    var list = [];
+    try { list = P ? P.list() : []; } catch (e) { list = []; }
+
+    var box = $("plugins");
+    if (!list.length) {
+      box.innerHTML = '<div class="banner ' + (hasList ? "" : "warn") + '">' +
+        (hasList
+          ? "没有发现插件。检查 web/plugins/index.json（内置）或 App 私有目录 plugins/（自用）。"
+          : "当前宿主不支持 fs.list —— 私有目录插件读不到；浏览器里属于预期降级。") +
+        "</div>";
+    } else {
+      box.innerHTML = list.map(pluginHtml).join("");
+    }
+
+    var okCount = list.filter(function (p) { return p.status === "ready"; }).length;
+    $("count").textContent = list.length + " 个 · " + okCount + " 个可用";
+    $("count").className = "pill" + (okCount ? " ok" : "");
+
+    var banner = $("banner");
+    if (!P) {
+      banner.className = "banner err";
+      banner.textContent = "插件加载器（js/plugins.js）没加载上。";
+    } else if (!hasList) {
+      banner.className = "banner warn";
+      banner.textContent = "当前是浏览器（没有 fs.list），只能看到内置插件；私有目录插件需要装进 XShell。";
+    } else if (!list.length) {
+      banner.className = "banner warn";
+      banner.textContent = "宿主支持私有目录，但一个插件都没读到：确认把插件放进 data/plugins/<id>/plugin.json。";
+    } else {
+      banner.className = "banner";
+      banner.textContent = "会话正常。下面每个插件都标了状态；「需确认 / 需要配置 / 主机未授权」都要在 设置 → 音源 里处理。";
+    }
+
+    try {
+      $("dump").value = JSON.stringify(P ? P.diagnostics() : { error: "plugins.js 未加载" }, null, 2);
+    } catch (e) {
+      $("dump").value = "生成诊断失败：" + (e && e.message);
+    }
+  }
+
+  $("btn-rescan").addEventListener("click", function () {
+    var btn = $("btn-rescan");
+    btn.disabled = true;
+    (P ? P.rescan() : Promise.resolve()).then(render).catch(function (e) {
+      $("banner").className = "banner err";
+      $("banner").textContent = "扫描失败：" + (e && e.message);
+    }).then(function () { btn.disabled = false; });
+  });
+
+  $("btn-copy").addEventListener("click", function () {
+    var text = $("dump").value;
+    var done = function () {
+      $("btn-copy").textContent = "已复制";
+      setTimeout(function () { $("btn-copy").textContent = "复制诊断"; }, 1500);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { $("dump").select(); });
+    } else {
+      $("dump").select();
+      try { document.execCommand("copy"); done(); } catch (e) { /* 手动复制 */ }
+    }
+  });
+
+  render();
+  var wait = (host && host.ready) ? host.ready : Promise.resolve();
+  wait.then(function () { render(); setTimeout(render, 1200); }).catch(function () { render(); });
+})();
+</script>
+</body>
+</html>

@@ -1912,6 +1912,7 @@
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">音源</h2>' +
       '<div style="display:flex;gap:var(--s-2)">' +
+      '<a class="btn btn-sm" href="plugin-check.html">诊断</a>' +
       '<button type="button" class="btn btn-sm" id="btn-plugins-rescan">重新扫描</button></div></div>' +
       '<div id="plugins-card-body"></div></section>' +
 

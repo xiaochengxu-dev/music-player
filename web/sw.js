@@ -41,6 +41,7 @@ const CORE = [
   "./overlay.html",
   "./host-check.html",
   "./source-check.html",
+  "./plugin-check.html",
   "./offline.html",
   "./manifest.webmanifest",
   "./demo/manifest.json",

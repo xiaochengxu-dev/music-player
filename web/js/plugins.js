@@ -469,6 +469,7 @@
           id: id,
           name: (e.meta && e.meta.name) || id,
           version: (e.meta && e.meta.version) || "",
+          api: e.meta ? e.meta.api : null,
           origin: e.origin,
           unofficial: !!(e.meta && e.meta.unofficial),
           notice: (e.meta && e.meta.notice) || "",
@@ -477,6 +478,9 @@
           hosts: (e.meta && e.meta.hosts) || [],
           config: (e.meta && e.meta.config) || [],
           configValues: e.meta ? configOf(id) : {},
+          missingConfig: e.meta ? missingConfig(e.meta).map(function (f) { return f.key; }) : [],
+          fingerprint: e.fingerprint || "",
+          fingerprintChanged: !!e.fingerprintChanged,
           status: e.status,
           error: e.error || "",
           enabled: !!e.enabled
@@ -485,6 +489,35 @@
         if (a.origin !== b.origin) return a.origin === "builtin" ? -1 : 1;
         return a.name.localeCompare(b.name);
       });
+    },
+
+    /** 诊断快照：供 plugin-check.html 展示与导出（不含任何凭证值） */
+    diagnostics: function () {
+      var caps = (host && host.state && host.state.caps) ? host.state.caps : [];
+      var granted = (host && host.state && host.state.granted) ? host.state.granted : [];
+      var safe = api.list().map(function (p) {
+        var copy = {};
+        Object.keys(p).forEach(function (k) {
+          if (k === "configValues") return; // 配置值可能含密码，永不导出
+          copy[k] = p[k];
+        });
+        copy.configKeys = (p.config || []).map(function (f) { return f.key; });
+        return copy;
+      });
+      return {
+        generatedAt: new Date().toISOString(),
+        apiVersion: API_VERSION,
+        host: host ? {
+          kind: host.state.kind,
+          shell: host.state.shellVersion,
+          bridge: host.state.bridgeVersion,
+          caps: caps.map(function (c) { return c.name; }),
+          granted: granted
+        } : null,
+        ownGrant: ownGrantId(),
+        canScanPrivate: canScanPrivate(),
+        plugins: safe
+      };
     },
 
     enable: function (id) {
