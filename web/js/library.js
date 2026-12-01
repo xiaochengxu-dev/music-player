@@ -578,7 +578,7 @@
   });
 
   // 启动：壳授权优先 → 内置示例曲库 → 都没有就显示空曲库（不拿 mock 原型数据充数）
-  global.setTimeout(function () {
+  if (!USE_MOCK) global.setTimeout(function () {
     restore()
       .then(function (ok) {
         if (!ok) return loadDemo();

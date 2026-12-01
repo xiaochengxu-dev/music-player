@@ -101,7 +101,9 @@ marktext 的版本识别依赖 Next 构建号（Vercel 注释 / Cloudflare 资�
 ### 2.7 内置示例曲库（公有领域）
 
 - `web/demo/` 放 4 首公有领域录音（Wikimedia Commons，ffmpeg 转码 128k MP3）+ `manifest.json` + `ATTRIBUTION.md`；
-- `library.js` 启动顺序：壳 grant 恢复成功 → 用你的曲库；否则 `fetch("demo/manifest.json")` 自动载入示例曲库；两者都没有才退回 mock 数据；
+- `library.js` **启动即接管数据层**，顺序：壳 grant 恢复 → 内置示例曲库 → 两样都没有就是空曲库（UI 先显示「正在载入曲库…」，之后是「还没有音乐 + 选择文件夹」）；
+  播放器初始是**空队列**，曲库就绪时 `library.js` 广播 `xplayer:library`，迷你播放器据此补种队列并选中第一首（只选不放，按播放键才发字节）；
+- `mock.js` 里那 5000 首原型数据**默认不再冒充用户曲库**，只在 `?mock=1` 时启用（虚拟滚动压测）；
 - 曲目直接带 `track.src`（同源 URL），播放层不区分 demo / 本地文件 / 壳 grant；
 - 示例音频**不进 SW 预缓存**（避免安装时下 20MB+），首次播放走网络，之后浏览器缓存。
 
