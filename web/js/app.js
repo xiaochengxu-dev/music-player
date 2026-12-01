@@ -1609,12 +1609,17 @@
     }
 
     var res = repo.search(query);
-    var canOnline = !!(window.XPlayerSources && window.XPlayerSources.available);
+    // 注意：必须现算（宿主握手是异步的），不能在加载时采样成常量
+    var canOnline = !!(window.XPlayerSources &&
+      typeof window.XPlayerSources.isAvailable === "function" &&
+      window.XPlayerSources.isAvailable());
     if (!res.tracks.length && !res.albums.length && !res.artists.length && !canOnline) {
       mount(emptyState({
         icon: "warn",
         title: "没有找到“" + query + "”",
-        desc: "检查一下拼写，或者换个关键词。"
+        desc: window.XPlayerSources
+          ? "本地曲库没有匹配项。在线搜索需要 XShell v0.3 并批准 net.fetch 权限。"
+          : "检查一下拼写，或者换个关键词。"
       }));
       return;
     }

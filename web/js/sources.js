@@ -307,8 +307,11 @@
     return { id: id, source: p[0], sourceId: p[1] };
   }
 
+  /** 必须在"用的时候"现算：宿主握手是异步的，加载时采样会永远拿到 false。 */
+  function isAvailable() { return hasNet(); }
+
   global.XPlayerSources = {
-    available: hasNet(),
+    isAvailable: isAvailable,
     downloadAvailable: hasDownload,
     approvedHosts: approvedHosts,
     define: define,
@@ -321,4 +324,15 @@
     trackFromId: trackFromId,
     _entries: entries
   };
+
+  // 兼容旧写法：available 改成 getter，每次读都现算，不再缓存加载时的结果
+  try {
+    Object.defineProperty(global.XPlayerSources, "available", {
+      get: isAvailable,
+      configurable: true,
+      enumerable: true
+    });
+  } catch (e) {
+    global.XPlayerSources.available = false;
+  }
 })(window);
