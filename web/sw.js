@@ -5,6 +5,8 @@
  *
  *   导航 HTML           缓存优先（本机有壳就秒开），4s 内后台刷新缓存 → 应用壳 → offline.html
  *   css/js/图标/清单    stale-while-revalidate：先给缓存，后台拉新，下次打开就是新版
+ *                      （build-id 构建内 10 分钟内不重复回源：同一版本资源不会变，
+ *                        每页每个资源都打一跳香港→frp→mf01 纯属白烧；本地开发不节流）
  *   /sw.js              不拦截，更新交给浏览器
  *   /build.json         不拦截（发布版本探针，必须每次打到网络，否则永远读到旧值）
  *   媒体字节             从不经过 SW（浏览器版走 Blob URL，XShell 走壳的自定义协议）
@@ -21,6 +23,14 @@ const SHELL_CACHE = CACHE_PREFIX + "-shell-" + VERSION;
 const STATIC_CACHE = CACHE_PREFIX + "-static-" + VERSION;
 const NAV_TIMEOUT = 4000;
 const STATIC_MAX_ENTRIES = 160;
+
+/* 发布构建里静态缓存与 sw.js 版本一一对应：同一版本内资源不会变，
+ * 所以「每次页面加载都给每个资源回源校验一次」是白烧一跳香港→frp→mf01。
+ * 带 build-id 的构建（流水线注入）里，10 分钟内直接用缓存；本地开发 VERSION 是
+ * 手写值（如 "v14"），不匹配 build-id 形状，行为保持原样 —— 改文件立刻生效。 */
+const STAMP_HEADER = "x-sw-cached-at";
+const REVALIDATE_AFTER_MS = 10 * 60 * 1000;
+const IS_RELEASE_BUILD = /^\d{8}T\d{6}Z-/.test(VERSION);
 
 /** 应用壳：装完即可离线打开（单个失败不影响其余）。 */
 const CORE = [
@@ -188,10 +198,16 @@ async function staleWhileRevalidate(req, event) {
   const cache = await caches.open(STATIC_CACHE);
   const cached = await cache.match(req, { ignoreSearch: true });
 
+  if (cached && IS_RELEASE_BUILD) {
+    const at = Number(cached.headers.get(STAMP_HEADER) || 0);
+    // 同一构建内 10 分钟内不重复校验：省掉每页每个资源一跳回源
+    if (at && Date.now() - at < REVALIDATE_AFTER_MS) return cached;
+  }
+
   const network = fetch(req)
     .then(async (res) => {
       if (res && res.ok && res.type === "basic") {
-        await cache.put(req, res.clone());
+        await putStamped(cache, req, res.clone());
         await prune(cache);
       }
       return res;
@@ -209,6 +225,14 @@ async function staleWhileRevalidate(req, event) {
   const res = await network;
   if (res) return res;
   throw new Error("网络不可用且无缓存");
+}
+
+/** 写缓存时打时间戳。响应体读出来再包一层，原响应（res.clone()）留给页面用。 */
+async function putStamped(cache, req, res) {
+  const headers = new Headers(res.headers);
+  headers.set(STAMP_HEADER, String(Date.now()));
+  const body = await res.blob();
+  await cache.put(req, new Response(body, { status: res.status, statusText: res.statusText, headers }));
 }
 
 async function prune(cache) {

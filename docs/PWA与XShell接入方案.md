@@ -52,7 +52,7 @@
 | 请求 | 策略 | 理由 |
 |---|---|---|
 | 导航 HTML | **缓存优先** + 后台更新（网络超时 4s，仅作更新用途）→ 本页缓存 → 应用壳 → `offline.html` | XShell 每次开窗都是冷启动，network-first 会把香港入口 RTT 加在「打开」上；缓存优先才能秒开 |
-| css / js / 图标 / manifest | stale-while-revalidate | 没有构建号可依，先给缓存后台更新，下次打开即新版 |
+| css / js / 图标 / manifest | stale-while-revalidate（发布构建内 10 分钟内不重复回源） | 没有构建号可依，先给缓存后台更新，下次打开即新版；同一 build-id 内资源不会变，不重复打回源 |
 | `/sw.js` | 不拦截 | 更新交给浏览器自己的 SW 更新检查 |
 | 媒体字节 | 不经过 SW | 浏览器版走 Blob URL，XShell 版走壳的自定义协议 |
 

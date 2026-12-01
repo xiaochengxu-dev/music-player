@@ -248,6 +248,19 @@ try {
   } else {
     Write-Host "    WARN: /js/app.js 没有返回 Content-Encoding: gzip（vhost 没更新时属预期）" -ForegroundColor Yellow
   }
+  if ($headers -match '(?im)^alt-svc:.*h3=') {
+    Write-Host "    HTTP/3 已广播（Alt-Svc h3）" -ForegroundColor DarkGray
+  } else {
+    Write-Host "    WARN: 响应没有 Alt-Svc h3（边缘 quic 未开，或回源把响应头吃掉）" -ForegroundColor Yellow
+  }
+
+  # 版本探针必须每次打到网络，任何一层缓存命中都会让「新版本」检测静默失效
+  $probe = (& curl.exe -sS -o NUL -D - --max-time 25 "https://$Domain/build.json?nocache=$stamp" 2>&1 | Out-String)
+  if ($probe -match '(?im)^cache-control:\s*.*no-store') {
+    Write-Host "    /build.json 仍是 no-store" -ForegroundColor DarkGray
+  } else {
+    throw "/build.json 的 Cache-Control 不是 no-store（版本探针会失效）"
+  }
 
   Write-Host "完成：https://$Domain/  (build $buildId)" -ForegroundColor Green
 } finally {
