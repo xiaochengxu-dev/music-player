@@ -755,6 +755,26 @@
         resolveMedia(tr);
         return;
       }
+      // 在线音源：CDN 直链有时效（且会换 CDN 节点），重新解析一次再试
+      if (tr && tr.source && !tr.grant && el.dataset.onlineRetried !== "1" &&
+          global.XPlayerSources && typeof global.XPlayerSources.resolve === "function") {
+        el.dataset.onlineRetried = "1";
+        state.status = "paused";
+        notifyState(false);
+        global.XPlayerSources.resolve(tr).then(function (r) {
+          if (!r || !r.url) throw new Error("no url");
+          tr.src = r.url;
+          el.src = r.url;
+          state.status = "playing";
+          notifyState(true);
+          return el.play();
+        }).catch(function () {
+          emit("error", { code: "PLAYBACK_ERROR", message: "无法播放：" + (tr.title || "未知曲目") });
+          state.status = "paused";
+          notifyState(false);
+        });
+        return;
+      }
       emit("error", { code: "PLAYBACK_ERROR", message: "无法播放：" + (tr ? tr.title : "未知曲目") });
       state.status = "paused";
       notifyState(false);
@@ -821,6 +841,8 @@
     }
     if (tr.src) {
       el.dataset.trackId = tr.id;
+      el.dataset.retried = "";
+      el.dataset.onlineRetried = "";
       el.src = tr.src;
       el.volume = state.volume;
       el.load();
