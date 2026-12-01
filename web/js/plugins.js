@@ -216,6 +216,47 @@
     return next();
   }
 
+  /**
+   * 配置里 type:"url" 的地址（如自己填的 Subsonic 服务器）也要走运行时批准：
+   * 这类主机不可能写进 manifest，只能由用户在保存配置时授权一次。
+   */
+  function configUrls(meta, cfg) {
+    var out = [];
+    (meta.config || []).forEach(function (f) {
+      if (!f || f.type !== "url") return;
+      var v = cfg && cfg[f.key];
+      if (!v) return;
+      try { out.push(new URL(String(v))); } catch (e) { /* 非法 URL 交给插件自己报错 */ }
+    });
+    return out;
+  }
+
+  function approveConfigHosts(meta, cfg) {
+    var urls = configUrls(meta, cfg);
+    if (!urls.length) return Promise.resolve({ ok: true });
+    if (!host || !host.has("net.hosts.request")) {
+      return Promise.resolve({ ok: false, reason: "宿主不支持 net.hosts.request" });
+    }
+    var i = 0;
+    function next() {
+      if (i >= urls.length) return Promise.resolve({ ok: true });
+      var u = urls[i++];
+      var scheme = u.protocol.replace(":", "");
+      var port = u.port ? Number(u.port) : (scheme === "https" ? 443 : 80);
+      return host.call("net.hosts.request", {
+        host: u.hostname,
+        port: port,
+        scheme: scheme
+      }).then(function (r) {
+        if (r && r.approved === false) return { ok: false, reason: "用户拒绝：" + u.hostname };
+        return next();
+      }, function (e) {
+        return { ok: false, reason: e.message || String(e) };
+      });
+    }
+    return next();
+  }
+
   /* ---------------- 加载 ---------------- */
 
   function setStatus(id, status, message) {
@@ -238,6 +279,9 @@
     }
 
     return approveHosts(e.meta).then(function (r) {
+      if (!r.ok) return r;
+      return approveConfigHosts(e.meta, configOf(id));
+    }).then(function (r) {
       if (!r.ok) {
         setStatus(id, "host-denied", r.reason);
         emit();
@@ -502,11 +546,21 @@
       var e = entries[id];
       if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
       saveConfig(id, values || {});
-      if (e.status === "need-config") return load(id);
-      if (e.behavior && e.spec && typeof e.spec.configChanged === "function") {
-        return Promise.resolve(e.spec.configChanged(configOf(id))).catch(function () {});
-      }
-      return Promise.resolve(true);
+      // 保存后先确保「配置里的地址」已获主机授权，再决定是否（重新）加载
+      return approveConfigHosts(e.meta, configOf(id)).then(function (r) {
+        if (!r.ok) {
+          setStatus(id, "host-denied", r.reason);
+          emit();
+          return false;
+        }
+        if (e.status === "need-config" || e.status === "host-denied" || e.status === "pending-load") {
+          return load(id).then(function () { return true; });
+        }
+        if (e.behavior && e.spec && typeof e.spec.configChanged === "function") {
+          return Promise.resolve(e.spec.configChanged(configOf(id))).then(function () { return true; }, function () { return true; });
+        }
+        return true;
+      });
     },
 
     test: function (id) {

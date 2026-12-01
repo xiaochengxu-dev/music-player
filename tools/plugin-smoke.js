@@ -114,13 +114,20 @@ vm.runInContext(fs.readFileSync(path.join(WEB, "js/plugins.js"), "utf8"), sandbo
   const list = await P.init();
   check("扫描到插件", list.length > 0, list.map((p) => p.id + "(" + p.status + ")").join(", "));
 
-  const hello = list.filter((p) => p.id === "hello")[0];
+  const byId = (id) => P.list().filter((p) => p.id === id)[0];
+
+  const hello = byId("hello");
   check("hello 被发现且校验通过", !!hello && hello.status === "disabled", hello ? hello.status : "missing");
+  const sub = byId("subsonic");
+  check("subsonic 作为内置插件被发现", !!sub && sub.origin === "builtin", sub ? sub.origin + "/" + sub.status : "missing");
+  const ne = byId("netease");
+  check("netease 作为私有插件被发现且标记 unofficial", !!ne && ne.origin === "private" && ne.unofficial === true,
+    ne ? ne.origin + "/" + ne.status + "/" + ne.unofficial : "missing");
   if (!hello) { console.log("\n失败：没找到 hello 插件（先按文档把 fixture 放进私有目录）"); process.exit(1); }
 
   const before = S.list().length;
   await P.confirm("hello");
-  const afterEntry = P.list().filter((p) => p.id === "hello")[0];
+  const afterEntry = byId("hello");
   check("确认后状态为 ready", afterEntry.status === "ready", afterEntry.status + (afterEntry.error ? " / " + afterEntry.error : ""));
   check("已注册进音源表", S.list().length === before + 1, "源数 " + before + " → " + S.list().length);
 
@@ -134,6 +141,11 @@ vm.runInContext(fs.readFileSync(path.join(WEB, "js/plugins.js"), "utf8"), sandbo
 
   const t = await P.test("hello");
   check("test() 可用", !!(t && t.ok), JSON.stringify(t));
+
+  // 需要必填配置的插件：确认后应停在 need-config，而不是硬加载
+  await P.confirm("subsonic");
+  const subAfter = byId("subsonic");
+  check("subsonic 缺配置时为 need-config", subAfter.status === "need-config", subAfter.status + " / " + subAfter.error);
 
   await P.disable("hello");
   check("停用后从音源表移除", S.list().length === before, "源数 " + S.list().length);

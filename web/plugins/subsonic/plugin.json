@@ -1,0 +1,35 @@
+{
+  "id": "subsonic",
+  "name": "Subsonic / Navidrome",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "main.js",
+  "description": "连接你自己的 Subsonic / OpenSubsonic 服务器（Navidrome、Airsonic、Songloft 等），只播放你库里已有的音乐",
+  "capabilities": ["search", "resolve", "cover", "lyric"],
+  "hosts": [],
+  "config": [
+    {
+      "key": "baseUrl",
+      "label": "服务器地址",
+      "type": "url",
+      "required": true,
+      "placeholder": "https://music.example.com/rest",
+      "help": "OpenSubsonic 根地址；不写 /rest 会自动补上"
+    },
+    {
+      "key": "user",
+      "label": "用户名",
+      "type": "text",
+      "required": true
+    },
+    {
+      "key": "password",
+      "label": "密码",
+      "type": "password",
+      "required": true,
+      "secret": true,
+      "help": "只存在本机；走 https 明文认证（Legacy Auth）"
+    }
+  ],
+  "notice": ""
+}

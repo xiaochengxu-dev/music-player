@@ -121,8 +121,8 @@
 
 <script src="js/host.js"></script>
 <script src="js/sources.js"></script>
-<!-- 非官方自用音源（不进仓库/不进部署，本地存在才加载） -->
-<script src="plugins/unofficial/netease.js"></script>
+<!-- 音源插件统一由 js/plugins.js 按「内置清单 + 私有目录」加载，不再用静态 script 挂载 -->
+<script src="js/plugins.js"></script>
 <script>
 (function () {
   "use strict";
