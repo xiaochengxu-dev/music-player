@@ -1527,6 +1527,76 @@
   }
 
   /* ---------- P6 Search ---------- */
+  /* ---------- 在线音源（搜索页的「在线」分组） ---------- */
+
+  function bindOnlineSearch(query) {
+    var btn = $("#btn-online-search");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      var box = $("#online-results");
+      if (!box) return;
+      btn.disabled = true;
+      btn.textContent = "搜索中…";
+      box.innerHTML = '<div class="settings-row-desc">正在搜索「' + escapeHtml(query) + '」…</div>';
+      window.XPlayerSources.search(query, { limit: 20, timeoutMs: 4000 }).then(function (r) {
+        btn.disabled = false;
+        btn.textContent = "重新搜索";
+        if (!r.tracks.length) {
+          var why = r.errors.length
+            ? "：" + r.errors.map(function (e) { return e.name + " " + e.code; }).join("、")
+            : "";
+          box.innerHTML = '<div class="settings-row-desc">没有结果' + escapeHtml(why) + "</div>";
+          return;
+        }
+        box.innerHTML = r.tracks.map(function (t, i) {
+          return '<div class="online-row" data-i="' + i + '">' +
+            '<div class="online-main">' +
+            '<div class="online-title">' + escapeHtml(t.title) + "</div>" +
+            '<div class="online-sub">' + escapeHtml(t.artist || "—") + " · " +
+            escapeHtml(t.album || "—") + " · " + escapeHtml(t.sourceName) + "</div></div>" +
+            '<div class="online-dur">' + formatDuration(t.durationMs) + "</div></div>";
+        }).join("");
+        Array.prototype.forEach.call(box.querySelectorAll(".online-row"), function (row) {
+          row.addEventListener("click", function () {
+            playOnlineTrack(r.tracks[Number(row.getAttribute("data-i"))]);
+          });
+        });
+      }).catch(function (err) {
+        btn.disabled = false;
+        btn.textContent = "在网易云搜索";
+        box.innerHTML = '<div class="settings-row-desc">搜索失败：' +
+          escapeHtml((err.code || "") + " " + err.message) + "</div>";
+      });
+    });
+  }
+
+  function playOnlineTrack(t) {
+    toast("正在解析「" + t.title + "」…");
+    window.XPlayerSources.resolve(t).then(function (r) {
+      var tr = {
+        id: t.id,
+        title: t.title,
+        artist: t.artist || "未知艺术家",
+        album: t.album || "在线",
+        albumId: "online-" + t.source,
+        artistId: "online-" + t.source,
+        durationMs: t.durationMs || 0,
+        format: /flac/i.test(r.mime) ? "FLAC" : "MP3",
+        coverId: null,
+        source: t.source,
+        src: r.url,
+        addedAt: Date.now()
+      };
+      if (window.XPlayerLibrary && typeof XPlayerLibrary.addTracks === "function") {
+        XPlayerLibrary.addTracks([tr]);
+      }
+      player.playTrack(tr.id, [tr.id]);
+      toast("正在播放「" + t.title + "」", { type: "success" });
+    }).catch(function (err) {
+      toast("解析失败：" + (err.code || "") + " " + err.message, { type: "error" });
+    });
+  }
+
   function renderSearchView(q) {
     setTopbarTitle("搜索");
     var query = q || "";
@@ -1539,7 +1609,8 @@
     }
 
     var res = repo.search(query);
-    if (!res.tracks.length && !res.albums.length && !res.artists.length) {
+    var canOnline = !!(window.XPlayerSources && window.XPlayerSources.available);
+    if (!res.tracks.length && !res.albums.length && !res.artists.length && !canOnline) {
       mount(emptyState({
         icon: "warn",
         title: "没有找到“" + query + "”",
@@ -1573,6 +1644,11 @@
           return artistCardHtml(a).replace(escapeHtml(a.name), hl(a.name));
         }).join("") + "</div></div>";
     }
+    html += '<div class="search-group"><div class="section-header"><h2 class="section-title">在线</h2>' +
+      (canOnline
+        ? '<button type="button" class="btn btn-sm" id="btn-online-search">在网易云搜索</button>'
+        : '<span class="settings-row-desc">需要 XShell v0.3 并批准 net.fetch</span>') +
+      '</div><div id="online-results"></div></div>';
     html += "</div>";
     mount(html);
 
@@ -1592,6 +1668,7 @@
       bindTrackListInteractions($("#search-tracks"), function () { return vlist.getItems(); });
     }
     bindAlbumGrid($(".album-grid"));
+    bindOnlineSearch(query);
     updateTopbarActiveNav();
   }
 

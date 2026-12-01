@@ -2899,3 +2899,34 @@ html[data-frameless="1"] .resize-frame {
   display: none;
 }
 
+
+/* ---------- 在线音源：搜索页的「在线」分组 ---------- */
+.online-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.online-row:hover { background: var(--bg-elev-2); }
+.online-main { flex: 1 1 auto; min-width: 0; }
+.online-title {
+  color: var(--text-1);
+  font-size: var(--t-small-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.online-sub {
+  color: var(--text-3);
+  font-size: var(--t-caption-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.online-dur {
+  color: var(--text-2);
+  font-size: var(--t-caption-size);
+  font-variant-numeric: tabular-nums;
+}

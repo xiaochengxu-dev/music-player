@@ -40,6 +40,7 @@ const CORE = [
   "./mini.html",
   "./overlay.html",
   "./host-check.html",
+  "./source-check.html",
   "./offline.html",
   "./manifest.webmanifest",
   "./demo/manifest.json",
@@ -55,6 +56,8 @@ const CORE = [
   "./js/library.js",
   "./js/host.js",
   "./js/app.js",
+  "./js/sources.js",
+  "./plugins/netease.js",
   "./js/mini.js",
   "./js/pwa.js",
   "./js/sw-register.js"

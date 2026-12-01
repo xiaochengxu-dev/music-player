@@ -562,6 +562,22 @@
   repo.getPlaylists = function () { return lib.active ? [] : original.getPlaylists(); };
   repo.getPlaylist = function (id) { return lib.active ? null : original.getPlaylist(id); };
 
+  /**
+   * 把在线音源的曲目挂进当前曲库（内存态，刷新即消失）。
+   * 播放器按 id 从 repo.getTrack 取曲目，所以在线曲目必须先落到这里才能播。
+   */
+  function addTracks(list) {
+    var next = lib.tracks.slice();
+    var added = 0;
+    (list || []).forEach(function (tr) {
+      if (!tr || !tr.id || lib.byId[tr.id]) return;
+      next.push(tr);
+      added += 1;
+    });
+    if (added) rebuildIndexes(next);
+    return added;
+  }
+
   global.XPlayerLibrary = Object.freeze({
     supported: isFilePickerSupported(),
     choose: choose,
@@ -570,6 +586,7 @@
     restore: restore,
     loadDemo: loadDemo,
     clear: clear,
+    addTracks: addTracks,
     state: lib,
     isActive: function () { return lib.active; },
     isPending: function () { return !!lib.pending; },
