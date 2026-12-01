@@ -1,0 +1,893 @@
+/* ==========================================================================
+ * XPlayer Mini Player — 紧凑常驻小播放器
+ * Winamp 式密度 + 现代暗色；复用 tokens.css 的调色板/字号/间距/圆角/动效。
+ *
+ * 档位（窗口尺寸）   <html data-mode="bar|player|player-list">
+ * 主题 / 换皮        <html data-theme="dark|light" data-skin="amber|jade|azure|violet|crimson">
+ * 独立小窗（铺满）     <body class="is-bare">
+ * 零依赖，file:// 直接打开可用。
+ *
+ * 结构：小播放器 = 顶部控制条（按钮 / 进度 / 开关）+ 下方大图区（封面 + 歌手专辑 + 底部波形融合）
+ *      迷你模式 = 仅顶部控制条（横排）
+ * ========================================================================== */
+
+:root {
+  --mini-titlebar-h: 30px;
+  --mini-col-player: 360px;
+  --mini-col-list: 440px;
+  --mini-cover-sm: 44px;
+  --mini-viz-h: 78px;
+  --mini-bar-h: 96px;
+  --mini-row-h: 50px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--t-body-size);
+  line-height: var(--t-body-lh);
+  color: var(--text-1);
+  background: var(--bg-base);
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 原型桌面背景（仅“预览档位”时出现，独立小窗模式自动隐藏） ---------- */
+body:not(.is-bare) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  padding: var(--s-6);
+  background:
+    radial-gradient(900px 520px at 18% 0%, var(--bg-elev-1) 0%, transparent 62%),
+    radial-gradient(760px 460px at 92% 100%, var(--bg-elev-2) 0%, transparent 58%),
+    var(--bg-base);
+}
+
+body.is-bare {
+  overflow: hidden;
+  background: var(--bg-base);
+}
+
+/* ==========================================================================
+ * 窗口外壳
+ * ========================================================================== */
+.mwin {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elev-1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-cover);
+  overflow: hidden;
+  flex: none;
+}
+
+/* 各档位窗口尺寸 */
+html[data-mode="bar"] .mwin { width: 660px; height: var(--mini-bar-h); }
+html[data-mode="player"] .mwin { width: 360px; height: 560px; }
+html[data-mode="player-list"] .mwin { width: 800px; height: 560px; }
+
+body.is-bare .mwin {
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* ==========================================================================
+ * 标题栏（拖拽把手 + 全局控制）
+ * ========================================================================== */
+.mbar {
+  flex: none;
+  height: var(--mini-titlebar-h);
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 0 var(--s-1) 0 var(--s-2);
+  background: var(--bg-elev-2);
+  border-bottom: 1px solid var(--line);
+  cursor: default;
+}
+
+.mbar-grip {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+  cursor: grab;
+}
+
+.mbar-grip:active {
+  cursor: grabbing;
+}
+
+.mbar-title {
+  font-size: var(--t-caption-size);
+  font-weight: var(--t-weight-semibold);
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.mbar-now {
+  font-size: var(--t-caption-size);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+  padding-left: var(--s-2);
+}
+
+.mbar-spacer {
+  flex: 1;
+  min-width: var(--s-2);
+}
+
+.mtb {
+  flex: none;
+  width: var(--icon-btn-sm);
+  height: var(--icon-btn-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
+}
+
+.mtb:hover {
+  background: var(--bg-elev-3);
+  color: var(--text-1);
+}
+
+.mtb:focus-visible {
+  outline: var(--focus-ring-w) solid var(--accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.mtb.is-on {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mtb-close:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ==========================================================================
+ * 主体：播放器 / 队列
+ * ========================================================================== */
+.mbody {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mp {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.mp-player {
+  flex: none;
+  width: var(--mini-col-player);
+}
+
+.mp-list {
+  flex: none;
+  width: var(--mini-col-list);
+  border-left: 1px solid var(--line);
+  background: var(--bg-elev-1);
+}
+
+/* ---- 按档位显示 / 隐藏队列 ---- */
+html[data-mode="bar"] .mp-list,
+html[data-mode="player"] .mp-list {
+  display: none;
+}
+
+html[data-mode="bar"] .mp-player,
+html[data-mode="player"] .mp-player {
+  width: 100%;
+}
+
+/* ==========================================================================
+ * 控制条（小播放器上半 / 迷你模式全部）
+ * ========================================================================== */
+.mp-controls {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3);
+  background: var(--bg-elev-1);
+}
+
+.mp-now {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.mp-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.mp-title {
+  font-size: var(--t-small-size);
+  line-height: 1.35;
+  font-weight: var(--t-weight-semibold);
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-artist {
+  font-size: var(--t-micro-size);
+  line-height: 1.35;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 缩略封面（控制条） */
+.mp-cover {
+  flex: none;
+  width: var(--mini-cover-sm);
+  height: var(--mini-cover-sm);
+  border-radius: var(--r-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-pure);
+  font-size: 17px;
+  font-weight: var(--t-weight-bold);
+  background-image: var(--cover-grad-0);
+  position: relative;
+  overflow: hidden;
+}
+
+.mp-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 90% at 30% 15%, rgba(255, 255, 255, 0.16), transparent 60%);
+}
+
+.mp-cover-char {
+  position: relative;
+  z-index: 1;
+  opacity: 0.92;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+}
+
+/* 进度行：时间 + 滑块 */
+.mp-seek-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+}
+
+.mp-seek-row .mslider {
+  flex: 1;
+  min-width: 0;
+}
+
+.mp-t {
+  flex: none;
+  font-size: var(--t-micro-size);
+  color: var(--text-3);
+  letter-spacing: 0.03em;
+}
+
+/* 按钮行 */
+.mp-ctrl {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.mp-ctrl-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  margin: 0 auto;
+}
+
+.mp-vol {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  width: 88px;
+}
+
+.mp-vol .mslider {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ==========================================================================
+ * 大图区：封面 + 歌手 / 专辑 + 底部波形（融合）
+ * ========================================================================== */
+.mp-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg-base);
+}
+
+.mp-art {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-image: var(--cover-grad-0);
+}
+
+.mp-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 82% at 30% 12%, rgba(255, 255, 255, 0.18), transparent 60%);
+}
+
+.mp-art-char {
+  position: relative;
+  z-index: 1;
+  font-size: 84px;
+  font-weight: var(--t-weight-bold);
+  color: var(--text-pure);
+  opacity: 0.88;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* 底部渐隐遮罩，保证文字与波形可读、并与封面融合 */
+.mp-stage::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 60%;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.26) 46%, transparent 100%);
+}
+
+.mp-stage-info {
+  position: absolute;
+  left: var(--s-4);
+  right: var(--s-4);
+  bottom: calc(var(--mini-viz-h) + var(--s-2));
+  z-index: 3;
+}
+
+.mp-stage-album {
+  font-size: var(--t-h2-size);
+  font-weight: var(--t-weight-semibold);
+  color: var(--text-pure);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
+}
+
+.mp-stage-artist {
+  margin-top: 2px;
+  font-size: var(--t-small-size);
+  color: rgba(255, 255, 255, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
+}
+
+/* 波形 / 频谱：贴底，顶部渐隐以与封面融合 */
+.mp-viz {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--mini-viz-h);
+  z-index: 4;
+  -webkit-mask-image: linear-gradient(to top, #000 62%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 62%, transparent 100%);
+}
+
+.mp-viz canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ==========================================================================
+ * 滑块（进度 / 音量）
+ * ========================================================================== */
+.mslider {
+  position: relative;
+  width: 100%;
+  height: var(--track-bar-h-hover);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.mslider-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--track-bar-h);
+  border-radius: var(--r-pill);
+  background: var(--bg-elev-4);
+  overflow: hidden;
+  transition: height var(--d-fast) var(--ease);
+}
+
+.mslider:hover .mslider-track,
+.mslider.is-dragging .mslider-track {
+  height: var(--track-bar-h-hover);
+}
+
+.mslider-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--p, 0%);
+  background: var(--accent);
+  border-radius: var(--r-pill);
+}
+
+.mslider-thumb {
+  position: absolute;
+  left: var(--p, 0%);
+  width: var(--thumb-size);
+  height: var(--thumb-size);
+  margin-left: calc(var(--thumb-size) / -2);
+  border-radius: 50%;
+  background: var(--text-1);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity var(--d-fast) var(--ease);
+  pointer-events: none;
+}
+
+.mslider:hover .mslider-thumb,
+.mslider.is-dragging .mslider-thumb,
+.mslider:focus-visible .mslider-thumb {
+  opacity: 1;
+}
+
+.mslider:focus-visible {
+  outline: var(--focus-ring-w) solid var(--accent);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--r-xs);
+}
+
+/* ==========================================================================
+ * 控制按钮
+ * ========================================================================== */
+.cbtn {
+  flex: none;
+  width: var(--icon-btn-size);
+  height: var(--icon-btn-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
+}
+
+.cbtn:hover {
+  background: var(--bg-elev-3);
+  color: var(--text-1);
+}
+
+.cbtn:focus-visible {
+  outline: var(--focus-ring-w) solid var(--accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.cbtn.is-on {
+  color: var(--accent);
+}
+
+.cbtn-play {
+  width: var(--play-btn-size);
+  height: var(--play-btn-size);
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.cbtn-play:hover {
+  background: var(--accent-hover);
+  color: var(--text-on-accent);
+}
+
+.cbtn-play:active {
+  background: var(--accent-active);
+  transform: scale(0.96);
+}
+
+.cbtn-play:disabled {
+  background: var(--bg-elev-4);
+  color: var(--text-3);
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* ==========================================================================
+ * 队列列表（两行：标题 + 歌手·专辑）
+ * ========================================================================== */
+.mlist-head {
+  flex: none;
+  height: var(--btn-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--s-3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-caption-size);
+  color: var(--text-2);
+  font-weight: var(--t-weight-semibold);
+  letter-spacing: 0.04em;
+}
+
+.mlist-head .mlist-count {
+  color: var(--text-3);
+  font-weight: var(--t-weight-normal);
+}
+
+.mlist-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--s-1) 0;
+  min-height: 0;
+}
+
+.mlist-body::-webkit-scrollbar {
+  width: var(--scrollbar-w);
+}
+
+.mlist-body::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--r-pill);
+}
+
+.mlist-body::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+.mlist-row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: var(--s-2);
+  align-items: center;
+  height: var(--mini-row-h);
+  padding: 0 var(--s-3);
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.mlist-row:hover {
+  background: var(--bg-elev-3);
+}
+
+.mlist-row.is-current {
+  background: var(--accent-soft);
+}
+
+.mlist-idx {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  text-align: right;
+  color: var(--text-3);
+  font-size: var(--t-micro-size);
+}
+
+.mlist-row.is-current .mlist-idx {
+  color: var(--accent);
+}
+
+.mlist-name {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  font-size: var(--t-small-size);
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mlist-sub {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: start;
+  font-size: var(--t-micro-size);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mlist-dur {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  color: var(--text-3);
+  font-size: var(--t-micro-size);
+}
+
+.mlist-row.is-current .mlist-name {
+  color: var(--accent);
+}
+
+.mlist-note {
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-micro-size);
+  color: var(--text-3);
+  text-align: center;
+}
+
+/* ==========================================================================
+ * 档位：bar（迷你播放条 = 小播放器的上部控制条，横排）
+ * ========================================================================== */
+html[data-mode="bar"] .mbar {
+  height: var(--s-6);
+  padding-left: var(--s-2);
+}
+
+html[data-mode="bar"] .mbar-title {
+  display: none;
+}
+
+/* bar 模式下标题栏只保留必备按钮 */
+html[data-mode="bar"] #btn-viz {
+  display: none;
+}
+
+html[data-mode="bar"] .mp-player {
+  justify-content: center;
+}
+
+html[data-mode="bar"] .mp-stage {
+  display: none;
+}
+
+html[data-mode="bar"] .mp-controls {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-1) var(--s-2);
+  background: transparent;
+}
+
+html[data-mode="bar"] .mp-now {
+  flex: 1;
+  min-width: 0;
+}
+
+html[data-mode="bar"] .mp-meta {
+  text-align: left;
+}
+
+html[data-mode="bar"] .mp-seek-row {
+  flex: none;
+  width: 260px;
+}
+
+html[data-mode="bar"] .mp-ctrl {
+  flex: none;
+  width: auto;
+}
+
+html[data-mode="bar"] .mp-ctrl-main {
+  margin: 0;
+  gap: var(--s-1);
+}
+
+html[data-mode="bar"] .mp-vol {
+  display: none;
+}
+
+/* ==========================================================================
+ * 原型档位切换台
+ * ========================================================================== */
+.harness {
+  position: fixed;
+  left: 50%;
+  bottom: var(--s-4);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-lg);
+  background: var(--surface-overlay);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-menu);
+  backdrop-filter: blur(8px);
+  z-index: var(--z-menu);
+  max-width: calc(100% - var(--s-6));
+}
+
+body.is-bare .harness {
+  display: none;
+}
+
+.harness-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+
+.harness-title {
+  width: var(--s-7);
+  flex: none;
+  font-size: var(--t-micro-size);
+  color: var(--text-3);
+  letter-spacing: 0.08em;
+}
+
+.seg {
+  display: inline-flex;
+  padding: var(--s-0-5);
+  gap: var(--s-0-5);
+  background: var(--bg-base);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+}
+
+.seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--t-caption-size);
+  font-family: inherit;
+  padding: var(--s-1) var(--s-2-5);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--d-fast) var(--ease), color var(--d-fast) var(--ease);
+}
+
+.seg-btn:hover {
+  color: var(--text-1);
+}
+
+.seg-btn.is-on {
+  background: var(--accent);
+  color: var(--text-on-accent);
+}
+
+.seg-btn:focus-visible {
+  outline: var(--focus-ring-w) solid var(--accent);
+  outline-offset: 1px;
+}
+
+.seg-btn .seg-dot {
+  display: inline-block;
+  width: var(--s-1-5);
+  height: var(--s-1-5);
+  border-radius: 50%;
+  margin-right: var(--s-1);
+  vertical-align: middle;
+  background: currentColor;
+}
+
+.hbtn {
+  border: 1px solid var(--line);
+  background: var(--bg-elev-2);
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: var(--t-caption-size);
+  padding: var(--s-1) var(--s-3);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition: background var(--d-fast) var(--ease);
+}
+
+.hbtn:hover {
+  background: var(--bg-elev-3);
+}
+
+.hbtn:focus-visible {
+  outline: var(--focus-ring-w) solid var(--accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ==========================================================================
+ * Toast
+ * ========================================================================== */
+.mtoast {
+  position: fixed;
+  left: 50%;
+  bottom: var(--s-5);
+  transform: translate(-50%, var(--s-2));
+  padding: var(--s-2) var(--s-4);
+  border-radius: var(--r-sm);
+  background: var(--bg-elev-3);
+  border: 1px solid var(--line);
+  color: var(--text-1);
+  font-size: var(--t-small-size);
+  box-shadow: var(--shadow-toast);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--d-base) var(--ease), transform var(--d-base) var(--ease);
+  z-index: var(--z-toast);
+  max-width: calc(100% - var(--s-6));
+  text-align: center;
+}
+
+.mtoast.is-show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ==========================================================================
+ * 置顶指示（原型：静态页无法真正置顶，符号与持久化交给壳层消费）
+ * ========================================================================== */
+.mwin.is-pinned::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--accent-ring);
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* ==========================================================================
+ * 降级动效
+ * ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-mode="player">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>迷你播放器 — 音匣</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23FF7A45'/%3E%3Cpath d='M10 17V6l8-1.6v10' stroke='%230B0C0E' stroke-width='1.9' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='7.6' cy='17' r='2.3' fill='%230B0C0E'/%3E%3Ccircle cx='15.6' cy='15.4' r='2.3' fill='%230B0C0E'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/mini.css">
+</head>
+<body>
+  <!-- 原型档位切换台：独立小窗模式（?win=1）自动隐藏 -->
+  <div class="harness" id="harness">
+    <div class="harness-row">
+      <span class="harness-title">档位</span>
+      <div class="seg" id="seg-mode"></div>
+    </div>
+    <div class="harness-row">
+      <span class="harness-title">外观</span>
+      <div class="seg" id="seg-theme"></div>
+      <div class="seg" id="seg-skin"></div>
+      <button type="button" class="hbtn" id="btn-popup">弹出为独立小窗</button>
+      <button type="button" class="hbtn" id="btn-lyrics-win">打开歌词窗</button>
+    </div>
+  </div>
+
+  <div class="mwin" id="mwin">
+    <!-- 标题栏：拖拽把手 + 全局控制 -->
+    <header class="mbar" id="mbar">
+      <span class="mbar-grip" aria-hidden="true">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="9" cy="6" r="1.5"></circle><circle cx="15" cy="6" r="1.5"></circle>
+          <circle cx="9" cy="12" r="1.5"></circle><circle cx="15" cy="12" r="1.5"></circle>
+          <circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle>
+        </svg>
+      </span>
+      <span class="mbar-title">音匣 · 迷你</span>
+      <span class="mbar-now" id="mbar-now"></span>
+      <span class="mbar-spacer"></span>
+
+      <button type="button" class="mtb" id="btn-viz" title="频谱 / 波形（V）" aria-label="切换可视化样式">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="5" y1="19" x2="5" y2="12"></line>
+          <line x1="9.5" y1="19" x2="9.5" y2="7"></line>
+          <line x1="14" y1="19" x2="14" y2="14"></line>
+          <line x1="18.5" y1="19" x2="18.5" y2="4"></line>
+        </svg>
+      </button>
+      <button type="button" class="mtb" id="btn-theme" title="切换白天 / 暗色（T）" aria-label="切换主题">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="8"></circle>
+          <path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor" stroke="none"></path>
+        </svg>
+      </button>
+      <button type="button" class="mtb" id="btn-skin" title="换皮（S）" aria-label="切换皮肤">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+          <path d="M12 3s5.5 6.2 5.5 10a5.5 5.5 0 1 1-11 0C6.5 9.2 12 3 12 3z"></path>
+        </svg>
+      </button>
+      <button type="button" class="mtb" id="btn-pin" title="窗口置顶（由壳层生效）" aria-label="窗口置顶" aria-pressed="false">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M15 3l6 6-3 1-3.6 3.6L15 19l-2 2-4-4-5 5"></path>
+        </svg>
+      </button>
+      <button type="button" class="mtb" id="btn-pop" title="弹出为独立小窗" aria-label="弹出为独立小窗">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 4h6v6"></path><path d="M20 4l-8 8"></path>
+          <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path>
+        </svg>
+      </button>
+      <button type="button" class="mtb mtb-close" id="btn-close" title="关闭" aria-label="关闭">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </header>
+
+    <div class="mbody">
+      <!-- 小播放器：上控制条 + 下大图区（波形融合） -->
+      <section class="mp mp-player" id="sec-player">
+        <div class="mp-controls" id="mp-controls">
+          <div class="mp-now">
+            <div class="mp-cover" id="cover"><span class="mp-cover-char" id="cover-char">♪</span></div>
+            <div class="mp-meta">
+              <div class="mp-title" id="t-title">没有正在播放的歌曲</div>
+              <div class="mp-artist" id="t-artist">从主窗口挑一首开始</div>
+            </div>
+            <button type="button" class="cbtn" id="btn-list" title="显示 / 隐藏列表（L）" aria-label="显示或隐藏播放列表" aria-pressed="false">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <line x1="9" y1="6" x2="20" y2="6"></line>
+                <line x1="9" y1="12" x2="20" y2="12"></line>
+                <line x1="9" y1="18" x2="20" y2="18"></line>
+                <circle cx="4.6" cy="6" r="1.25" fill="currentColor" stroke="none"></circle>
+                <circle cx="4.6" cy="12" r="1.25" fill="currentColor" stroke="none"></circle>
+                <circle cx="4.6" cy="18" r="1.25" fill="currentColor" stroke="none"></circle>
+              </svg>
+            </button>
+            <button type="button" class="cbtn" id="btn-lyrics" title="打开独立歌词窗（Y）" aria-label="打开独立歌词窗">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+                <line x1="4" y1="7" x2="14" y2="7"></line>
+                <line x1="4" y1="12" x2="20" y2="12"></line>
+                <line x1="4" y1="17" x2="11" y2="17"></line>
+              </svg>
+            </button>
+          </div>
+
+          <div class="mp-seek-row">
+            <span class="mp-t" id="t-cur">0:00</span>
+            <div class="mslider" id="seek" role="slider" tabindex="0" aria-label="播放进度"
+                 aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="mslider-track"><div class="mslider-fill"></div></div>
+              <div class="mslider-thumb"></div>
+            </div>
+            <span class="mp-t" id="t-dur">0:00</span>
+          </div>
+
+          <div class="mp-ctrl">
+            <div class="mp-ctrl-main">
+              <button type="button" class="cbtn" id="c-shuffle" title="随机播放" aria-label="随机播放">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 3h4v4"></path><path d="M21 3l-7 7"></path>
+                  <path d="M17 21h4v-4"></path><path d="M21 21l-7-7"></path>
+                  <path d="M3 3l6 6"></path><path d="M3 21l6-6"></path>
+                </svg>
+              </button>
+              <button type="button" class="cbtn" id="c-prev" title="上一首" aria-label="上一首">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="19 5 9 12 19 19"></polygon><rect x="4" y="5" width="2.4" height="14" rx="1"></rect>
+                </svg>
+              </button>
+              <button type="button" class="cbtn cbtn-play" id="c-play" title="播放 / 暂停（空格）" aria-label="播放"></button>
+              <button type="button" class="cbtn" id="c-next" title="下一首" aria-label="下一首">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+                  <polygon points="5 5 15 12 5 19"></polygon><rect x="17.6" y="5" width="2.4" height="14" rx="1"></rect>
+                </svg>
+              </button>
+              <button type="button" class="cbtn" id="c-repeat" title="循环模式" aria-label="循环模式"></button>
+            </div>
+            <div class="mp-vol">
+              <button type="button" class="cbtn" id="c-mute" title="静音（M）" aria-label="静音"></button>
+              <div class="mslider" id="vol" role="slider" tabindex="0" aria-label="音量"
+                   aria-valuemin="0" aria-valuemax="100" aria-valuenow="80">
+                <div class="mslider-track"><div class="mslider-fill"></div></div>
+                <div class="mslider-thumb"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 大块图形区：专辑封面 + 歌手 / 专辑信息 + 底部波形特效（融合） -->
+        <div class="mp-stage" id="mp-stage">
+          <div class="mp-art" id="art"><span class="mp-art-char" id="art-char">♪</span></div>
+          <div class="mp-stage-info">
+            <div class="mp-stage-album" id="stage-album"></div>
+            <div class="mp-stage-artist" id="stage-artist"></div>
+          </div>
+          <div class="mp-viz" id="vizwrap"><canvas id="viz"></canvas></div>
+        </div>
+      </section>
+
+      <!-- 队列 -->
+      <aside class="mp mp-list">
+        <div class="mlist-head">
+          <span>播放队列</span>
+          <span class="mlist-count" id="mlist-count">—</span>
+        </div>
+        <div class="mlist-body" id="mlist-body"></div>
+      </aside>
+    </div>
+  </div>
+
+  <div class="mtoast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="js/mock.js"></script>
+  <script src="js/mini.js"></script>
+</body>
+</html>
