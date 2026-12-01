@@ -257,7 +257,9 @@
   global.XPLAYER_USE_MOCK = USE_MOCK;
 
   // Generate 5,000 deterministic tracks for 60fps virtual scroll benchmark
-  var TOTAL_TRACKS = 5000;
+  // 只有 ?mock=1（压测模式）才真的生成；正常启动由 library.js 接管曲库，
+  // 生成这 5000 首纯属白烧（实测约 30ms 主线程 + ~1.8MB 堆）。
+  var TOTAL_TRACKS = USE_MOCK ? 5000 : 0;
   var TRACKS = new Array(TOTAL_TRACKS);
   var trackById = Object.create(null);
   var baseAdded = 1732900000000;
@@ -501,6 +503,16 @@
       trackCount: 0
     }
   ];
+
+  // 非压测模式：库里没有任何「原型数据」可泄漏（曲库由 library.js 接管；
+  // 用户移除目录后也是空曲库，而不是这 5000 首/假歌单/假目录）。
+  if (!USE_MOCK) {
+    ALBUMS = [];
+    ARTISTS = [];
+    PLAYLISTS = [];
+    LYRICS = {};
+    DIRECTORIES = [];
+  }
 
   // =========================================================
   // Repository Adapter (§14: UI talks ONLY through repo)
