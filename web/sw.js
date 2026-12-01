@@ -22,6 +22,7 @@ const CACHE_PREFIX = "xplayer";
 const SHELL_CACHE = CACHE_PREFIX + "-shell-" + VERSION;
 const STATIC_CACHE = CACHE_PREFIX + "-static-" + VERSION;
 const NAV_TIMEOUT = 4000;
+const PRECACHE_TIMEOUT = 15000;
 const STATIC_MAX_ENTRIES = 160;
 
 /* 发布构建里静态缓存与 sw.js 版本一一对应：同一版本内资源不会变，
@@ -112,12 +113,17 @@ self.addEventListener("fetch", (event) => {
 
 /* ---------------- 应用壳 ---------------- */
 
+/**
+ * 预缓存必须给每个资源兜一个超时：香港链路/系统代理抽风时，单个请求可能挂很久，
+ * 没有超时的话 install 永远不完成 → 新 worker 永远停在 installing，页面没有 controller
+ * （表现为「离线没生效、每次打开都回源」）。超时按失败处理，其余资源照常缓存。
+ */
 async function precache() {
   const cache = await caches.open(SHELL_CACHE);
   await Promise.all(
     CORE.map(async (url) => {
       try {
-        const res = await fetch(new Request(url, { cache: "reload" }));
+        const res = await fetchWithTimeout(new Request(url, { cache: "reload" }), PRECACHE_TIMEOUT);
         if (res && res.ok) await cache.put(url, res);
       } catch (err) {
         /* 单个资源失败不影响其余；至少 offline.html 会尽力保留 */
