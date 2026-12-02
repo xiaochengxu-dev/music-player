@@ -10,7 +10,7 @@
 
 | 项 | 状态 | 证据 |
 |---|---|---|
-| 线上站 | ✅ 正常 | `https://music-player.xiaozhai.dev/` 200，列表/侧栏/播放条渲染正常（已截图） |
+| 线上站 | ✅ 正常 | `https://music-player.xiaochengxu.dev/` 200，列表/侧栏/播放条渲染正常（已截图） |
 | 内置 demo | ✅ 4 首可列 | 萨蒂《裸体舞曲》1–3 + 德彪西《月光》，`web/demo/ATTRIBUTION.md` 记公有领域 |
 | 本地曲库 | ✅ 通道已通 | `fs.dir.pick` → `fs.list` → `media.open` → `<audio>` |
 | 播放层 | ✅ 两路分流 | `track.src`（Blob/URL）与 `track.grant + track.rel`（壳 `media.open`） |

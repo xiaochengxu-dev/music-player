@@ -11,7 +11,7 @@
 ## 0. 一句话结论
 
 - 音匣现在是**标准远程 PWA**：`manifest.webmanifest` + `sw.js` + 图标 + 离线页，浏览器可安装到桌面、断网可用。
-  **线上地址：<https://music-player.xiaozhai.dev/>**（2026-12-01 发布）。
+  **线上地址：<https://music-player.xiaochengxu.dev/>**（2026-12-01 发布）。
 - 它同时就是 **XShell 的应用描述**：壳只认「URL 安装 + manifest」，同一份 manifest 里的 `x_shell` 块就是权限声明，不需要第二个打包格式。
 - 应用侧的桥接层已写好（`web/js/host.js` + `web/host-check.html`），按能力清单自动降级；
   真正直读 `D:\Music`、播 50MB FLAC、开桌面歌词，还差**壳侧 v0.2 的 R1–R5**（见 `docs/XShell-v0.2-能力扩展需求文档.md`）。
@@ -146,7 +146,7 @@ marktext 的版本识别依赖 Next 构建号（Vercel 注释 / Cloudflare 资�
 
 ### 3.3 安装步骤（现在就能做）
 
-1. 直接用线上地址 `https://music-player.xiaozhai.dev/`；本地调试可 `pwsh tools/serve.ps1` 起 `http://127.0.0.1:8787/`（端口被 XShell 的 test-pwa 占用时用 `--Port 8788`）。
+1. 直接用线上地址 `https://music-player.xiaochengxu.dev/`；本地调试可 `pwsh tools/serve.ps1` 起 `http://127.0.0.1:8787/`（端口被 XShell 的 test-pwa 占用时用 `--Port 8788`）。
 2. 托盘 → 面板 → 安装应用 → 填上面的 URL。壳会先请求页面，自动发现 `<link rel="manifest">`。
 3. 审批页批准 `fs.dir.external`（直读音乐目录）、`win.overlay`（歌词浮层）、`window.frameless`（自绘标题栏），以及 `notify` / `clipboard`。
    **已装过旧版**：托盘面板 → 音匣 → 检查更新 → 批准新增权限 → 重新打开应用。
@@ -228,12 +228,12 @@ XShell `v0.2.0` 已经实现并自测通过（`cargo test --all-targets` 94 项�
 
 ### 3.9 部署（已上线）
 
-**https://music-player.xiaozhai.dev/** 已经跑在既有演示入口上，没有新增任何基础设施：
+**https://music-player.xiaochengxu.dev/** 已经跑在既有演示入口上，没有新增任何基础设施：
 
 | 层 | 位置 | 说明 |
 |---|---|---|
-| DNS | Cloudflare `*.xiaozhai.dev → 190.92.241.251`（DNS-only） | 泛域记录早已存在，**新增子域不改 DNS** |
-| 香港入口 | `190.92.241.251:443`，vhost `xiaozhai.dev.conf` | 泛域证书 + 反代 `frps 20072`，**本次未动** |
+| DNS | Cloudflare `*.xiaochengxu.dev → 190.92.241.251`（DNS-only） | 泛域记录早已存在，**新增子域不改 DNS** |
+| 香港入口 | `190.92.241.251:443`，vhost `xiaochengxu.dev.conf` | 泛域证书 + 反代 `frps 20072`，**本次未动** |
 | 隧道 | mf01 容器 `zhai-frpc`（tcp 8088 → 20072） | **本次未动** |
 | 分发 | mf01 `zhai-demo-router:8088`，按 Host 分发 | 新增 vhost `90-music-player.conf` |
 | 站点目录 | mf01 `~/zhai-demo/nginx/html/music-player/` | 由 `tools/deploy-xiaozhai.ps1` 发布 |
@@ -299,7 +299,7 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 
 **生产环境（2026-12-01，线上实测）**
 
-- [x] `https://music-player.xiaozhai.dev/` → 200（`Cache-Control: no-cache`，单条 `X-Robots-Tag`）；
+- [x] `https://music-player.xiaochengxu.dev/` → 200（`Cache-Control: no-cache`，单条 `X-Robots-Tag`）；
 - [x] `/manifest.webmanifest` → 200 + `application/manifest+json` + `no-cache`；`/sw.js` → 200 + `no-cache`；
 - [x] `/overlay.html` / `/host-check.html` / 图标 / CSS 全部 200；未知路径 404；
 - [x] 线上 SW 预缓存实证：router access log 中 `/sw.js` 之后跟随 20 个应用壳资源（referer 为该站 sw.js），随后 304 复用；
@@ -351,4 +351,4 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 - `docs/images/pwa-host-check.png` 接入自检页
 - `docs/images/pwa-offline.png` 断网后由 SW 返回的界面
 - `docs/images/pwa-mini.png` / `docs/images/pwa-overlay.png` 迷你播放器与歌词窗
-- `docs/images/live-home.png` / `live-settings.png` / `live-host-check.png` 线上生产站（https://music-player.xiaozhai.dev）
+- `docs/images/live-home.png` / `live-settings.png` / `live-host-check.png` 线上生产站（https://music-player.xiaochengxu.dev）

@@ -30,7 +30,7 @@ const store = new Map();
 const sandbox = {
   console, setTimeout, clearTimeout, Promise, JSON, Date, URL, Math,
   Object, Array, String, Number, RegExp, Error, Buffer,
-  location: { href: "https://music-player.xiaozhai.dev/index.html" },
+  location: { href: "https://music-player.xiaochengxu.dev/index.html" },
   navigator: { userAgent: "node-plugin-live" },
   localStorage: {
     getItem: (k) => (store.has(k) ? store.get(k) : null),

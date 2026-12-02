@@ -11,7 +11,7 @@
  *   /build.json         不拦截（发布版本探针，必须每次打到网络，否则永远读到旧值）
  *   媒体字节             从不经过 SW（浏览器版走 Blob URL，XShell 走壳的自定义协议）
  *
- * VERSION 由发布流水线（webhook.xiaozhai.dev）按 build-id 重写，每次发布都换缓存名，
+ * VERSION 由发布流水线（webhook.xiaochengxu.dev）按 build-id 重写，每次发布都换缓存名，
  * 旧的 activate 时清掉；本地手工改时保持递增即可。
  * 新 worker 不自动 skipWaiting，等页面 pwa.js 发消息后再接管，避免「旧页面 + 新缓存」错配。
  */

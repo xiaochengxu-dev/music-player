@@ -9,7 +9,7 @@
 > 当前曲库数据来自 `web/js/mock.js`（静态演示数据），播放引擎尚未接入；
 > 完整产品规划见 `docs/音乐播放器-可行性与架构建议.md`。
 
-**线上地址：<https://music-player.xiaozhai.dev/>**（mf01 静态托管，Cloudflare → 香港泛域入口）。
+**线上地址：<https://music-player.xiaochengxu.dev/>**（mf01 静态托管，Cloudflare → 香港泛域入口）。
 
 ## 快速开始
 
@@ -28,7 +28,7 @@ python tools/serve.py --port 8788 # 端口被占用时换一个
 
 ```
 git push origin main
-  → GitHub webhook（https://webhook.xiaozhai.dev/hooks/github）
+  → GitHub webhook（https://webhook.xiaochengxu.dev/hooks/github）
   → mf01 上的 webhook 服务：HMAC 校验 → 入队 → 串行执行本仓库的发布流水线
   → fetch 这个 commit → 校验 → 注入 build-id → rsync → nginx reload（改了 vhost 才 reload）
   → 线上自校验（build.json / sw.js VERSION / 首页 / manifest）
@@ -53,7 +53,7 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 > 对不上直接失败。
 
 链路：Cloudflare DNS → 香港 `190.92.241.251:443` → frps `20072` → mf01 `zhai-frpc` → `zhai-demo-router:8088` 按 Host 分发。
-**新增一级子域不用改 DNS / 香港 / frp，只改 mf01 的 router 配置**（见 `D:\xiaozhai.dev\qcloud\xiaozhai-dev`）。
+**新增一级子域不用改 DNS / 香港 / frp，只改 mf01 的 router 配置**（见 `D:\xiaochengxu.dev\qcloud\xiaozhai-dev`）。
 
 缓存口径：`css/js/图标` 不带内容哈希，服务器统一 `no-cache`；SW 与 manifest 同样 `no-cache`；离线缓存由站内 `sw.js` 负责。
 
@@ -66,10 +66,10 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 | 项 | 现状 | 说明 |
 |---|---|---|
 | HTTP/2 | ✅ | 香港入口 vhost `listen 443 ssl http2`，ALPN 协商 `h2`；curl（无 nghttp2 的 Windows 版）会退回 1.1，浏览器走 h2 |
-| HTTP/3 | ✅ | 香港入口 `xiaozhai.dev.conf` 已 `listen 443 quic` + `Alt-Svc: h3=":443"; ma=3600`（443/udp 与 `00-sites.conf` 的 quic 监听共用套接字）。2026-12-01 用 aioquic 客户端实测：QUIC 握手 + ALPN `h3` + `GET /build.json` 返回 200，端到端可用。DNS 仍是 DNS-only，不经 CDN |
+| HTTP/3 | ✅ | 香港入口 `xiaochengxu.dev.conf` 已 `listen 443 quic` + `Alt-Svc: h3=":443"; ma=3600`（443/udp 与 `00-sites.conf` 的 quic 监听共用套接字）。2026-12-01 用 aioquic 客户端实测：QUIC 握手 + ALPN `h3` + `GET /build.json` 返回 200，端到端可用。DNS 仍是 DNS-only，不经 CDN |
 | gzip / brotli | gzip ✅ / brotli ❌ | 站点 vhost 开 gzip；nginx 镜像没编 brotli 模块，要 brotli 得换镜像或走 CDN |
 
-> 同步状态（2026-12-01 实测）：香港入口 `hk/xiaozhai.dev.conf` 与 mf01 的 `mf01/nginx/conf.d/90-music-player.conf`
+> 同步状态（2026-12-01 实测）：香港入口 `hk/xiaochengxu.dev.conf` 与 mf01 的 `mf01/nginx/conf.d/90-music-player.conf`
 > 都已和线上逐行核对一致（`listen 443 quic` / `Alt-Svc` / gzip 都在），回滚可以照仓库副本走。
 
 
@@ -190,7 +190,7 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 ## 装进 XShell
 
 1. 直接装线上地址（本地调试时再起 `pwsh tools/serve.ps1`）；
-2. XShell 面板 → 安装应用 → 填 `https://music-player.xiaozhai.dev/`（本地调试用 `http://127.0.0.1:8787/`）。壳会自动发现 `<link rel="manifest">`；
+2. XShell 面板 → 安装应用 → 填 `https://music-player.xiaochengxu.dev/`（本地调试用 `http://127.0.0.1:8787/`）。壳会自动发现 `<link rel="manifest">`；
 3. 审批页批准 `fs.dir.external`（直读音乐目录）、`win.overlay`（歌词浮层）、`window.frameless`（自绘标题栏）、
    `hotkey.global`（歌词窗编辑/穿透快捷键），以及 `notify` / `clipboard`；
 4. 打开设置页可看到「运行环境」卡片；点「接入自检」进入 `host-check.html` 验证能力与错误码。
@@ -218,7 +218,7 @@ test/
 tools/
   serve.py  serve.ps1        本地静态服务
   gen_icons.py               生成 PWA 图标（需要 Pillow）
-  deploy-xiaozhai.ps1        发布到 https://music-player.xiaozhai.dev
+  deploy-xiaozhai.ps1        发布到 https://music-player.xiaochengxu.dev
 deploy/xiaozhai/
   90-music-player.conf       mf01 上的 nginx vhost 源文件
 docs/
@@ -241,8 +241,8 @@ docs/images/           文档截图（被 README/docs 引用的那些）
 - `node --check` 覆盖全部脚本（app / mock / mini / host / pwa / sw）通过；
 - Service Worker 注册成功，应用壳 20 个资源预缓存；杀掉本地服务后 reload 仍完整渲染；
 - 设置页「运行环境」在浏览器里正确显示 5 项壳能力缺失；自检页的错误码路径（`EUNSUPPORTED` / 通知权限）可复现；
-- 线上（2026-12-01 发布）：`https://music-player.xiaozhai.dev/` → 200；`/manifest.webmanifest` → `application/manifest+json` + `no-cache`；`/sw.js` → 200 + `no-cache`；未知路径 404；
-- 线上 SW 预缓存有实证：router access log 里 `/sw.js` 之后跟着应用壳资源，请求 referer 均为 `https://music-player.xiaozhai.dev/sw.js`；真实浏览器里 `host-check.html` 显示「Service Worker 已接管」；
+- 线上（2026-12-01 发布）：`https://music-player.xiaochengxu.dev/` → 200；`/manifest.webmanifest` → `application/manifest+json` + `no-cache`；`/sw.js` → 200 + `no-cache`；未知路径 404；
+- 线上 SW 预缓存有实证：router access log 里 `/sw.js` 之后跟着应用壳资源，请求 referer 均为 `https://music-player.xiaochengxu.dev/sw.js`；真实浏览器里 `host-check.html` 显示「Service Worker 已接管」；
 - 2026-12-01 传输层复核（`curl -D` / `openssl s_client` / 香港 `nginx -V` / aioquic）：
   - 修复前：`Accept-Encoding: gzip` 下 `/js/app.js` 仍是 `Content-Length: 120896` 且无 `Content-Encoding` → 全链路无压缩；
   - 修复前：线上 `sw.js` 是 `VERSION = "v14"`、首页 meta 是 `__BUILD_ID__`，而 `build.json` 是 `20261201T042543Z-4453efa` → 那次是手工脚本发的，build-id 注入被绕过，自动刷新失效；

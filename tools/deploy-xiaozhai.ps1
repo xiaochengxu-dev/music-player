@@ -1,6 +1,6 @@
-<#
+﻿<#
 .SYNOPSIS
-  发布音匣 XPlayer 到 https://music-player.xiaozhai.dev（webhook 挂掉时的兜底通道）
+  发布音匣 XPlayer 到 https://music-player.xiaochengxu.dev（webhook 挂掉时的兜底通道）
 
 .DESCRIPTION
   链路：Cloudflare DNS → 香港 nginx(190.92.241.251) → frps :20072 → mf01 zhai-frpc
@@ -46,7 +46,7 @@ param(
   [string]$SshHost = "mf01",
   [string]$RemoteRoot = "/home/boyce/zhai-demo/nginx/html/music-player",
   [string]$ConfDir = "/home/boyce/zhai-demo/nginx/conf.d",
-  [string]$Domain = "music-player.xiaozhai.dev",
+  [string]$Domain = "music-player.xiaochengxu.dev",
   [string]$BuildId = "",
   [switch]$SkipConf,
   [switch]$DryRun

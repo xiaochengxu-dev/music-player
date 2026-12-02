@@ -14,7 +14,7 @@
 
 const { execSync } = require("child_process");
 
-const SITE = process.env.XPLAYER_SITE || "https://music-player.xiaozhai.dev";
+const SITE = process.env.XPLAYER_SITE || "https://music-player.xiaochengxu.dev";
 const args = process.argv.slice(2);
 const once = args.indexOf("--once") !== -1;
 let waitSec = 120;
