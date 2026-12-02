@@ -3012,3 +3012,30 @@ html[data-frameless="1"] .resize-frame {
 /* 在线曲目封面：coverBox 的 <img> 版本 */
 .cover-img-box { overflow: hidden; }
 .cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* 插件配置面板（默认折叠，点「配置」展开） */
+.plg-config {
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  border-top: 1px dashed var(--line);
+  display: grid;
+  gap: var(--s-3);
+  background: var(--bg-base);
+}
+.plg-config-head {
+  font-size: var(--t-small-size);
+  font-weight: var(--t-weight-semibold);
+  color: var(--text-2);
+  display: flex;
+  gap: var(--s-2);
+  align-items: baseline;
+}
+.plg-field {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: var(--s-2);
+  align-items: start;
+  font-size: var(--t-small-size);
+}
+.plg-field-label { color: var(--text-3); line-height: 28px; }
+.plg-field-input { display: grid; gap: 2px; min-width: 0; }
+.plg-field-input .select-input { width: 100%; }

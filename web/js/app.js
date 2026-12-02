@@ -2361,7 +2361,11 @@
   function pluginConfigHtml(p) {
     var tpl = p.config || [];
     if (!tpl.length) return "";
-    return '<div style="display:grid;gap:var(--s-2);padding:var(--s-2) 0 0 var(--s-4)">' +
+    var missing = (p.missingConfig || []).length;
+    return '<div class="plg-config" data-plg-config="' + escapeHtml(p.id) + '" hidden>' +
+      '<div class="plg-config-head">配置 <span class="settings-row-desc">' +
+      (missing ? "还缺 " + missing + " 项必填" : "已填写") + "</span></div>" +
+      '<div style="display:grid;gap:var(--s-2)">' +
       tpl.map(function (f) {
         var val = p.configValues && p.configValues[f.key] != null ? p.configValues[f.key] : "";
         var id = "plg-" + p.id + "-" + f.key;
@@ -2380,10 +2384,12 @@
             '" id="' + id + '" data-plg-field="' + escapeHtml(f.key) + '" value="' + escapeHtml(String(val)) +
             '" placeholder="' + escapeHtml(f.placeholder || "") + '"' + (f.required ? " required" : "") + ">";
         }
-        return '<label style="display:grid;grid-template-columns:120px 1fr;gap:var(--s-2);align-items:center;font-size:var(--t-small-size)">' +
-          '<span style="color:var(--text-3)">' + escapeHtml(f.label || f.key) + (f.required ? " *" : "") + "</span>" +
-          input + "</label>";
-      }).join("") + "</div>";
+        return '<label class="plg-field">' +
+          '<span class="plg-field-label">' + escapeHtml(f.label || f.key) + (f.required ? " *" : "") + "</span>" +
+          '<span class="plg-field-input">' + input +
+          (f.help ? '<span class="settings-row-desc">' + escapeHtml(f.help) + "</span>" : "") +
+          "</span></label>";
+      }).join("") + "</div></div>";
   }
 
   function pluginRowHtml(p) {
@@ -2398,7 +2404,8 @@
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="enable" data-plg-id="' + p.id + '">重试</button>');
     }
     if ((p.config || []).length) {
-      actions.push('<button type="button" class="btn btn-sm" data-plg-act="save" data-plg-id="' + p.id + '">保存配置</button>');
+      actions.push('<button type="button" class="btn btn-sm" data-plg-act="config" data-plg-id="' + p.id + '">配置</button>');
+      actions.push('<button type="button" class="btn btn-sm" data-plg-act="save" data-plg-id="' + p.id + '">保存</button>');
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="test" data-plg-id="' + p.id + '">测试</button>');
     }
     if (p.autoDiscover) {
@@ -2567,6 +2574,17 @@
       btn.addEventListener("click", function () {
         var id = btn.getAttribute("data-plg-id");
         var act = btn.getAttribute("data-plg-act");
+        if (act === "config") {
+          var panel = box.querySelector('[data-plg-config="' + id + '"]');
+          if (panel) {
+            panel.hidden = !panel.hidden;
+            if (!panel.hidden) {
+              var first = panel.querySelector("input:not([type=checkbox]), select");
+              if (first) first.focus();
+            }
+          }
+          return;
+        }
         if (act === "save") {
           var row = box.querySelector('[data-plg-row="' + id + '"]');
           var vals = {};
