@@ -1,6 +1,6 @@
 # 状态管理与 Pinia Store 方案
 
-> 状态：**v3·Phase 1a 已落地**（数据层基座；Phase 1b/2 待启动） ｜ 快照提交：`ec7e238`（行号以此为准；漂移用 `node tools/check-store-coverage.js --fix-anchors` 修） ｜ 关联：[单页化与多窗口同步方案](单页化与多窗口同步方案.md)、[插件系统设计方案](插件系统设计方案.md)、[AGENTS.md](../AGENTS.md) §1/§2
+> 状态：**v4·Phase 1a + 1b 已落地**（数据层基座 + 播放/UI store；Phase 2 设置域待启动） ｜ 快照提交：`ed01f1b`（行号以工作区为准；漂移用 `node tools/check-store-coverage.js --fix-anchors` 修） ｜ 关联：[单页化与多窗口同步方案](单页化与多窗口同步方案.md)、[插件系统设计方案](插件系统设计方案.md)、[AGENTS.md](../AGENTS.md) §1/§2
 >
 > 一句话：**不引构建、不动发布链路**，把当前散落在 10 个模块里的状态收成「1 层数据 + 12 个 Pinia store + 1 层实时通道」，并让「文档即契约」可以被脚本验证。
 
@@ -190,7 +190,10 @@
 | store 关闭兜底 | 未定义 | `?store=off` → `library.js` 退回旧的伪造 hashchange | 保证回退后扫描/清库仍能刷新 |
 | 去重返回值 | `"added"|"exists"|"error"` | 保持 `true|false`（true=新增，false=已存在/失败） | 不改调用方对 truthy 的既有假设；重复项由 L1 拒绝 |
 
-### 5.3 `usePlayerStore`（Phase 1b）
+### 5.3 `usePlayerStore`（Phase 1b ✅ 已落地）
+
+> 实现：`web/js/store/player.js`。**差分落地**：每次 `player.on("state")` 只比较字段，没变化就一次都不写——播放中每 50ms 的 tick 只改 `positionMs`，本 store 零写入（`store-smoke` S12 断言 `player.version` 不动）。
+> 队列用 `length|首|尾` 签名比较后整体替换（引擎每次 `getState()` 都返回浅拷贝，直接赋值会让队列每 tick 重建）。
 
 | state 字段 | 来源 | 备注 |
 |---|---|---|
@@ -206,7 +209,12 @@
 - 事件桥（§6.5）：`player.on("state")` 做**差分 patch**，只写变化的键。
 - 持久化**不由 store 做**：`xplayer.playback.v1` 仍由引擎单写（避免双写者）。
 
-### 5.4 `useLiveProgress`（Phase 1b，**不是 Pinia**）
+### 5.4 `useLiveProgress`（Phase 1b ✅ 已落地，**不是 Pinia**）
+
+> 实现：`web/js/store/live.js`。只有一个 `snapshot`（`{positionMs,durationMs,status}`）+ `init/reset`；
+> 引擎每 tick 写**同一个对象**（原子快照），boot 时 `init()` 对齐首帧。
+> `store-smoke` S12 断言：`seek()` 后 `live.snapshot.positionMs` 立即跟随，且 `player.version` 不变。
+> 注意：文档早期版本提到的 `bufferedMs` **源码里不存在**（reviewer S1 指出），已从设计里删掉，不凭空造字段。
 
 | 字段 | 更新频率 | 消费者 |
 |---|---|---|
@@ -256,14 +264,20 @@
 - 单写者：`dlState` 的所有写操作都收敛到 store action，`app.js` 不再直接改 `dlState`（现状 `dlState.` 引用 34 处）。
 - 副作用：`deleteFile` / `addToDownloadPlaylist` 会跨域写 library —— 这类 action 一律"先调 L1，再各自 touch 域"，不要在一个 store 里直接改另一个 store 的 state。
 
-### 5.7 `useToastStore`（Phase 1b）
+### 5.7 `useToastStore`（**延后到 Phase 2**）
+
+> 偏离说明：本轮原计划做 toast store，实际**延后**。原因：toast 有 `actionLabel`/`onAction` 回调与两套实现（主界面 + mini），且处在高频错误路径上；在没有视图组件化的前提下，"状态进 store + DOM 仍由 app.js 渲染"会引入两处真值。等 Phase 2 与 settings 一起改。
 
 - state：`stack: [{ id, message, type, actionLabel, duration }]`。
 - **`onAction` 回调不能进 state**（不可序列化，且会被快照/日志带出闭包）：用 `id → Map<id, fn>` 的模块级 `markRaw` 表存放，与 `dlBatches` 同思路。
 - 现状有两套 toast（[app.js:56-77](../web/js/app.js#L56-L77) 与 [mini.js:241-248](../web/js/mini.js#L241-L248)）：Phase 1b 只收主界面这一套，mini 的留到 Phase 5。
 - 迁移动机：toast 是唯一"任何 store 都可能触发"的 UI 反馈，放 store 可避免 store → app.js 的反向依赖。
 
-### 5.8 `useUiStore`（Phase 1b）
+### 5.8 `useUiStore`（Phase 1b ✅ 已落地）
+
+> 实现：`web/js/store/ui.js`。本轮落 `viewMode`（`app.setView()` 里一行钩子写入，DOM 只做投影）、`sidebarCollapsed`、`queueOpen`、`miniOverlayOpen`；
+> `sorting`/`searchQuery` 与 `route` 仍留在 `app.js`（半搬会产生两份真值，等对应视图迁移时一次搬完）。
+> 故意**不搬**：`route` / `navHistory` / `navPointer`（Phase 1 不动路由）、`menuState` / `dialogOnClose` / `selectedTrackIds`（视图局部）。
 
 | 字段 | 说明 | Phase 3 去向 |
 |---|---|---|
@@ -513,7 +527,7 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 | Phase | 内容 | 交付物 | 验收（DoD） | 失败判据（任一成立即回滚） |
 |---|---|---|---|---|
 | **1a** 数据层基座 ✅ 已落地 | vendored（runtime-only）+ Pinia 启动 + `useLibraryStore` + **L1 写钩子**（§5.2 的 A 方案）；把伪造 `hashchange` 换成 `emitChange("library")`；歌单加入去重；新增 `store/bridge.js`（不动 app.js） | `web/vendor/vue-3.5.13.runtime.global.prod.js`、`pinia-3.0.3.iife.prod.js`、`web/vendor/README.md`+两份 LICENSE、`web/js/store/{index,library}.js`、[index.html](../web/index.html) +2 行、[sw.js](../web/sw.js) `CORE`+`VERSION`、[check-ui-hooks.js:138](../tools/check-ui-hooks.js#L138) `RUNTIME_ORDER`、[library.js](../web/js/library.js) 写钩子+去重、[app.js](../web/js/app.js) 订阅桥、`tools/check-vendor.js`、`test/store-smoke.html` ≈ **10-12 文件 / 250-450 行** | **无用户可见变化**（行为等价）；扫描/清库后视图仍刷新；`node tools/check-vendor.js` 与 `check-store-coverage.js --require-store` 绿；`check-ui-hooks`/`check-plugins`/`node --check`（递归含 store）/`view-switch-smoke` 全绿；新增 1 条 E2E：加到当前歌单后详情首数同步 | 一次用户操作触发 **>1 次**整页重挂；任一 L1 写操作**不经过**钩子（grep 可证）；`?store=off` 与开启态行为不一致；prefs 字段在主题切换后丢失 |
-| **1b** 播放/UI | `usePlayerStore`（含 `seekRelative`）、`useToastStore`（回调走 id→Map）、`useUiStore`（`viewMode`/`sorting`/`searchQuery`，**不动 route**）；live 快照**在有消费方时**同期引入 | 3-4 个 store ≈ 120-200 行 | 播放条/now 仍跟手；20Hz 不写 Pinia；`html[data-view]` 的写路径收敛到 store 投影 | 一次 tick 两次渲染；live 首帧为 0；订阅未在切换视图时 stop |
+| **1b** 播放/UI ✅ 已落地 | `usePlayerStore`（含 `seekRelative`）、`live` 原子快照、`useUiStore`（`viewMode`/`sidebarCollapsed`/`queueOpen`/`miniOverlayOpen`，**不动 route**）；**toast 延后到 Phase 2**（理由见 §5.7） | 3 个 store + `live` ≈ 260 行 | 播放状态进 store 且 20Hz 零写入；`viewMode` 收敛到 store；`store-smoke` S11-S13 通过 | 一次 tick 两次渲染；live 首帧为 0；`player.version` 在播放中自增 |
 | **2** 设置域 | `usePreferencesStore`（镜像 `XPlayerPrefs.configure`）+ `useDownloadsStore` + `useSourcesStore`/`useCacheStore`/`useHostStore`/`usePwaStore`（仍不迁视图） | 6 个 store + prefs `configure()` + 单键迁移（**仅 searchSort / downloadPlaylist**） | 主题/皮肤跨窗一致；插件启停后搜索页的可用性判定即时（不靠重进页面）；偏好迁移幂等（跑两次不重复） | 迁移后切主题丢掉 v2 字段；下载页/设置页出现双重刷新 |
 | **3** 视图 A | `#view-host` 交给 Vue + vue-router（hash）+ songs/playlist 视图；门禁双轨改造 | 组件 2 个 + `tools/check-ui-hooks` 双轨 + `test/store-smoke` 扩 | 滚动位置不丢；虚拟列表不退化；文本门禁双轨绿 | 旧 `mount()` 与 Vue 同写一个容器；模板 testid 门禁失效 |
 | **4** 视图 B | settings / search+online / now / downloads 迁 Vue | 组件 4 个 | 下载页局部刷新（不再整页重挂）；搜索页收藏后不滚回顶部 | 局部刷新退化为整页重挂 |
@@ -526,6 +540,13 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 - 改动：`web/js/library.js`（写钩子 `emitChange`/`onChange`、写方法收口、歌单去重、`refreshUI` 去伪造 hashchange）、`web/index.html`（+5 行脚本）、`web/sw.js`（CORE + `VERSION v16`）、`tools/check-ui-hooks.js`（RUNTIME_ORDER 含 vendor/store）、`tools/check-store-coverage.js`（递归 + 锚点）、`AGENTS.md` / `deploy-xiaozhai.ps1`（语法门递归）、`web/js/sources.js`（删死变量）。
 - 未改 `web/js/app.js`：落地时该文件正被并发开发（v0.4 本地扩展），桥改为独立文件 + `XPlayerApp.go()`。
 - 自检：`test/store-smoke.html` **10/10 PASS**（vendored 运行时、store 启用、字段、写→刷新、去重、桥、store→DOM、`?store=off` 关闭、off 兜底渲染、**歌单详情自更新回归**）。
+
+**Phase 1b 落地证据（2026-12-02）**
+
+- 新增：`web/js/store/{player,live,ui}.js`（player 差分镜像 + live 原子快照 + ui 档位）。
+- 改动：`web/js/app.js` 两处——`setView()` 写 `ui.setViewMode`、`store/bridge.js` 改读 `ui.viewMode`（不再读 DOM）；`web/index.html` +3 行；`web/sw.js` `CORE` + `VERSION v17`；`check-ui-hooks` `RUNTIME_ORDER` 同步。
+- 自检：`test/store-smoke.html` **13/13 PASS**（新增 S11 player 镜像、S12 进度走 live 且 `player.version` 不动、S13 视图档位）。
+- 未做：toast store（延后 Phase 2）；播放条/now 视图仍走旧渲染（Phase 3 迁移，避免在 20Hz 热路径上做无收益重写）。
 
 > 与 §5.1 的 Phase 标记对应：**1a**=#1；**1b**=#2/#3/#6/#7；**2**=#4/#5/#8-#12；**5**=#13。
 >
@@ -577,9 +598,9 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 ### 8.5 运行记录（2026-12-02，两轮评审 + Phase 1a 落地后）
 
 ```
-扫描文件：19 个（含 store 递归）
-识别标识：322 个（模块声明 269 / 存储键·命令 32 / window 全局 20 / BroadcastChannel 1）
-锚点校验：58 行；CORE 校验：17 个脚本
+扫描文件：22 个（含 store 递归）
+识别标识：327 个（模块声明 274 / 存储键·命令 32 / window 全局 20 / BroadcastChannel 1）
+锚点校验：58 行；CORE 校验：20 个脚本
 状态契约检查通过 ✅   exit=0
 ```
 
@@ -591,6 +612,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | 加严后（mini 4 空格 + HTML + 短标识须代码段） | 306 | 53 个未登记（mini 的 50 个 DOM 引用 + `index.html` 引导变量 + overlay 的 `root`/`fontLabel`）；22 处行号漂移 |
 | `--fix-anchors` + 补附录 A.11/A.13 | 306 | 0 |
 | Phase 1a 落地（新增 vendor/store 层、删死变量、并发开发新增 `svcCache` 等） | **322** | `XPlayerStore`/`L`/`libState`/`unsubscribe`/`stopWatch`/`__XPLAYER_STORES__`/`changeListeners`/`svcCache` 等，全部补进 A.2/A.3/A.14/F；再次自动修正 8 处漂移 |
+| Phase 1b 落地（player/live/ui 三 store） | **327** | `live`/`doc`/`usePlayerStore`/`useUiStore` 补进 A.14；CORE 脚本数 17 → 20 |
 
 **适用范围声明（必须诚实）**：
 - 脚本覆盖"可机械识别"的标识；**不覆盖** DOM 承载状态（`data-*`/class/`aria-*`）、异步在途标志、闭包内定时器、深层对象字段、函数值状态 —— 这几类由 **附录 D.2 + §6.8 陷阱表**兜底。
@@ -696,10 +718,10 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `SKIN_LABELS` | 4110 | 常量 | |
 | `PLUGIN_STATUS` | 4265 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 5174 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 5451 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 5179 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 5456 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 6113 | L4 | 500ms 防抖定时器 |
+| `mainSizeTimer` | 6118 | L4 | 500ms 防抖定时器 |
 | `svcCache` | 4320 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
 | `svcAutoTried` | 4422 | L4 | 同上：自动启动去重集合 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
@@ -845,6 +867,10 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `App` / `store` | store/bridge.js:17-18 | L4 | `XPlayerApp.go` 与 library store |
 | `scheduled` | store/bridge.js:20 | L4 | rAF 合并标志（防止一次操作多次重挂） |
 | `stopWatch` | store/bridge.js:61 | L4 | `Vue.watch(version)` 的停止句柄（诊断用） |
+| `usePlayerStore` | store/player.js:27 | L2 | `defineStore("player")`（Phase 1b） |
+| `useUiStore` | store/ui.js:28 | L2 | `defineStore("ui")`（Phase 1b） |
+| `live` | store/live.js:42 | L3 | 高频快照对象（`snapshot`/`init`/`reset`），**非 Pinia** |
+| `doc` | store/ui.js:19 | L4 | `document` 引用（从 DOM 反向对齐用） |
 
 ---
 

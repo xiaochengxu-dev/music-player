@@ -139,7 +139,7 @@ const indexScripts = Array.from(indexHtml.matchAll(/<script src="([^"]+)"><\/scr
 const RUNTIME_ORDER = [
   "js/host.js", "js/sources.js", "js/cache.js", "js/plugins.js", "js/lyric.js", "js/library.js",
   "vendor/vue-3.5.13.runtime.global.prod.js", "vendor/pinia-3.0.3.iife.prod.js",
-  "js/store/index.js", "js/store/library.js",
+  "js/store/index.js", "js/store/library.js", "js/store/player.js", "js/store/live.js", "js/store/ui.js",
   "js/app.js", "js/store/bridge.js", "js/mini.js"
 ];
 

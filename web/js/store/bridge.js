@@ -41,9 +41,15 @@
     return params;
   }
 
+  function isMiniView() {
+    var ui = stores.stores && stores.stores.ui;
+    if (ui) return ui.viewMode === "mini";
+    return global.document && global.document.documentElement.getAttribute("data-view") === "mini";
+  }
+
   function rerender() {
     // 迷你视图下的完整界面是隐藏的，没必要重绘（与旧 hashchange 分支一致）
-    if (global.document && global.document.documentElement.getAttribute("data-view") === "mini") return;
+    if (isMiniView()) return;
     var route = currentRoute();
     var name = route.name || "songs";
     delete route.name;

@@ -17,7 +17,7 @@
  */
 "use strict";
 
-const VERSION = "v16";
+const VERSION = "v17";
 const CACHE_PREFIX = "xplayer";
 const SHELL_CACHE = CACHE_PREFIX + "-shell-" + VERSION;
 const STATIC_CACHE = CACHE_PREFIX + "-static-" + VERSION;
@@ -68,6 +68,9 @@ const CORE = [
   "./vendor/pinia-3.0.3.iife.prod.js",
   "./js/store/index.js",
   "./js/store/library.js",
+  "./js/store/player.js",
+  "./js/store/live.js",
+  "./js/store/ui.js",
   "./js/store/bridge.js",
   "./plugins/index.json",
   "./plugins/subsonic/plugin.json",

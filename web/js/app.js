@@ -5130,6 +5130,11 @@
     var miniRoot = document.getElementById("mini-view");
 
     html.setAttribute("data-view", view);
+    // Phase 1b：视图档位的唯一真值进 store（mini.js / 桥从 store 读，DOM 只做投影）
+    try {
+      var SS = window.__XPLAYER_STORES__;
+      if (SS && SS.enabled && SS.stores && SS.stores.ui) SS.stores.ui.setViewMode(view);
+    } catch (e) { /* store 未启用/加载失败：DOM 属性仍是真值，不影响切换 */ }
     if (miniRoot) miniRoot.hidden = view !== "mini";
     // 深链带 view= 时同步改 URL（replaceState，不导航）：否则从迷你切回完整界面后刷新又回迷你
     try {

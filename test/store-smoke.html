@@ -23,6 +23,7 @@
 <table id="out"><tbody></tbody></table>
 <iframe id="app" src="../web/index.html?view=main"></iframe>
 <iframe id="off" src="../web/index.html?view=main&store=off"></iframe>
+<iframe id="mock" src="../web/index.html?mock=1&view=main"></iframe>
 
 <script>
 (function () {
@@ -156,6 +157,54 @@
       detail10 = "rows " + rowsA + " → " + rowsB + " · meta=" + metaText.slice(0, 24);
     }
     row("S10", "歌单详情自更新（回归）", verdict10, detail10);
+
+    /* S11 播放状态进 player store（低频镜像） */
+    var p = win.XPlayerPlayer;
+    var firstTrack = lib.tracks[0];
+    var v11 = "SKIP", d11 = "无曲目";
+    if (firstTrack) {
+      p.playTrack(firstTrack.id);
+      await sleep(250);
+      var ps = win.__XPLAYER_STORES__ && win.__XPLAYER_STORES__.stores.player;
+      v11 = ps && ps.trackId === firstTrack.id && ps.queue.length > 0 ? "PASS" : "FAIL";
+      d11 = ps ? ("trackId=" + ps.trackId + " queue=" + ps.queue.length + " status=" + ps.status) : "无 player store";
+    }
+    row("S11", "player store 镜像", v11, d11);
+
+    /* S12 进度只走 live 快照，不写 Pinia：seek 改变 position，player.version 必须不动 */
+    var v12 = "SKIP", d12 = "mock 帧未就绪";
+    try {
+      var mw = frame("mock");
+      await until(function () { return mw.__XPLAYER_STORES__ && mw.__XPLAYER_STORES__.stores.player; }, 15000);
+      var mps = mw.__XPLAYER_STORES__.stores.player;
+      var live = mw.__XPLAYER_STORES__.stores.live;
+      var mp = mw.XPlayerPlayer;
+      var st0 = mp.getState();
+      var v0 = mps.version;
+      var target = Math.min((st0.durationMs || 120000) - 500, (st0.positionMs || 0) + 1500);
+      mp.seek(target);
+      await sleep(150);
+      var snapPos = live.snapshot.value.positionMs;
+      var v1 = mps.version;
+      v12 = (Math.abs(snapPos - target) < 60 && v1 === v0) ? "PASS" : "FAIL";
+      d12 = "live.position=" + snapPos + "（目标 " + target + "）· player.version " + v0 + " → " + v1;
+    } catch (e) { v12 = "FAIL"; d12 = "异常：" + ((e && e.message) || e); }
+    row("S12", "进度走 live、不进 Pinia", v12, d12);
+
+    /* S13 视图档位进 ui store */
+    var v13 = "SKIP", d13 = "";
+    try {
+      win.XPlayerApp.setView("mini");
+      await sleep(120);
+      var ui = win.__XPLAYER_STORES__.stores.ui;
+      var miniOk = ui && ui.viewMode === "mini";
+      win.XPlayerApp.setView("main");
+      await sleep(120);
+      var mainOk = ui && ui.viewMode === "main";
+      v13 = miniOk && mainOk ? "PASS" : "FAIL";
+      d13 = "mini=" + miniOk + " main=" + mainOk;
+    } catch (e) { v13 = "FAIL"; d13 = "异常：" + ((e && e.message) || e); }
+    row("S13", "ui store 视图档位", v13, d13);
 
     /* 清理自检歌单 */
     try {
