@@ -295,7 +295,8 @@
       overlayFontSize: 36,
       overlayStyle: "two-line",
       density: "comfortable",
-      theme: "dark"
+      theme: "dark",
+      downloadPlaylist: false
     },
     searchQuery: ""
   };
@@ -2191,7 +2192,10 @@
       dlSave();
       dlBatchSettle(next);
       dlNotify();
-      if (next.status === "done") refreshAfterLibraryChange();
+      if (next.status === "done") {
+        dlAddToDownloadPlaylist(next.track);
+        refreshAfterLibraryChange();
+      }
       dlState.running = false;
       dlStart();
     });
@@ -2273,6 +2277,42 @@
     dlNotify();
   }
 
+  function dlAddToDownloadPlaylist(track) {
+    if (!app.preferences.downloadPlaylist || !track || !track.id) return;
+    try {
+      var lists = repo.getPlaylists();
+      var pl = null;
+      for (var i = 0; i < lists.length; i++) {
+        if (lists[i].name === "下载") { pl = lists[i]; break; }
+      }
+      if (!pl) pl = repo.createPlaylist("下载");
+      if (pl) repo.addTrackToPlaylist(pl.id, track.id);
+    } catch (e) { /* 自动收纳失败不影响下载 */ }
+  }
+
+  function dlExport() {
+    var rows = dlState.items.map(function (it) {
+      return {
+        title: it.track.title || "", artist: it.track.artist || "", album: it.track.album || "",
+        status: it.status, error: it.error || "", size: it.size || 0,
+        source: it.track.source || "", time: it.at ? new Date(it.at).toISOString() : ""
+      };
+    });
+    try {
+      var blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), items: rows }, null, 2)],
+        { type: "application/json" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "xplayer-downloads-" + new Date().toISOString().slice(0, 10) + ".json";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      toast("已导出 " + rows.length + " 条下载记录", { type: "success" });
+    } catch (e) {
+      toast("导出失败：" + ((e && e.message) || e), { type: "error" });
+    }
+  }
+
   function dlDeleteFile(id) {
     var L = window.XPlayerLibrary;
     var it = null;
@@ -2342,6 +2382,7 @@
       '<div class="page-actions">' +
       (c.active ? '<button type="button" class="btn" data-dl-pause="1">' + (dlState.paused ? "继续队列" : "暂停队列") + "</button>" : "") +
       (c.failed || c.canceled ? '<button type="button" class="btn" data-dl-retry-all="1">重试全部失败</button>' : "") +
+      (items.length ? '<button type="button" class="btn" data-dl-export="1">导出记录</button>' : "") +
       (c.done ? '<button type="button" class="btn" data-dl-clear="1">清空已完成</button>' : "") +
       "</div></div>" +
       '<div class="settings-list">' + rows + "</div></div>"
@@ -2358,6 +2399,7 @@
       var del = e.target.closest("[data-dl-delete]");
       if (del) { dlDeleteFile(del.getAttribute("data-dl-delete")); return; }
       if (e.target.closest("[data-dl-pause]")) { dlTogglePause(); return; }
+      if (e.target.closest("[data-dl-export]")) { dlExport(); return; }
       if (e.target.closest("[data-dl-retry-all]")) { dlRetryFailed(); return; }
       if (e.target.closest("[data-dl-clear]")) { dlClearDone(); }
     });
@@ -4152,6 +4194,7 @@
       toggleRow("无缝播放", "在曲目之间消除间隙", "gapless") +
       toggleRow("音量归一化", normDesc, "normalize") +
       toggleRow("淡入淡出", "切歌时平滑过渡", "fade") +
+      toggleRow("下载后加入「下载」歌单", "下载成功的曲目自动收进同名歌单；不想要就关掉", "downloadPlaylist") +
       "</section>" +
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">歌词</h2></div>' +
@@ -4930,6 +4973,11 @@
         if (key === "normalize" && player && typeof player.setNormalize === "function") {
           player.setNormalize(app.preferences.normalize);
         }
+        if (key === "downloadPlaylist") {
+          try {
+            localStorage.setItem("xplayer.download.autoPlaylist.v1", app.preferences.downloadPlaylist ? "1" : "0");
+          } catch (e) { /* 忽略 */ }
+        }
         if (key === "desktopLyric") {
           if (app.preferences.desktopLyric) {
             openLyricWindow().then(function (ok) {
@@ -5674,6 +5722,9 @@
    * ======================================================= */
   function boot() {
     dlLoad();
+    try {
+      app.preferences.downloadPlaylist = localStorage.getItem("xplayer.download.autoPlaylist.v1") === "1";
+    } catch (e) { /* 忽略 */ }
     app.route = parseHash();
     navHistory = [window.location.hash || "#/songs"];
     navPointer = 0;

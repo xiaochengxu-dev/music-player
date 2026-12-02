@@ -70,6 +70,8 @@ const APP_HOOKS = [
   ["下载进度", "next.progress"],
   ["下载自动重试", "正在自动重试一次"],
   ["整张移除撤销", "已恢复收藏状态"],
+  ["下载自动歌单", "xplayer.download.autoPlaylist.v1"],
+  ["下载记录导出", "data-dl-export"],
   ["下载管理入口", "data-open-downloads"],
   ["在线歌单保存为我的歌单", "data-online-detail-saveplaylist"],
   ["在线歌单保存函数", "function saveOnlinePlaylist"],
