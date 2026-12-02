@@ -2,7 +2,7 @@
   "use strict";
 
   /* 单文档多视图（P1）：本文件是「迷你视图」，不再是独立页面。
-   * 历史：它曾经是 mini.html 的脚本，换页会把 <audio> 一起销毁 → 切档必断播。
+   * 历史：它曾经是独立迷你页的脚本，换页会把 <audio> 一起销毁 → 切档必断播。
    * 现在由 app.js 的 setView() 在第一次进入迷你档位时调用 XPlayerMiniView.init()。 */
   var noopApi = { show: function () {}, hide: function () {} };
   var api = null;

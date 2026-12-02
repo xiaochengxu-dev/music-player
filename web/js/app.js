@@ -4914,7 +4914,7 @@
 
   /**
    * 切到迷你播放器：先把窗口缩到迷你档位（壳里），再切视图。
-   * 以前这里是 location.href = "mini.html"——换页会销毁 <audio>，播放必断。
+   * 以前这里是 location.href 换页，换页会销毁 <audio>，播放必断。
    */
   function openMiniWindow() {
     saveMainWindowSize(window.innerWidth, window.innerHeight); // w<700 时内部会跳过，小窗不回写

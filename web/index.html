@@ -8,7 +8,7 @@
   <title>音匣 XPlayer — 本地音乐播放器</title>
   <script>
     /* 启动时只决定「显示哪个视图」，不再换页：
-     * 以前是 location.replace("mini.html")，换页会把 <audio> 一起销毁 → 切档必断播。 */
+     * 以前是 location.replace 换到独立的迷你页，换页会把 <audio> 一起销毁 → 切档必断播。 */
     (function () {
       var html = document.documentElement;
       try {
