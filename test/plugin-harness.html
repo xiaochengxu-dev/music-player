@@ -282,6 +282,15 @@
         line(alt.length === 0, "换源不会乱配（不同名被过滤）", "候选 " + alt.length);
       }
 
+      // 自动兜底不该把整曲换成 30 秒试听；用户主动换源时才允许
+      var fakeTrack = { id: "hello:x", source: "hello", sourceId: "x", title: "Fixture Song",
+        artist: "Fixture Artist", durationMs: 210000 };
+      var noPreview = await S.findAlternatives(fakeTrack, { max: 5 });
+      line(noPreview.length === 0, "自动换源不选 30 秒试听", "候选 " + noPreview.length);
+      var withPreview = await S.findAlternatives(fakeTrack, { max: 5, allowPreview: true });
+      line(withPreview.length === 1 && withPreview[0].previewOnly === true,
+        "主动换源时才列出试听", withPreview.map(function (t) { return t.title + (t.previewOnly ? "(试听)" : ""); }).join(", ") || "无");
+
       // 通配符主机：运行时授权不接受 *，加载器应跳过它而不是让插件 host-denied
       window.__APPROVALS__ = [];
       await P.confirm("wildcard");

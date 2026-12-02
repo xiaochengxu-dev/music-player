@@ -345,6 +345,10 @@
   /**
    * 换源：在其它已启用源里找「同名 · 歌手像 · 时长接近」的版本。
    * 用途：试听源没有目标曲目、或直链失效时的抢救。
+   *
+   * @param {{max?:number, allowPreview?:boolean}} opts
+   *   allowPreview 默认 false —— **自动换源不接受 30 秒试听**。
+   *   只有用户主动点「换源播放」时才允许把试听列出来。
    */
   function findAlternatives(track, opts) {
     opts = opts || {};
@@ -368,10 +372,15 @@
           var d1 = Number(c.durationMs) || 0;
           var d2 = Number(track.durationMs) || 0;
           if (d1 && d2 && Math.abs(d1 - d2) > Math.max(15000, d2 * 0.15)) return;
-          if (c.previewOnly && !track.previewOnly && titleScore < 0.9) return; // 别把整曲换成 30 秒
-          scored.push({ track: c, score: titleScore });
+          // 整曲不该被悄悄换成 30 秒试听
+          if (c.previewOnly && !opts.allowPreview) return;
+          scored.push({ track: c, score: titleScore, preview: c.previewOnly ? 1 : 0 });
         });
-        scored.sort(function (a, b) { return b.score - a.score; });
+        // 同分时整曲优先于试听
+        scored.sort(function (a, b) {
+          if (b.score !== a.score) return b.score - a.score;
+          return a.preview - b.preview;
+        });
         return scored.slice(0, opts.max || 5).map(function (x) { return x.track; });
       })
       .catch(function () { return []; });

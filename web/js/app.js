@@ -1645,15 +1645,16 @@
     });
   }
 
-  /** 换源：在其它已启用源里找同名版本并播放。 */
+  /** 换源：在其它已启用源里找同名版本并播放。
+   *  silent = 自动兜底：**不接受 30 秒试听**（只有用户主动换源才允许）。 */
   function switchSourcePlay(t, silent) {
-    return window.XPlayerSources.findAlternatives(t, { max: 5 }).then(function (list) {
+    return window.XPlayerSources.findAlternatives(t, { max: 5, allowPreview: !silent }).then(function (list) {
       if (!list.length) {
         if (!silent) toast("没有找到其它可播的版本", { type: "warn" });
         return false;
       }
       var best = list[0];
-      if (!silent) toast("换到「" + best.sourceName + "」：" + best.title, { type: "success" });
+      toast("换到「" + best.sourceName + "」：" + best.title + (best.previewOnly ? "（30 秒试听）" : ""), { type: "success" });
       return ensureOnlineTrack(best).then(function (tr) {
         player.playTrack(tr.id, [tr.id]);
         return true;
@@ -1703,15 +1704,13 @@
       var note = tr.cached ? "（本地缓存）" : (t.previewOnly ? "（30 秒试听）" : "");
       toast("正在播放「" + t.title + "」" + note, { type: "success" });
     }).catch(function (err) {
-      // 这个源播不了 → 自动换源再试一次（不给用户添一次点击）
-      if (!opts._retried) {
-        toast("这个源播不了，正在换源…", { type: "warn" });
-        switchSourcePlay(t, true).then(function (ok) {
-          if (!ok) toast("解析失败：" + (err.code || "") + " " + err.message, { type: "error" });
-        });
-        return;
-      }
-      toast("解析失败：" + (err.code || "") + " " + err.message, { type: "error" });
+      var why = (err && err.message) || "解析失败";
+      toast("这个源播不了：" + why, { type: "warn" });
+      // 兜底只找**整曲**替代；找不到就直说，绝不偷偷把整曲换成 30 秒试听
+      switchSourcePlay(t, true).then(function (ok) {
+        if (ok) return;
+        toast("没有找到可播的整曲版本；想听 30 秒试听，请在搜索结果里直接点试听源那一条", { type: "warn" });
+      });
     });
   }
 
