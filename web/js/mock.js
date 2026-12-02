@@ -1072,6 +1072,8 @@
     el.addEventListener("timeupdate", function () {
       if (!trackHasSrc() || state.status !== "playing") return;
       state.positionMs = Math.round(el.currentTime * 1000);
+      // 快放完了：提前把下一首的地址解出来（只解一次，见 schedulePreload 的 pending 去重）
+      if (state.durationMs && state.durationMs - state.positionMs < 20000) schedulePreload();
       notifyState(false);
     });
     el.addEventListener("loadedmetadata", function () {
@@ -1152,6 +1154,119 @@
   function trackHasSrc() {
     var tr = currentTrack();
     return !!(tr && (tr.src || (tr.grant && tr.rel)));
+  }
+
+  /* =========================================================
+   * 预载下一首（设置里的「预载下一首」）
+   *
+   * 作用：提前解出下一首的可播地址，并预热一个 <audio>；切歌时不再等一次
+   *      「在线解析 / media.open」往返，听感上更连贯。
+   * 边界（故意不预载，预错了反而更慢也更费流量）：
+   *     随机播放（下一首是随机的）、单曲循环、队列尾巴且不循环、暂停态、缺失文件。
+   * 注意：这不是 gapless（样本级无缝），只是把"解析延迟"提前付掉。
+   * ========================================================= */
+  var PRELOAD_KEY = "xplayer.audio.preload";
+  var preload = { enabled: true, trackId: null, url: "", el: null, pending: null };
+
+  (function loadPreloadSetting() {
+    try {
+      var raw = global.localStorage.getItem(PRELOAD_KEY);
+      if (raw !== null) preload.enabled = raw === "1";
+    } catch (e) { /* 隐私模式：保持默认开 */ }
+  })();
+
+  function savePreloadSetting() {
+    try { global.localStorage.setItem(PRELOAD_KEY, preload.enabled ? "1" : "0"); } catch (e) {}
+  }
+
+  function nextTrackForPreload() {
+    var q = state.queue || [];
+    if (q.length < 2) return null;
+    if (state.shuffle || state.repeat === "one") return null;
+    var i = state.queueIndex + 1;
+    if (i >= q.length) {
+      if (state.repeat !== "all") return null;
+      i = 0;
+    }
+    if (i === state.queueIndex) return null;
+    var tr = repo.getTrack(q[i]);
+    if (!tr || tr.missing) return null;
+    return tr;
+  }
+
+  function preloadAudioEl() {
+    if (preload.el) return preload.el;
+    var el = document.getElementById("audio-preload");
+    if (!el) {
+      el = document.createElement("audio");
+      el.id = "audio-preload";
+      el.preload = "auto";
+      el.hidden = true;
+      document.body.appendChild(el);
+    }
+    preload.el = el;
+    return el;
+  }
+
+  function stopPreload() {
+    preload.trackId = null;
+    preload.url = "";
+    preload.pending = null;
+    var el = preload.el;
+    if (!el) return;
+    try { el.pause(); } catch (e) {}
+    el.removeAttribute("src");
+    try { el.load(); } catch (e) {}
+  }
+
+  /** 解下一首的地址：直链 → 壳媒体授权 → 缓存/入库文件 → 在线音源。 */
+  function resolvePlannedUrl(tr) {
+    if (tr.src) return Promise.resolve(tr.src);
+    if (tr.grant && tr.rel) {
+      var h = global.XPlayerHost;
+      if (h && typeof h.openMedia === "function") {
+        return h.openMedia(tr.grant, tr.rel).then(function (m) { return (m && m.url) || ""; });
+      }
+      return Promise.resolve("");
+    }
+    if (!tr.source) return Promise.resolve("");
+    var cache = global.XPlayerCache;
+    var cached = cache && typeof cache.tryOpen === "function"
+      ? Promise.resolve(cache.tryOpen(tr)).catch(function () { return null; })
+      : Promise.resolve(null);
+    return cached.then(function (hit) {
+      if (hit && hit.url) return hit.url;
+      if (!global.XPlayerSources || typeof global.XPlayerSources.resolve !== "function") return "";
+      return global.XPlayerSources.resolve(tr).then(function (r) { return (r && r.url) || ""; });
+    });
+  }
+
+  function schedulePreload() {
+    if (!preload.enabled || state.status !== "playing") return;
+    var tr = nextTrackForPreload();
+    if (!tr) {
+      if (preload.trackId) stopPreload();
+      return;
+    }
+    if (preload.trackId === tr.id || preload.pending === tr.id) return;
+    var token = tr.id;
+    preload.pending = token;
+    resolvePlannedUrl(tr).then(function (url) {
+      if (preload.pending !== token) return;
+      preload.pending = null;
+      if (!url || !preload.enabled) return;
+      if (state.trackId === token) return;   // 已经开始放它了，别覆盖
+      preload.trackId = token;
+      preload.url = url;
+      tr.src = url;                          // 切过去时 attachSrc 直接用，不再解析
+      try {
+        var el = preloadAudioEl();
+        el.src = url;
+        el.load();
+      } catch (e) { /* 预热失败不影响播放 */ }
+    }).catch(function () {
+      if (preload.pending === token) preload.pending = null;
+    });
   }
 
   /** 壳模式：track.grant + track.rel 异步换一个可直接喂给 <audio> 的 URL。 */
@@ -1487,6 +1602,8 @@
       attachSrc(tr);
       playAudioIfNeeded();
       startClock();
+      stopPreload();
+      schedulePreload();
       notifyState(true);
       return true;
     },
@@ -1558,6 +1675,8 @@
           attachSrc(candidate);
           playAudioIfNeeded();
           startClock();
+          stopPreload();
+          schedulePreload();
           notifyState(true);
           return;
         }
@@ -1581,6 +1700,8 @@
         attachSrc(candidate);
         playAudioIfNeeded();
         startClock();
+        stopPreload();
+        schedulePreload();
         notifyState(true);
       }
     },
@@ -1608,6 +1729,23 @@
       notifyState(false);
     },
     getNormalize: function () { return norm.enabled; },
+    /** 「预载下一首」开关 + 诊断信息（自检页 / harness 用） */
+    getPreload: function () { return preload.enabled; },
+    setPreload: function (on) {
+      preload.enabled = !!on;
+      savePreloadSetting();
+      if (preload.enabled) schedulePreload();
+      else stopPreload();
+      notifyState(false);
+    },
+    getPreloadInfo: function () {
+      return {
+        enabled: preload.enabled,
+        trackId: preload.trackId,
+        url: preload.url || "",
+        elementSrc: (preload.el && preload.el.getAttribute("src")) || ""
+      };
+    },
     /** 歌词数据源注入（UI 层注册，含在线歌词）；传 null 退回曲库歌词。 */
     setLyricProvider: function (fn) {
       lyricProvider = typeof fn === "function" ? fn : null;

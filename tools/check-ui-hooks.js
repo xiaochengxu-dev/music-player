@@ -153,6 +153,7 @@ check("单页：SW 不再预缓存 mini.html", read("sw.js").includes('"./index.
  * —— 真实曲库的 repo.getLyric 恒为空，浮层会永远没歌词。 */
 check("播放器：歌词数据源可注入", mock.includes("setLyricProvider") && mock.includes("lyricProvider("));
 check("播放器：UI 注册歌词源", app.includes("setLyricProvider(") && app.includes("function lyricOf("));
+check("播放器：预载下一首可开关", mock.includes("function schedulePreload(") && mock.includes("setPreload") && app.includes("player.setPreload("));
 
 check("不再有 app.online.detail 内存态", !app.includes("app.online.detail"));
 

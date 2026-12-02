@@ -59,6 +59,10 @@
     id: "itunes:1580906465", source: "itunes", sourceName: "iTunes 试听", sourceId: "1580906465",
     title: "Good-bye My Loneliness", artist: "ZARD", album: "自检专辑", durationMs: 30000, previewOnly: true
   };
+  var TRACK2 = {
+    id: "itunes:1496583105", source: "itunes", sourceName: "iTunes 试听", sourceId: "1496583105",
+    title: "下一首（预载验证）", artist: "ZARD", album: "自检专辑", durationMs: 30000, previewOnly: true
+  };
 
   var frame = document.getElementById("app");
 
@@ -80,7 +84,7 @@
             return { resolve: function () { return Promise.resolve({ url: PREVIEW, mime: "audio/mp4" }); } };
           }
         });
-        w().XPlayerLibrary.addTracks([TRACK]);
+        w().XPlayerLibrary.addTracks([TRACK, TRACK2]);
         // 统计 start() 实际执行次数：重复初始化会让快捷键/监听器翻倍
         var origInit = w().XPlayerMiniView.init;
         var initCalls = 0;
@@ -101,7 +105,7 @@
           doc().getElementById("mini-view").hidden ? "PASS" : "FAIL",
           "data-view=" + doc().documentElement.getAttribute("data-view"));
 
-        w().XPlayerPlayer.playTrack(TRACK.id, [TRACK.id]);
+        w().XPlayerPlayer.playTrack(TRACK.id, [TRACK.id, TRACK2.id]);
         return sleep(3000);
       })
       .then(function () {
@@ -148,6 +152,13 @@
           row("S9", "迷你队列支持行内上移/下移/移出 + 清空",
             acts > 0 && !!doc().getElementById("mlist-clear") ? "PASS" : "FAIL",
             "act 按钮 " + acts + " 个 / clear=" + !!doc().getElementById("mlist-clear"));
+
+          // S11：预载下一首（提前解地址 + 预热 <audio>，不是样本级 gapless）
+          var pinfo = w().XPlayerPlayer.getPreloadInfo();
+          var pel = doc().getElementById("audio-preload");
+          row("S11", "预载下一首：已解出下一首地址并预热元素",
+            pinfo && pinfo.trackId === TRACK2.id && !!pinfo.elementSrc && !!pel ? "PASS" : "FAIL",
+            "预载 track=" + (pinfo && pinfo.trackId) + " / element=" + !!(pel && pel.getAttribute("src")));
 
           // S6：歌词 provider 端到端（浮层 payload 走 UI 注册的歌词源）
           return new Promise(function (resolve) {

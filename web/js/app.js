@@ -289,8 +289,9 @@
     queueOpen: false,
     preferences: {
       /* 「无缝播放 / 淡入淡出」两个开关已摘掉：引擎从来没实现它们，留着等于骗人。
-       * 真做无缝要预载下一首（P2 后续），届时再加回一个"预载下一首"开关。 */
+       * 现在的「预载下一首」是如实的那半个：提前解下一首地址，缩短切歌间隙（不是样本级 gapless）。 */
       normalize: false,
+      preloadNext: true,
       desktopLyric: true,
       overlayFontSize: 36,
       overlayStyle: "two-line",
@@ -4202,6 +4203,7 @@
       '<option value="mini">迷你播放器</option>' +
       "</select></div>" +
       toggleRow("音量归一化", normDesc, "normalize") +
+      toggleRow("预载下一首", "提前解出下一首的播放地址，切歌更连贯（随机 / 单曲循环不预载）", "preloadNext") +
       toggleRow("下载后加入「下载」歌单", "下载成功的曲目自动收进同名歌单；不想要就关掉", "downloadPlaylist") +
       "</section>" +
 
@@ -5052,6 +5054,9 @@
         if (key === "normalize" && player && typeof player.setNormalize === "function") {
           player.setNormalize(app.preferences.normalize);
         }
+        if (key === "preloadNext" && player && typeof player.setPreload === "function") {
+          player.setPreload(app.preferences.preloadNext);
+        }
         if (key === "downloadPlaylist") {
           try {
             localStorage.setItem("xplayer.download.autoPlaylist.v1", app.preferences.downloadPlaylist ? "1" : "0");
@@ -5881,6 +5886,10 @@
      * 注意：这里不改 data-view（改了会闪一下完整界面），只 force 渲染一次。 */
     var startView = currentView();
     dlLoad();
+    // 「预载下一首」的真值在引擎（localStorage），设置页只是它的一面镜子
+    if (player && typeof player.getPreload === "function") {
+      app.preferences.preloadNext = player.getPreload();
+    }
     try {
       app.preferences.downloadPlaylist = localStorage.getItem("xplayer.download.autoPlaylist.v1") === "1";
     } catch (e) { /* 忽略 */ }
