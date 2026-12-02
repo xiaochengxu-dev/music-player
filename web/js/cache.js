@@ -160,7 +160,7 @@
    * 「入库」：把整首音频下载到应用私有目录的 library/media，独立索引，
    * 不参与试听缓存的自动清理。返回 {ok,size,rel}。
    */
-  function storePinned(track, url, mime) {
+  function storePinned(track, url, mime, onProgress, expectedTotal) {
     if (!has() || !track || !url) return Promise.resolve({ ok: false, error: "当前宿主不支持下载（net.download）" });
     var g = grant();
     if (!g) return Promise.resolve({ ok: false, error: "没有应用私有目录授权" });
@@ -168,11 +168,34 @@
     if (existing) return Promise.resolve({ ok: true, size: existing.size, rel: existing.rel, already: true });
 
     var rel = pathForPinned(track, mime);
+    var timer = null;
+    var lastBytes = 0;
+    var lastAt = Date.now();
+    function stopPoll() {
+      if (timer) { clearInterval(timer); timer = null; }
+    }
+    function startPoll() {
+      if (typeof onProgress !== "function") return;
+      var total = Number(expectedTotal) || 0;
+      timer = setInterval(function () {
+        host.call("fs.stat", { dir: g, rel: rel }).then(function (r) {
+          var bytes = (r && r.size) || 0;
+          var now = Date.now();
+          var speed = 0;
+          if (now > lastAt && bytes >= lastBytes) speed = (bytes - lastBytes) / ((now - lastAt) / 1000);
+          lastBytes = bytes;
+          lastAt = now;
+          var pct = total > 0 ? Math.min(99, Math.max(0, Math.round(bytes / total * 100))) : 0;
+          onProgress({ bytes: bytes, total: total, pct: pct, speed: speed });
+        }).catch(function () { /* 文件尚未出现 */ });
+      }, 500);
+    }
     return host.call("fs.mkdir", { dir: g, rel: "library" }).catch(function () { /* 已存在 */ })
       .then(function () {
         return host.call("fs.mkdir", { dir: g, rel: LIB_DIR }).catch(function () { /* 已存在 */ });
       })
       .then(function () {
+        startPoll();
         return host.call("net.download", {
           url: url,
           dir: g,
@@ -183,11 +206,13 @@
         });
       })
       .then(function (res) {
+        stopPoll();
         var path = (res && res.rel) || rel;
         var size = (res && res.size) || 0;
         var fill = size > 0 ? Promise.resolve(size)
           : host.call("fs.stat", { dir: g, rel: path }).then(function (r) { return (r && r.size) || 0; }).catch(function () { return 0; });
         return fill.then(function (bytes) {
+          if (typeof onProgress === "function") onProgress({ bytes: bytes, total: bytes, pct: 100, speed: 0 });
           var idx = readLibIndex();
           idx[track.id] = { rel: path, size: bytes, at: Date.now(), mime: mime || "" };
           writeLibIndex(idx);
@@ -196,6 +221,7 @@
         });
       })
       .catch(function (e) {
+        stopPoll();
         return { ok: false, error: (e && e.message) || "下载失败" };
       });
   }

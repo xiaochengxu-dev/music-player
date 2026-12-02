@@ -1725,7 +1725,7 @@
   }
 
   /** 把在线曲目下载到应用私有目录（library/media），返回下载结果。 */
-  function downloadOnlineTrack(t) {
+  function downloadOnlineTrack(t, onProgress) {
     var cache = window.XPlayerCache;
     if (!cache || typeof cache.storePinned !== "function" || !cache.available()) {
       return Promise.resolve({ ok: false, code: "NOCAP", reason: "当前环境不能下载（需要 XShell v0.3 的 net.download）" });
@@ -1741,7 +1741,9 @@
       return cache.storePinned(
         { id: t.id, source: t.source, sourceId: t.sourceId, title: t.title },
         r.url,
-        r.mime
+        r.mime,
+        typeof onProgress === "function" ? onProgress : null,
+        Number(r.size) || Number(t.size) || 0
       );
     }).then(function (res) {
       if (!res || !res.ok) return { ok: false, reason: (res && res.error) || "下载失败" };
@@ -1994,11 +1996,22 @@
       confirmLabel: "移除",
       danger: true,
       onConfirm: function () {
-        var n = 0;
+        var removed = [];
         saved.forEach(function (t) {
-          if (L.removeSavedTrack(t.id)) n += 1;
+          var one = L.removeSavedTrack(t.id);
+          if (one) removed.push(one);
         });
-        toast("已移除 " + n + " 首", { type: "success" });
+        toast("已移除 " + removed.length + " 首（本地文件已删除）", {
+          type: "success",
+          actionLabel: "撤销",
+          onAction: function () {
+            removed.forEach(function (t) {
+              L.saveTrack(Object.assign({}, t, { offline: false, fileSize: 0 }));
+            });
+            toast("已恢复收藏状态（音频文件需重新下载）", { type: "warn" });
+            refreshAfterLibraryChange();
+          }
+        });
         navigate("albums");
       }
     });
@@ -2014,7 +2027,7 @@
     try {
       var raw = JSON.parse(localStorage.getItem(DL_KEY) || "[]");
       if (Array.isArray(raw)) {
-        dlState.items = raw.filter(function (it) { return it && it.id && it.track; }).slice(-100);
+        dlState.items = raw.filter(function (it) { return it && it.id && it.track; }).slice(-300);
       }
       dlState.paused = localStorage.getItem(DL_PAUSE_KEY) === "1";
     } catch (e) { dlState.items = []; }
@@ -2029,7 +2042,7 @@
   }
 
   function dlSave() {
-    try { localStorage.setItem(DL_KEY, JSON.stringify(dlState.items.slice(-100))); }
+    try { localStorage.setItem(DL_KEY, JSON.stringify(dlState.items.slice(-300))); }
     catch (e) { /* 存储不足不影响当前下载 */ }
   }
 
@@ -2043,6 +2056,15 @@
   function dlNotify() {
     if (app.route && app.route.name === "downloads") renderDownloadsView();
     renderSidebar();
+  }
+
+  var dlNotifyTimer = null;
+  function dlNotifySoon() {
+    if (dlNotifyTimer) return;
+    dlNotifyTimer = setTimeout(function () {
+      dlNotifyTimer = null;
+      dlNotify();
+    }, 400);
   }
 
   function dlTrackForSave(t) {
@@ -2118,7 +2140,10 @@
     next.updatedAt = Date.now();
     dlSave();
     dlNotify();
-    downloadOnlineTrack(next.track).then(function (res) {
+    downloadOnlineTrack(next.track, function (p) {
+      next.progress = p;
+      dlNotifySoon();
+    }).then(function (res) {
       if (next.cancel) {
         try {
           if (window.XPlayerCache && typeof window.XPlayerCache.removePinned === "function") {
@@ -2148,6 +2173,19 @@
       } else {
         next.status = "failed";
         next.error = (res && res.reason) || "下载失败";
+      }
+      // 网络/临时失败自动重试一次；源未启用、只给试听这类永久失败不重试
+      if (!next.cancel && next.status === "failed" && (next.retries || 0) < 1 &&
+        !/未启用|没有可下载|不支持|试听|preview|保存曲库/i.test(next.error)) {
+        next.retries = (next.retries || 0) + 1;
+        next.status = "queued";
+        next.error = "下载失败，正在自动重试一次…";
+        next.updatedAt = Date.now();
+        dlSave();
+        dlNotify();
+        dlState.running = false;
+        setTimeout(function () { dlStart(); }, 1500);
+        return;
       }
       next.updatedAt = Date.now();
       dlSave();
@@ -2261,11 +2299,17 @@
     var c = dlCounts();
     var rows = items.length
       ? items.map(function (it) {
+        var pg = it.progress;
         var label = it.cancel ? "取消中"
           : it.status === "done" ? "已下载"
             : it.status === "failed" ? "失败"
               : it.status === "canceled" ? "已取消"
-                : it.status === "downloading" ? "下载中" : "排队中";
+                : it.status === "downloading" ? ("下载中" + (pg && pg.pct ? " " + pg.pct + "%" : "")) : "排队中";
+        var progText = "";
+        if (it.status === "downloading" && pg) {
+          progText = " · " + formatBytes(pg.bytes || 0) + (pg.total ? " / " + formatBytes(pg.total) : "") +
+            (pg.pct ? " · " + pg.pct + "%" : "") + (pg.speed ? " · " + formatBytes(pg.speed) + "/s" : "");
+        }
         var cls = it.status === "failed" ? " is-bad" : "";
         var err = it.error ? '<div class="settings-row-desc" style="color:var(--danger)">' + escapeHtml(it.error) + "</div>" : "";
         var acts = "";
@@ -2285,7 +2329,7 @@
           '<span class="settings-row-desc">' + escapeHtml(it.track.artist || "") +
           (it.track.album ? " · " + escapeHtml(it.track.album) : "") +
           (it.track.quality ? " · " + escapeHtml(it.track.quality) : "") +
-          (it.size ? " · " + formatBytes(it.size) : "") + " · " + label + "</span>" + err +
+          (it.size ? " · " + formatBytes(it.size) : "") + " · " + label + progText + "</span>" + err +
           '</div><div class="settings-actions">' + acts + "</div></div>";
       }).join("")
       : '<div class="settings-row-desc">还没有下载记录。在线曲目点「入库（下载到本地）」或专辑页「下载整张」后，会出现在这里。</div>';
