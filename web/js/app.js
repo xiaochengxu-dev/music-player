@@ -2401,6 +2401,9 @@
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="save" data-plg-id="' + p.id + '">保存配置</button>');
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="test" data-plg-id="' + p.id + '">测试</button>');
     }
+    if (p.autoDiscover) {
+      actions.push('<button type="button" class="btn btn-sm" data-plg-act="discover" data-plg-id="' + p.id + '">自动查找</button>');
+    }
     if (p.origin === "private") {
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="remove" data-plg-id="' + p.id + '">删除</button>');
     }
@@ -2505,6 +2508,59 @@
     }
   }
 
+  /**
+   * 自动发现本机引擎：候选端口 → 请求主机授权 → 用 /api/ai/index 验证 → 回填并保存。
+   * 只对声明了 autoDiscover 的插件出现这个按钮（见 plugin.json）。
+   */
+  function discoverEngine(id, btn, box) {
+    var P = window.XPlayerPlugins;
+    var H = window.XPlayerHost;
+    var p = P.list().filter(function (x) { return x.id === id; })[0];
+    var spec = (p && p.autoDiscover) || {};
+    var ports = spec.ports || [8080];
+    var path = spec.path || "";
+    var i = 0;
+
+    if (!H || !H.has("net.fetch") || !H.has("net.hosts.request")) {
+      toast("当前宿主不支持自动查找（需要 net.fetch + net.hosts.request）", { type: "warn" });
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "查找中…";
+
+    function done(msg, type) {
+      btn.disabled = false;
+      btn.textContent = "自动查找";
+      toast(msg, { type: type || "warn" });
+    }
+
+    function next() {
+      if (i >= ports.length) return done("没在本机找到引擎；确认它已经启动（music-dl web）");
+      var port = ports[i++];
+      var base = "http://127.0.0.1:" + port + path;
+      return H.call("net.hosts.request", { host: "127.0.0.1", port: port, scheme: "http" })
+        .then(function (appr) {
+          if (!appr || appr.approved === false) return next();
+          return H.call("net.fetch", { url: base + "/api/ai/index", timeoutMs: 6000 })
+            .then(function (r) {
+              var ok = r && r.status < 400 && /capability index|music-dl|endpoints/i.test(r.body || "");
+              if (!ok) return next();
+              var row = box.querySelector('[data-plg-row="' + id + '"]');
+              var input = row ? row.querySelector('[data-plg-field="baseUrl"]') : null;
+              if (input) input.value = base;
+              return P.configure(id, { baseUrl: base }).then(function () {
+                btn.disabled = false;
+                btn.textContent = "自动查找";
+                toast("找到引擎：" + base, { type: "success" });
+                renderPluginsCard();
+              });
+            }, function () { return next(); });
+        }, function () { return next(); });
+    }
+    next();
+  }
+
   function bindPluginRows(box) {
     var P = window.XPlayerPlugins;
     Array.prototype.forEach.call(box.querySelectorAll("[data-plg-act]"), function (btn) {
@@ -2521,6 +2577,10 @@
             toast("已保存：" + id, { type: "success" });
             renderPluginsCard();
           }).catch(function (e) { toast("保存失败：" + (e.message || e), { type: "error" }); });
+          return;
+        }
+        if (act === "discover") {
+          discoverEngine(id, btn, box);
           return;
         }
         if (act === "test") {

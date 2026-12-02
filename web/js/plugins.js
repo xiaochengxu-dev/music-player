@@ -489,6 +489,7 @@
           hosts: (e.meta && e.meta.hosts) || [],
           config: (e.meta && e.meta.config) || [],
           configValues: e.meta ? configOf(id) : {},
+          autoDiscover: (e.meta && e.meta.autoDiscover) || null,
           missingConfig: e.meta ? missingConfig(e.meta).map(function (f) { return f.key; }) : [],
           fingerprint: e.fingerprint || "",
           fingerprintChanged: !!e.fingerprintChanged,
