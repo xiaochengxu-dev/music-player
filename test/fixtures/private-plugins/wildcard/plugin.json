@@ -1,0 +1,9 @@
+{
+  "id": "wildcard",
+  "name": "通配符夹具",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "main.js",
+  "capabilities": ["search", "resolve"],
+  "hosts": ["example.com", "*.example.com"]
+}

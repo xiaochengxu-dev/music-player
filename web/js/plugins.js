@@ -195,9 +195,20 @@
     });
   }
 
-  /** 声明的主机逐个走 net.hosts.request（已批准的直接返回 approved）。 */
+  /**
+   * 声明的主机逐个走 net.hosts.request（已批准的直接返回 approved）。
+   *
+   * 注意：壳的运行时授权**不接受通配符**（normalize_net_host 拒绝 `*`），
+   * 而 manifest 的静态白名单支持 `*.example.com`。所以通配符只在这里跳过——
+   * 它本来就该由 manifest 声明，不该走运行时批准。
+   */
   function approveHosts(meta) {
-    var hosts = meta.hosts || [];
+    var all = meta.hosts || [];
+    var hosts = all.filter(function (h) { return String(h).indexOf("*") === -1; });
+    var skipped = all.length - hosts.length;
+    if (skipped && global.console) {
+      global.console.log("[plugins] " + meta.id + "：" + skipped + " 个通配符主机跳过运行时授权（需由 manifest 声明）");
+    }
     if (!hosts.length) return Promise.resolve({ ok: true });
     if (!host || !host.has("net.hosts.request")) {
       return Promise.resolve({ ok: false, reason: "宿主不支持 net.hosts.request" });

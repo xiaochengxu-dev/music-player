@@ -116,6 +116,12 @@
           case "fs.remove":
             return { ok: true };
           case "net.hosts.request":
+            // 像真壳一样：运行时授权不接受通配符（normalize_net_host 拒绝 *）
+            window.__APPROVALS__ = window.__APPROVALS__ || [];
+            if (String(args.host || "").indexOf("*") !== -1) {
+              throw bridgeError("EINVAL", "主机名不能包含 *（" + args.host + "）");
+            }
+            window.__APPROVALS__.push(args.host);
             return { approved: true };
           case "net.fetch": {
             var u = String(args.url || "");
@@ -228,7 +234,7 @@
 
       var list = await P.init();
       var ids = list.map(function (p) { return p.id; }).sort();
-      line(list.length === 5, "扫描到 5 个插件", ids.join(", "));
+      line(list.length === 6, "扫描到 6 个插件", ids.join(", "));
       line(ids.indexOf("subsonic") !== -1 && ids.indexOf("itunes") !== -1, "L1 内置被读到", "subsonic / itunes");
       line(ids.indexOf("hello") !== -1 && ids.indexOf("unofficial") !== -1, "L2 私有目录被读到", "hello / unofficial");
 
@@ -276,8 +282,20 @@
         line(alt.length === 0, "换源不会乱配（不同名被过滤）", "候选 " + alt.length);
       }
 
+      // 通配符主机：运行时授权不接受 *，加载器应跳过它而不是让插件 host-denied
+      window.__APPROVALS__ = [];
+      await P.confirm("wildcard");
+      var wc = byId("wildcard");
+      line(wc.status === "ready", "通配符主机不阻塞加载", wc.status + (wc.error ? " / " + wc.error : ""));
+      var appr = window.__APPROVALS__ || [];
+      line(appr.indexOf("example.com") !== -1 && appr.indexOf("*.example.com") === -1,
+        "只对非通配符主机请求授权", "请求过：" + (appr.join(", ") || "无"));
+
+      var beforeDisable = S.list().length;
       await P.disable("hello");
-      line(S.list().length === 1, "停用 hello 后移出音源表", "源数=" + S.list().length);
+      var stillHasHello = S.list().some(function (s) { return s.id === "hello"; });
+      line(!stillHasHello && S.list().length === beforeDisable - 1,
+        "停用 hello 后移出音源表", "源数 " + beforeDisable + " → " + S.list().length);
       var r3 = await S.search("测试", { limit: 5 });
       line(r3.tracks.filter(function (t) { return t.source === "hello"; }).length === 0, "停用后不再参与搜索", "hello 命中 0");
 

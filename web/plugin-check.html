@@ -126,6 +126,7 @@
     if (p.hosts && p.hosts.length) {
       var approved = ((host && host.state && host.state.info && host.state.info.net_hosts) || []).map(function (h) { return h.host; });
       var marks = p.hosts.map(function (h) {
+        if (String(h).indexOf("*") !== -1) return h + " ·清单声明";
         var bare = String(h).replace(/^\*\./, "");
         var ok = approved.some(function (a) {
           return a === h || a === bare || a.slice(-(bare.length + 1)) === "." + bare;
