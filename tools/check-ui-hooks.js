@@ -61,6 +61,10 @@ const APP_HOOKS = [
   ["本地专辑下载整张", "js-album-download"],
   ["本地专辑自动换源下载", "js-album-redownload"],
   ["本地专辑移除整张", "js-album-remove"],
+  ["下载管理路由", 'case "downloads"'],
+  ["下载队列持久化", "xplayer.downloads.v1"],
+  ["下载失败重试", "data-dl-retry"],
+  ["下载管理入口", "data-open-downloads"],
   ["在线歌单保存为我的歌单", "data-online-detail-saveplaylist"],
   ["在线歌单保存函数", "function saveOnlinePlaylist"],
   ["在线歌单封面", "online-detail-cover"],
@@ -117,6 +121,18 @@ check("偏好层：三页接入", read("index.html").includes('js/prefs.js') && 
 check("主题：主界面可切换", app.includes('id="select-theme"') && app.includes("XPlayerPrefs.setTheme"));
 check("主题：迷你页跟随统一偏好", read("js/mini.js").includes("XPlayerPrefs.get()") && read("js/mini.js").includes("XPlayerPrefs.setTheme"));
 check("主题：切页不闪（head 预加载）", /<head>[\s\S]*js\/prefs\.js[\s\S]*<\/head>/.test(read("index.html")));
+
+/* 迷你播放器 = 应用主窗口本身：在线曲目由它自己的引擎播，页面里必须有在线运行时。
+ * 少了 sources.js，mock.js 的 resolveOnline 只能报「当前环境没有在线音源运行时」；
+ * 少了 cache.js，已下载的曲目也会被当成没本地文件重新联网。顺序也是契约：
+ * sources.js 加载时就抓 XPlayerHost 快照，所以 host.js 必须在前；plugins.js 用 sources 的 ctx。 */
+const miniHtml = read("mini.html");
+const miniScripts = Array.from(miniHtml.matchAll(/<script src="(js\/[^"]+)"><\/script>/g), (m) => m[1]);
+const MINI_RUNTIME = ["js/host.js", "js/sources.js", "js/cache.js", "js/plugins.js", "js/mini.js"];
+
+check("迷你页：装配在线音源运行时", ["js/sources.js", "js/cache.js", "js/plugins.js"].every((f) => miniScripts.includes(f)),
+  miniScripts.join(" → "));
+check("迷你页：运行时脚本顺序", MINI_RUNTIME.every((f, i) => i === 0 || miniScripts.indexOf(MINI_RUNTIME[i - 1]) < miniScripts.indexOf(f)));
 
 check("不再有 app.online.detail 内存态", !app.includes("app.online.detail"));
 

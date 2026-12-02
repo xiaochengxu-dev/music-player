@@ -814,6 +814,7 @@
     var albums = repo.getAlbums().length;
     var artists = repo.getArtists().length;
     var playlists = repo.getPlaylists();
+    var dlc = typeof dlCounts === "function" ? dlCounts() : { active: 0, failed: 0 };
     var r = app.route;
 
     function item(name, label, icon, params, count) {
@@ -837,6 +838,7 @@
       item("songs", "全部歌曲", "music", null, counts) +
       item("albums", "专辑", "folder", null, albums) +
       item("artists", "艺术家", "music", null, artists) +
+      item("downloads", "下载", "queue", null, (dlc.active + dlc.failed) || null) +
       "</div>" +
       (function () {
         try {
@@ -2002,6 +2004,237 @@
     });
   }
 
+  /* ---------- 下载管理：持久化队列 ---------- */
+  var DL_KEY = "xplayer.downloads.v1";
+  var dlState = { items: [], running: false, seq: 0 };
+  var dlBatches = Object.create(null);
+
+  function dlLoad() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(DL_KEY) || "[]");
+      if (Array.isArray(raw)) {
+        dlState.items = raw.filter(function (it) { return it && it.id && it.track; }).slice(-100);
+      }
+    } catch (e) { dlState.items = []; }
+    dlState.items.forEach(function (it) {
+      if (it.status === "downloading") it.status = "queued";
+    });
+  }
+
+  function dlSave() {
+    try { localStorage.setItem(DL_KEY, JSON.stringify(dlState.items.slice(-100))); }
+    catch (e) { /* 存储不足不影响当前下载 */ }
+  }
+
+  function dlCounts() {
+    var c = { queued: 0, downloading: 0, done: 0, failed: 0 };
+    dlState.items.forEach(function (it) { if (c[it.status] != null) c[it.status] += 1; });
+    c.active = c.queued + c.downloading;
+    return c;
+  }
+
+  function dlNotify() {
+    if (app.route && app.route.name === "downloads") renderDownloadsView();
+    renderSidebar();
+  }
+
+  function dlTrackForSave(t) {
+    return {
+      id: t.id, source: t.source, sourceId: t.sourceId, title: t.title, artist: t.artist,
+      album: t.album, albumId: t.albumId, artistId: t.artistId, albumArtist: t.albumArtist,
+      year: t.year, durationMs: t.durationMs, coverUrl: t.coverUrl, quality: t.quality,
+      previewOnly: !!t.previewOnly
+    };
+  }
+
+  function dlEnqueue(list, label, onDone) {
+    var batch = "b" + (++dlState.seq) + "_" + Date.now();
+    var meta = { remaining: 0, done: 0, fail: 0, onDone: onDone, label: label };
+    var added = 0;
+    (list || []).forEach(function (t) {
+      if (!t || !t.id) return;
+      var ex = null;
+      for (var i = dlState.items.length - 1; i >= 0; i--) {
+        if (dlState.items[i].id === t.id) { ex = dlState.items[i]; break; }
+      }
+      if (ex) {
+        if (ex.status === "done" && ex.offline) return;
+        if (ex.status === "queued" || ex.status === "downloading") return;
+        ex.batch = batch;
+        ex.label = label || "";
+        ex.status = "queued";
+        ex.error = "";
+      } else {
+        ex = {
+          id: t.id, track: dlTrackForSave(t), batch: batch, label: label || "",
+          status: "queued", error: "", size: 0, at: Date.now()
+        };
+        dlState.items.push(ex);
+      }
+      meta.remaining += 1;
+      added += 1;
+    });
+    if (!meta.remaining) {
+      toast("这些曲目已在下载队列里，或已经下载过了", { type: "warn" });
+      return null;
+    }
+    dlBatches[batch] = meta;
+    dlSave();
+    dlStart();
+    return { batch: batch, added: added };
+  }
+
+  function dlBatchSettle(item) {
+    var meta = dlBatches[item.batch];
+    if (!meta) return;
+    if (item.status === "done") meta.done += 1;
+    else meta.fail += 1;
+    meta.remaining -= 1;
+    if (meta.remaining <= 0) {
+      delete dlBatches[item.batch];
+      if (typeof meta.onDone === "function") meta.onDone(meta.done, meta.fail);
+    }
+  }
+
+  function dlStart() {
+    if (dlState.running) return;
+    var next = null;
+    for (var i = 0; i < dlState.items.length; i++) {
+      if (dlState.items[i].status === "queued") { next = dlState.items[i]; break; }
+    }
+    if (!next) {
+      dlState.running = false;
+      return;
+    }
+    dlState.running = true;
+    next.status = "downloading";
+    next.updatedAt = Date.now();
+    dlSave();
+    dlNotify();
+    downloadOnlineTrack(next.track).then(function (res) {
+      if (res && res.ok) {
+        var L = window.XPlayerLibrary;
+        var saved = L && L.saveTrack(savedMeta(next.track, {
+          offline: true,
+          fileSize: res.size || 0,
+          format: formatFromMime(res.mime),
+          bitrate: res.bitrate || 0,
+          quality: res.bitrate ? res.bitrate + "kbps" : (next.track.quality || ""),
+          previewOnly: !!(next.track.previewOnly || res.previewOnly)
+        }));
+        if (!saved && L && L.isSaved(next.track.id)) {
+          L.markSavedOffline(next.track.id, { size: res.size });
+          saved = true;
+        }
+        next.size = res.size || 0;
+        next.status = saved ? "done" : "failed";
+        if (!saved) next.error = "保存曲库失败";
+      } else {
+        next.status = "failed";
+        next.error = (res && res.reason) || "下载失败";
+      }
+      next.updatedAt = Date.now();
+      dlSave();
+      dlBatchSettle(next);
+      dlNotify();
+      if (next.status === "done") refreshAfterLibraryChange();
+      dlState.running = false;
+      dlStart();
+    });
+  }
+
+  function dlRetry(id) {
+    dlState.items.forEach(function (it) {
+      if (it.id === id && it.status === "failed") {
+        it.status = "queued";
+        it.error = "";
+        it.batch = "";
+      }
+    });
+    dlSave();
+    dlStart();
+    dlNotify();
+  }
+
+  function dlRetryFailed() {
+    var n = 0;
+    dlState.items.forEach(function (it) {
+      if (it.status === "failed") {
+        it.status = "queued";
+        it.error = "";
+        it.batch = "";
+        n += 1;
+      }
+    });
+    dlSave();
+    if (n) {
+      toast("已重新排队 " + n + " 首", { type: "success" });
+      dlStart();
+    }
+    dlNotify();
+  }
+
+  function dlClearDone() {
+    var before = dlState.items.length;
+    dlState.items = dlState.items.filter(function (it) { return it.status !== "done"; });
+    dlSave();
+    dlNotify();
+    toast("已清理 " + (before - dlState.items.length) + " 条下载记录", { type: "success" });
+  }
+
+  function dlRemove(id) {
+    dlState.items = dlState.items.filter(function (it) {
+      return !(it.id === id && it.status !== "downloading");
+    });
+    dlSave();
+    dlNotify();
+  }
+
+  function renderDownloadsView() {
+    setTopbarTitle("下载管理");
+    var items = dlState.items.slice().reverse();
+    var c = dlCounts();
+    var rows = items.length
+      ? items.map(function (it) {
+        var label = it.status === "done" ? "已下载"
+          : it.status === "failed" ? "失败"
+            : it.status === "downloading" ? "下载中" : "排队中";
+        var cls = it.status === "failed" ? " is-bad" : "";
+        var err = it.error ? '<div class="settings-row-desc" style="color:var(--danger)">' + escapeHtml(it.error) + "</div>" : "";
+        var acts = "";
+        if (it.status === "failed") acts += '<button type="button" class="btn btn-sm" data-dl-retry="' + escapeHtml(it.id) + '">重试</button>';
+        if (it.status !== "downloading") acts += '<button type="button" class="btn btn-sm" data-dl-remove="' + escapeHtml(it.id) + '">移除</button>';
+        return '<div class="settings-row' + cls + '"><div class="settings-row-info">' +
+          '<span class="settings-row-title">' + escapeHtml(it.track.title || it.id) + "</span>" +
+          '<span class="settings-row-desc">' + escapeHtml(it.track.artist || "") +
+          (it.track.album ? " · " + escapeHtml(it.track.album) : "") +
+          (it.size ? " · " + formatBytes(it.size) : "") + " · " + label + "</span>" + err +
+          '</div><div class="settings-actions">' + acts + "</div></div>";
+      }).join("")
+      : '<div class="settings-row-desc">还没有下载记录。在线曲目点「入库（下载到本地）」或专辑页「下载整张」后，会出现在这里。</div>';
+    mount(
+      '<div class="page-scroll"><div class="page-header"><div>' +
+      '<h1 class="page-title">下载管理</h1>' +
+      '<p class="page-subtitle">' + c.active + " 个进行中 · " + c.done + " 个已完成 · " + c.failed + " 个失败" +
+      "</p></div>" +
+      '<div class="page-actions">' +
+      (c.failed ? '<button type="button" class="btn" data-dl-retry-all="1">重试全部失败</button>' : "") +
+      (c.done ? '<button type="button" class="btn" data-dl-clear="1">清空已完成</button>' : "") +
+      "</div></div>" +
+      '<div class="settings-list">' + rows + "</div></div>"
+    );
+    var box = $(".page-scroll");
+    if (!box) return;
+    box.addEventListener("click", function (e) {
+      var retry = e.target.closest("[data-dl-retry]");
+      if (retry) { dlRetry(retry.getAttribute("data-dl-retry")); return; }
+      var rm = e.target.closest("[data-dl-remove]");
+      if (rm) { dlRemove(rm.getAttribute("data-dl-remove")); return; }
+      if (e.target.closest("[data-dl-retry-all]")) { dlRetryFailed(); return; }
+      if (e.target.closest("[data-dl-clear]")) { dlClearDone(); }
+    });
+  }
+
   function downloadOnlineTracks(list, label, opts) {
     var L = window.XPlayerLibrary;
     var o = opts || {};
@@ -2019,42 +2252,16 @@
       return;
     }
     function start() {
-      var done = 0;
-      var fail = 0;
-      var i = 0;
-      toast("开始下载 " + pending.length + " 首…");
-      function next() {
-        if (i >= pending.length) {
-          toast("下载完成：成功 " + done + " 首" + (fail ? "，失败 " + fail + " 首" : ""),
-            { type: fail ? "warn" : "success" });
-          if (typeof o.onDone === "function") o.onDone(done, fail);
-          else refreshAfterLibraryChange();
-          return;
-        }
-        var t = pending[i++];
-        downloadOnlineTrack(t).then(function (res) {
-          if (res.ok) {
-            var saved = L.saveTrack(savedMeta(t, {
-              offline: true,
-              fileSize: res.size || 0,
-              format: formatFromMime(res.mime),
-              bitrate: res.bitrate || 0,
-              quality: res.bitrate ? res.bitrate + "kbps" : (t.quality || ""),
-              previewOnly: !!(t.previewOnly || res.previewOnly)
-            }));
-            if (!saved && L.isSaved(t.id)) {
-              L.markSavedOffline(t.id, { size: res.size });
-              saved = true;
-            }
-            if (saved) done += 1;
-            else fail += 1;
-          } else {
-            fail += 1;
-          }
-          next();
+      var batch = dlEnqueue(pending, label, function (done, fail) {
+        toast("下载完成：成功 " + done + " 首" + (fail ? "，失败 " + fail + " 首" : ""), {
+          type: fail ? "warn" : "success",
+          actionLabel: "查看下载",
+          onAction: function () { navigate("downloads"); }
         });
-      }
-      next();
+        if (typeof o.onDone === "function") o.onDone(done, fail);
+        else refreshAfterLibraryChange();
+      });
+      if (batch) toast("已加入下载队列 " + batch.added + " 首", { type: "success" });
     }
     if (o.noConfirm) {
       start();
@@ -2063,7 +2270,7 @@
     confirmDialog({
       title: "下载到本地",
       message: "将逐首下载 " + pending.length + " 首" + (label ? "（" + label + "）" : "") +
-        "到本地，文件可能较大；已下载的会自动跳过。",
+        "到本地，文件可能较大；已下载的会自动跳过。下载进度可在「下载管理」查看。",
       confirmLabel: "开始下载",
       onConfirm: start
     });
@@ -3994,10 +4201,17 @@
       '<div class="settings-row"><div class="settings-row-info">' +
       '<span class="settings-row-title">入库下载</span>' +
       '<span class="settings-row-desc">已下载 ' + pinned.count + " 首 · " + formatBytes(pinned.bytes) +
-      "（「入库」保存的本地副本，不参与试听缓存清理；在曲库移除时删除）</span></div></div>";
+      "（「入库」保存的本地副本，不参与试听缓存清理；在曲库移除时删除）</span></div></div>" +
+      '<div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-title">下载管理</span>' +
+      '<span class="settings-row-desc">查看下载队列、失败原因，重试失败项</span>' +
+      '</div><div class="settings-actions">' +
+      '<button type="button" class="btn btn-sm" data-open-downloads="1">打开</button></div></div>';
   }
 
   function bindCacheRow(box) {
+    var dlBtn = box.querySelector("[data-open-downloads]");
+    if (dlBtn) dlBtn.addEventListener("click", function () { navigate("downloads"); });
     var btn = box.querySelector('[data-cache-act="clear"]');
     if (!btn) return;
     btn.addEventListener("click", function () {
@@ -5171,6 +5385,7 @@
       case "search": renderSearchView(app.route.params.q || "", { type: app.route.params.type || "" }); break;
       case "now": renderNowView(); break;
       case "online": renderOnlineView(); break;
+      case "downloads": renderDownloadsView(); break;
       case "settings": renderSettingsView(); break;
       case "welcome": renderWelcomeView(); break;
       case "songs":
@@ -5330,6 +5545,7 @@
    * Boot
    * ======================================================= */
   function boot() {
+    dlLoad();
     app.route = parseHash();
     navHistory = [window.location.hash || "#/songs"];
     navPointer = 0;
@@ -5337,6 +5553,7 @@
     renderCurrentView();
     renderPlaybar();
     renderMiniOverlay();
+    setTimeout(function () { dlStart(); }, 800);
 
     // PWA 安装 / 更新状态变化时刷新设置页里的「运行环境」卡片
     window.addEventListener("xplayer:pwa", function () {
