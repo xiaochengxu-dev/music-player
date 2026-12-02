@@ -749,6 +749,10 @@
     el.addEventListener("error", function () {
       if (!trackHasSrc()) return;
       var tr = currentTrack();
+      // 把 <audio> 的错误码翻成人话，便于定位（4 多半是混合内容/格式不支持，2 是网络）
+      var MEDIA_ERR = { 1: "已中止", 2: "网络错误", 3: "解码失败", 4: "地址不可播（格式/混合内容/权限）" };
+      var ec = el.error ? el.error.code : 0;
+      var reason = ec ? "（" + (MEDIA_ERR[ec] || ("ERR " + ec)) + "）" : "";
       // 壳模式：media.open 的 URL 有 TTL（默认 12h），过期后换一个再试一次
       if (tr && tr.grant && tr.rel && el.dataset.retried !== "1") {
         el.dataset.retried = "1";
@@ -769,13 +773,13 @@
           notifyState(true);
           return el.play();
         }).catch(function () {
-          emit("error", { code: "PLAYBACK_ERROR", message: "无法播放：" + (tr.title || "未知曲目") });
+          emit("error", { code: "PLAYBACK_ERROR", message: "无法播放：" + (tr.title || "未知曲目") + reason });
           state.status = "paused";
           notifyState(false);
         });
         return;
       }
-      emit("error", { code: "PLAYBACK_ERROR", message: "无法播放：" + (tr ? tr.title : "未知曲目") });
+      emit("error", { code: "PLAYBACK_ERROR", message: "无法播放：" + (tr ? tr.title : "未知曲目") + reason });
       state.status = "paused";
       notifyState(false);
     });

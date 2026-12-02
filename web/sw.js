@@ -60,6 +60,7 @@ const CORE = [
   "./js/sources.js",
   "./js/cache.js",
   "./js/plugins.js",
+  "./js/lyric.js",
   "./plugins/index.json",
   "./plugins/subsonic/plugin.json",
   "./plugins/subsonic/main.js",

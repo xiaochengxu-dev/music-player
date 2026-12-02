@@ -1836,11 +1836,35 @@
   }
 
   /* ---------- P7 Now Playing ---------- */
+
+  /**
+   * 取歌词：本地曲库同步取；在线曲目异步问插件（拿到后自动重渲染）。
+   * 失败/没有时间戳的歌词会被 lyric.js 记成 miss，不会反复请求。
+   */
+  function lyricOf(track) {
+    if (!track) return null;
+    var local = repo.getLyric(track.id);
+    if (local && local.lines && local.lines.length) return local;
+    if (!window.XPlayerLyric) return local;
+
+    var hit = window.XPlayerLyric.cached(track);
+    if (hit) return hit;
+
+    window.XPlayerLyric.fetchFor(track).then(function (ly) {
+      if (!ly) return;
+      var st = player.getState();
+      if (st.trackId !== track.id) return;
+      if (app.route.name === "now") renderNowView();
+      if (app.miniOverlayOpen) renderMiniOverlay();
+    });
+    return local;
+  }
+
   function renderNowView() {
     setTopbarTitle("现在播放");
     var st = player.getState();
     var track = st.trackId ? repo.getTrack(st.trackId) : null;
-    var lyric = track ? repo.getLyric(track.id) : null;
+    var lyric = lyricOf(track);
 
     var leftHtml =
       '<div class="now-left">' +
@@ -3200,7 +3224,7 @@
     if (!host) return;
     var st = player.getState();
     var track = st.trackId ? repo.getTrack(st.trackId) : null;
-    var lyric = track ? repo.getLyric(track.id) : null;
+    var lyric = lyricOf(track);
     var currentLine = "纯音乐，请欣赏";
     var nextLine = "";
     var textHtml = "";
@@ -3277,7 +3301,7 @@
     if (app.route.name === "now") {
       var st = player.getState();
       var track = st.trackId ? repo.getTrack(st.trackId) : null;
-      var lyric = track ? repo.getLyric(track.id) : null;
+      var lyric = lyricOf(track);
       // Incremental progress update to avoid DOM thrash at 20fps of clock
       updateLyricPaneProgress(lyric, st);
       var titleNode = $(".now-title");
