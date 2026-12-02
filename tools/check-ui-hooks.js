@@ -134,8 +134,14 @@ check("主题：切视图不闪（head 预加载）", /<head>[\s\S]*js\/prefs\.j
  * 迷你播放器不再是独立页面：DOM 常驻 index.html 的 #mini-view，切视图不销毁 <audio>。
  * 这几条防止回退成"两个页面 / 两个引擎 / 两份运行时"。 */
 const indexHtml = read("index.html");
-const indexScripts = Array.from(indexHtml.matchAll(/<script src="(js\/[^"]+)"><\/script>/g), (m) => m[1]);
-const RUNTIME_ORDER = ["js/host.js", "js/sources.js", "js/cache.js", "js/plugins.js", "js/lyric.js", "js/app.js", "js/mini.js"];
+const indexScripts = Array.from(indexHtml.matchAll(/<script src="([^"]+)"><\/script>/g), (m) => m[1]);
+/* Phase 1a：vendored 运行时与 store 层也纳入装配顺序校验（vendor → store → app → bridge） */
+const RUNTIME_ORDER = [
+  "js/host.js", "js/sources.js", "js/cache.js", "js/plugins.js", "js/lyric.js", "js/library.js",
+  "vendor/vue-3.5.13.runtime.global.prod.js", "vendor/pinia-3.0.3.iife.prod.js",
+  "js/store/index.js", "js/store/library.js",
+  "js/app.js", "js/store/bridge.js", "js/mini.js"
+];
 
 check("单页：迷你 DOM 常驻 index", indexHtml.includes('id="mini-view"') && indexHtml.includes("js/mini.js"));
 check("单页：迷你 HTML 已删除", !fs.existsSync(path.join(WEB, "mini.html")));

@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Store 自检 — 音匣</title>
+  <style>
+    body { font: 13px/1.7 ui-monospace, monospace; background: #101114; color: #ddd; padding: 16px; }
+    h1 { font: 600 15px/1.4 sans-serif; margin: 0 0 12px; }
+    button { font: inherit; padding: 6px 14px; margin: 0 0 12px; }
+    table { border-collapse: collapse; width: 100%; max-width: 980px; }
+    td { border-bottom: 1px solid #26282d; padding: 4px 8px; vertical-align: top; }
+    td.r { width: 54px; font-weight: 700; }
+    .ok { color: #57d38c; } .bad { color: #ff6b6b; } .skip { color: #d9b45c; }
+    iframe { width: 900px; height: 460px; border: 1px solid #2c2f36; margin-top: 12px; background: #000; }
+    code { color: #d9b45c; }
+  </style>
+</head>
+<body>
+<h1>状态契约自检（同源 iframe 驱动 web/index.html）</h1>
+<p>用法：仓库根目录起静态服务 → 打开 <code>http://127.0.0.1:8790/test/store-smoke.html</code> → 点「开始自检」。
+  标题变 <code>done-PASS</code> 即通过。</p>
+<button id="run" type="button">开始自检</button>
+<table id="out"><tbody></tbody></table>
+<iframe id="app" src="../web/index.html?view=main"></iframe>
+<iframe id="off" src="../web/index.html?view=main&store=off"></iframe>
+
+<script>
+(function () {
+  "use strict";
+  var rows = [];
+  function row(id, name, verdict, detail) {
+    rows.push({ id: id, name: name, verdict: verdict, detail: detail || "" });
+    paint();
+  }
+  function paint() {
+    var tb = document.querySelector("#out tbody");
+    tb.innerHTML = rows.map(function (r) {
+      var cls = r.verdict === "PASS" ? "ok" : r.verdict === "SKIP" ? "skip" : "bad";
+      return '<tr><td class="' + cls + '">' + r.verdict + '</td><td class="r">' + r.id +
+        '</td><td>' + r.name + '<br><span style="color:#8b8f98">' + r.detail + "</span></td></tr>";
+    }).join("");
+    var fails = rows.filter(function (r) { return r.verdict === "FAIL"; }).length;
+    document.title = rows.length ? (fails ? "done-FAIL" : "done-PASS") : "store-smoke";
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function until(fn, ms) {
+    var t0 = Date.now();
+    return new Promise(function (resolve, reject) {
+      (function tick() {
+        var v = null;
+        try { v = fn(); } catch (e) { v = null; }
+        if (v) return resolve(v);
+        if (Date.now() - t0 > ms) return reject(new Error("timeout"));
+        setTimeout(tick, 50);
+      })();
+    });
+  }
+  function frame(id) { return document.getElementById(id).contentWindow; }
+
+  async function run() {
+    rows.length = 0;
+    var win = frame("app");
+    var off = frame("off");
+    try {
+      await until(function () { return win.Vue && win.Pinia && win.XPlayerApp; }, 15000);
+    } catch (e) {
+      row("S0", "应用帧加载", "FAIL", "15s 内没等到 Vue/Pinia/XPlayerApp");
+      return;
+    }
+
+    /* S1 vendored 运行时 */
+    row("S1", "vendored 运行时", win.Vue && win.Pinia ? "PASS" : "FAIL",
+      "Vue " + (win.Vue && win.Vue.version) + " / Pinia " + (win.Pinia ? "ok" : "缺失"));
+
+    /* S2 store 启用 */
+    var S = win.__XPLAYER_STORES__;
+    row("S2", "store 已启用", S && S.enabled ? "PASS" : "FAIL", S ? ("reason=" + (S.reason || "无")) : "无句柄");
+
+    /* S3 library store 字段 */
+    var lib = S && S.stores && S.stores.library;
+    var fields = lib ? ["version", "mode", "active", "pending", "tracks", "playlists", "savedTotal", "lastDomain"] : [];
+    var missing = fields.filter(function (k) { return lib[k] === undefined; });
+    row("S3", "library store 字段", lib && !missing.length ? "PASS" : "FAIL",
+      lib ? ("缺失：" + (missing.join(",") || "无") + " · tracks=" + lib.tracks.length) : "无实例");
+
+    /* S4 写 → store 刷新（version 递增） */
+    var v0 = lib.version;
+    var pl = lib.createPlaylist("自检歌单_" + Date.now().toString(36));
+    await sleep(80);
+    row("S4", "写 → store 刷新", lib.version > v0 && lib.playlists.some(function (p) { return p.name === pl.name; }) ? "PASS" : "FAIL",
+      "version " + v0 + " → " + lib.version + " · playlists=" + lib.playlists.length);
+
+    /* S5 歌单去重（第二次返回 false 且不新增） */
+    var anyTrack = lib.tracks[0];
+    var verdict5 = "SKIP", detail5 = "曲库为空（demo 未加载）";
+    if (anyTrack) {
+      var first = lib.addTrackToPlaylist(pl.id, anyTrack.id);
+      var second = lib.addTrackToPlaylist(pl.id, anyTrack.id);
+      await sleep(80);
+      var cur = lib.getPlaylist(pl.id) || {};
+      var ids = cur.trackIds || [];
+      verdict5 = (first === true && second === false && ids.filter(function (x) { return x === anyTrack.id; }).length === 1) ? "PASS" : "FAIL";
+      detail5 = "first=" + first + " second=" + second + " ids=" + ids.length;
+    }
+    row("S5", "歌单去重", verdict5, detail5);
+
+    /* S6 视图桥就绪 */
+    row("S6", "视图桥", S && S.bridge && S.bridge.ready ? "PASS" : "FAIL",
+      "bridge=" + (S && S.bridge && S.bridge.ready ? "ready" : "missing"));
+
+    /* S7 store 变更后视图真的重渲染（用侧栏是否出现新歌单名做探针） */
+    var hit = 0;
+    var probeName = "自检渲染_" + Date.now().toString(36);
+    try {
+      lib.createPlaylist(probeName);
+      await sleep(250);
+      var side = win.document.querySelector("#sidebar-nav") || win.document.getElementById("sidebar-nav");
+      hit = side && side.textContent.indexOf(probeName) !== -1 ? 1 : 0;
+    } catch (e) { hit = 0; }
+    row("S7", "store → DOM", hit ? "PASS" : "FAIL", hit ? "侧栏已出现新歌单" : "250ms 内侧栏未更新");
+
+    /* S8 ?store=off 关闭开关 */
+    try {
+      await until(function () { return off.__XPLAYER_STORES__; }, 15000);
+    } catch (e) { /* 落到下面判 FAIL */ }
+    var OS = off.__XPLAYER_STORES__;
+    row("S8", "?store=off 关闭", OS && !OS.enabled && /store=off/.test(OS.reason || "") ? "PASS" : "FAIL",
+      OS ? ("enabled=" + OS.enabled + " reason=" + OS.reason) : "无句柄");
+
+    /* S9 store=off 下扫描/载入仍能重渲染（旧兜底） */
+    try {
+      off.XPlayerLibrary.loadDemo();
+      await sleep(800);
+    } catch (e) { /* ignore */ }
+    var offTitle = "";
+    try { offTitle = off.document.querySelector("#topbar-title").textContent; } catch (e) { offTitle = ""; }
+    row("S9", "store=off 兜底渲染", offTitle ? "PASS" : "FAIL", "topbar=" + (offTitle || "空"));
+
+    /* S10 原 bug 回归：歌单详情页在"外部写入"后必须自己更新（不靠调用点手动重绘） */
+    var verdict10 = "SKIP", detail10 = "曲目不足 2 首";
+    var pl2 = lib.createPlaylist("自检详情_" + Date.now().toString(36));
+    if (lib.tracks.length >= 2) {
+      var t1 = lib.tracks[0].id;
+      var t2 = lib.tracks[1].id;
+      lib.addTrackToPlaylist(pl2.id, t1);
+      win.location.hash = "#/playlist/" + encodeURIComponent(pl2.id);
+      await sleep(400);
+      var rowsA = win.document.querySelectorAll("#playlist-vlist .track-row").length;
+      lib.addTrackToPlaylist(pl2.id, t2);   // 模拟"另一个入口/窗口"写入
+      await sleep(400);
+      var rowsB = win.document.querySelectorAll("#playlist-vlist .track-row").length;
+      var meta = win.document.querySelector("#view-host .detail-meta");
+      var metaText = meta ? meta.textContent : "";
+      var bodyHas = metaText.indexOf("2 首歌曲") !== -1;
+      verdict10 = rowsB > rowsA && bodyHas ? "PASS" : "FAIL";
+      detail10 = "rows " + rowsA + " → " + rowsB + " · meta=" + metaText.slice(0, 24);
+    }
+    row("S10", "歌单详情自更新（回归）", verdict10, detail10);
+
+    /* 清理自检歌单 */
+    try {
+      lib.playlists.slice().forEach(function (p) {
+        if (/^自检/.test(p.name)) lib.deletePlaylist(p.id);
+      });
+    } catch (e) { /* ignore */ }
+  }
+
+  document.getElementById("run").addEventListener("click", function () {
+    document.getElementById("run").disabled = true;
+    run().catch(function (e) {
+      row("S?", "自检异常", "FAIL", String((e && e.message) || e));
+    }).then(function () {
+      document.getElementById("run").disabled = false;
+    });
+  });
+})();
+</script>
+</body>
+</html>

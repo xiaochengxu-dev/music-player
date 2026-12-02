@@ -1,0 +1,7 @@
+# vendored 第三方产物必须是逐字节一致的副本：check-vendor.js 校验 sha256，
+# 任何换行转换（core.autocrlf）都会让 Windows 克隆上的哈希对不上。
+web/vendor/*.js -text
+web/vendor/LICENSE.* -text
+
+# 模板/文档保持仓库既有习惯
+*.md text

@@ -436,7 +436,13 @@
   <script src="js/plugins.js"></script>
   <script src="js/lyric.js"></script>
   <script src="js/library.js"></script>
+  <!-- Phase 1a：vendored 运行时（带版本文件名，见 web/vendor/README.md） -->
+  <script src="vendor/vue-3.5.13.runtime.global.prod.js"></script>
+  <script src="vendor/pinia-3.0.3.iife.prod.js"></script>
+  <script src="js/store/index.js"></script>
+  <script src="js/store/library.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/store/bridge.js"></script>
   <script src="js/mini.js"></script>
   <script src="js/pwa.js"></script>
 </body>

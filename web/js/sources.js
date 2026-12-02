@@ -16,7 +16,6 @@
 
   var host = global.XPlayerHost || null;
   var entries = Object.create(null);
-  var notified = Object.create(null);
 
   function makeError(code, message) {
     var e = new Error(message || code);

@@ -61,6 +61,34 @@
   lib.active = !USE_MOCK;
   lib.pending = !USE_MOCK;
 
+  /* ---------------- 变更通知：状态契约的唯一落地点 ----------------
+   * 所有写操作结束时必须 emitChange(domain)。约定（见 docs/状态管理与-Pinia-Store-方案.md §5.2）：
+   *   "library"   —— 曲库扫描 / 载入 / 清空（整库重建）
+   *   "saved"     —— 入库 / 移出 / 下载完成回写
+   *   "playlists" —— 歌单增删改与曲目增删移
+   *   "tracks"    —— 会话内临时挂载（addTracks）
+   * 别绕过它直接改 lib/savedTracks/playlists，否则 store 与视图会过期。 */
+  var changeListeners = [];
+
+  function emitChange(domain) {
+    for (var i = 0; i < changeListeners.length; i += 1) {
+      try {
+        changeListeners[i](domain || "library");
+      } catch (e) {
+        // 单个订阅者异常不影响已完成的写入
+      }
+    }
+  }
+
+  function onChange(fn) {
+    if (typeof fn !== "function") return function () {};
+    changeListeners.push(fn);
+    return function () {
+      var at = changeListeners.indexOf(fn);
+      if (at >= 0) changeListeners.splice(at, 1);
+    };
+  }
+
   function hash(str) {
     var h = 2166136261;
     var s = String(str || "");
@@ -519,10 +547,19 @@
         }
       }));
     } catch (e) { /* 忽略 */ }
-    try {
-      global.dispatchEvent(new HashChangeEvent("hashchange"));
-    } catch (e) {
-      global.location.hash = global.location.hash || "#/songs";
+    /* 以前这里伪造一次 hashchange 逼 app.js 整页重渲染；现在改成正式的状态变更通知，
+     * 由 store / 视图订阅（行为仍是"整库重建后重渲染一次"，但不再劫持路由）。
+     *
+     * 兼容：store 被关掉（?store=off / vendor 缺失 / 桥未加载）时，退回旧的整页重渲染，
+     * 保证"设置 → store=off"也能完整工作。等 Phase 2 视图改造完成后删掉这段兜底。 */
+    emitChange("library");
+    var stores = global.__XPLAYER_STORES__;
+    if (!(stores && stores.enabled && stores.stores && stores.stores.library)) {
+      try {
+        global.dispatchEvent(new HashChangeEvent("hashchange"));
+      } catch (e) {
+        global.location.hash = global.location.hash || "#/songs";
+      }
     }
   }
 
@@ -709,6 +746,7 @@
     var pl = { id: makePlaylistId(), name: trimmed, trackIds: [], createdAt: now, updatedAt: now };
     playlists.push(pl);
     persistPlaylists();
+    emitChange("playlists");
     return pl;
   };
   repo.renamePlaylist = function (id, newName) {
@@ -718,6 +756,7 @@
     if (!pl || !trimmed) return false;
     pl.name = trimmed;
     touchPlaylist(pl);
+    emitChange("playlists");
     return true;
   };
   repo.deletePlaylist = function (id) {
@@ -726,14 +765,17 @@
     if (idx === -1) return false;
     playlists.splice(idx, 1);
     persistPlaylists();
+    emitChange("playlists");
     return true;
   };
   repo.addTrackToPlaylist = function (plId, trackId) {
     if (!ownRepo()) return original.addTrackToPlaylist(plId, trackId);
     var pl = findPlaylist(plId);
     if (!pl || !repo.getTrack(trackId)) return false;
+    if (pl.trackIds.indexOf(trackId) !== -1) return false; // 已在歌单里：不重复 push，返回 false = 未新增
     pl.trackIds.push(trackId);
     touchPlaylist(pl);
+    emitChange("playlists");
     return true;
   };
   repo.removeTrackFromPlaylist = function (plId, index) {
@@ -742,6 +784,7 @@
     if (!pl || index < 0 || index >= pl.trackIds.length) return null;
     var removed = pl.trackIds.splice(index, 1)[0];
     touchPlaylist(pl);
+    emitChange("playlists");
     return removed;
   };
   repo.insertTrackInPlaylist = function (plId, index, trackId) {
@@ -750,6 +793,7 @@
     if (!pl) return false;
     pl.trackIds.splice(Math.max(0, Math.min(index, pl.trackIds.length)), 0, trackId);
     touchPlaylist(pl);
+    emitChange("playlists");
     return true;
   };
   repo.reorderPlaylist = function (plId, fromIdx, toIdx) {
@@ -761,6 +805,7 @@
     var target = Math.max(0, Math.min(toIdx, pl.trackIds.length));
     pl.trackIds.splice(target, 0, item);
     touchPlaylist(pl);
+    emitChange("playlists");
     return true;
   };
 
@@ -786,6 +831,7 @@
       extraById[tr.id] = tr;
       added += 1;
     });
+    if (added) emitChange("tracks");
     return added;
   }
 
@@ -838,6 +884,7 @@
     savedTracks.push(tr);
     persistSaved();
     rebuildIndexes();
+    emitChange("saved");
     return true;
   }
 
@@ -850,6 +897,7 @@
     savedTracks[idx].fileSize = Number(info && info.size) || 0;
     persistSaved();
     rebuildIndexes();
+    emitChange("saved");
     return true;
   }
 
@@ -880,6 +928,7 @@
     var st = global.XPlayerPlayer && typeof global.XPlayerPlayer.getState === "function"
       ? global.XPlayerPlayer.getState() : null;
     if (st && st.trackId === id) extraById[id] = removed;
+    emitChange("saved");
     return removed;
   }
 
@@ -907,6 +956,8 @@
     isPending: function () { return !!lib.pending; },
     rootName: function () { return lib.rootName; },
     trackCount: trackCount,
+    /** 状态变更订阅（Phase 1a）：fn(domain)，返回 unsubscribe。 */
+    onChange: onChange,
     rescan: function () { return lib.grantId ? scanGrant(lib.grantId, lib.rootName, lib.displayPath) : Promise.resolve(0); }
   });
 

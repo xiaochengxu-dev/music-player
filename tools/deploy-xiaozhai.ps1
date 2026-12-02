@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   发布音匣 XPlayer 到 https://music-player.xiaozhai.dev（webhook 挂掉时的兜底通道）
 
@@ -161,7 +161,7 @@ function Test-Static([string]$dir) {
     Write-Host "    WARN: 没有 node，跳过 node --check（webhook 流水线里才有这道门禁）" -ForegroundColor Yellow
     return
   }
-  $scripts = @(Get-ChildItem -Path (Join-Path $dir "js") -Filter *.js -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+  $scripts = @(Get-ChildItem -Path (Join-Path $dir "js") -Filter *.js -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
   $scripts += @(Join-Path $dir "sw.js")
   foreach ($script in $scripts) {
     & node --check $script > $null 2>&1
