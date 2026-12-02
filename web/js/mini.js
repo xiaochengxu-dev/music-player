@@ -591,7 +591,15 @@
     renderStageMeta(view.track);
 
     if (!q.length) {
-      listBody.innerHTML = '<div class="mlist-note">队列是空的</div>';
+      // 空队列用共享空态组件（与大界面同一套视觉），迷你档位用 compact 变体
+      listBody.innerHTML = window.XPlayerUI
+        ? window.XPlayerUI.emptyState({
+            icon: "queue",
+            title: "队列是空的",
+            desc: "从曲库挑一首开始",
+            compact: true
+          })
+        : '<div class="mlist-note">队列是空的</div>';
       return;
     }
 
