@@ -1740,13 +1740,14 @@
     var meta = [t.artist || "未知艺术家", t.album].filter(Boolean).join(" · ");
     var quality = (t.quality && !/^mp3$|^preview$/i.test(t.quality))
       ? '<span class="online-q">' + escapeHtml(t.quality) + "</span>" : "";
+    var platform = t.platform ? '<span class="online-q">' + escapeHtml(t.platform) + "</span>" : "";
     return '<div class="online-row' + (t.previewOnly ? " is-preview" : "") +
       (t.coverUrl ? "" : " is-fb") + '" data-i="' + i + '" data-testid="online-row">' +
       '<span class="online-cover-wrap">' + cover + '<span class="online-cover-fb">♪</span></span>' +
       '<div class="online-main">' +
       '<div class="online-title">' + badge + saved + escapeHtml(t.title) + "</div>" +
       '<div class="online-sub">' + escapeHtml(meta) + "</div>" +
-      '<div class="online-tags"><span class="online-src">' + escapeHtml(t.sourceName || t.source || "") + "</span>" + quality + "</div>" +
+      '<div class="online-tags"><span class="online-src">' + escapeHtml(t.sourceName || t.source || "") + "</span>" + platform + quality + "</div>" +
       "</div>" +
       '<div class="online-acts">' +
       '<button type="button" class="btn btn-sm" data-online-act="queue" title="加入队列" aria-label="加入队列">＋</button>' +
@@ -1874,9 +1875,13 @@
       return Promise.resolve({ ok: false, code: "NOCAP", reason: "当前环境不能下载（需要 XShell v0.3 的 net.download）" });
     }
     var resolvedMime = "";
+    var resolvedBitrate = 0;
+    var resolvedPreview = false;
     return Promise.resolve(window.XPlayerSources.resolve(t)).then(function (r) {
       if (!r || !r.url) return { ok: false, reason: "没有可下载地址" };
       resolvedMime = r.mime || "";
+      resolvedBitrate = Number(r.bitrate) || 0;
+      resolvedPreview = !!r.previewOnly;
       return cache.storePinned(
         { id: t.id, source: t.source, sourceId: t.sourceId, title: t.title },
         r.url,
@@ -1884,7 +1889,14 @@
       );
     }).then(function (res) {
       if (!res || !res.ok) return { ok: false, reason: (res && res.error) || "下载失败" };
-      return { ok: true, size: res.size, rel: res.rel, mime: resolvedMime };
+      return {
+        ok: true,
+        size: res.size,
+        rel: res.rel,
+        mime: resolvedMime,
+        bitrate: resolvedBitrate,
+        previewOnly: resolvedPreview
+      };
     }).catch(function (e) {
       return { ok: false, reason: (e && e.message) || "下载失败" };
     });
@@ -1934,7 +1946,14 @@
         toast("入库失败：" + (res.reason || "下载没成功"), { type: "error" });
         return;
       }
-      var ok = L.saveTrack(savedMeta(t, { offline: true, fileSize: res.size || 0, format: formatFromMime(res.mime) }));
+      var ok = L.saveTrack(savedMeta(t, {
+        offline: true,
+        fileSize: res.size || 0,
+        format: formatFromMime(res.mime),
+        bitrate: res.bitrate || 0,
+        quality: res.bitrate ? res.bitrate + "kbps" : (t.quality || ""),
+        previewOnly: !!(t.previewOnly || res.previewOnly)
+      }));
       if (!ok && L.isSaved(t.id)) {
         L.markSavedOffline(t.id, { size: res.size });
         ok = true;
@@ -1943,7 +1962,7 @@
         toast("入库失败（条目缺少来源信息）", { type: "error" });
         return;
       }
-      toast((t.previewOnly ? "已保存 30 秒试听片段到本地" : "已入库并下载到本地") + "：" + t.title, { type: "success" });
+      toast((res.previewOnly ? "只找到试听片段，已保存 30 秒到本地" : "已入库并下载到本地") + "：" + t.title, { type: "success" });
       refreshAfterLibraryChange();
     });
     return true;
@@ -2041,7 +2060,7 @@
       btn.disabled = true;
       btn.textContent = "搜索中…";
       box.innerHTML = '<div class="settings-row-desc">正在搜索「' + escapeHtml(query) + "」…</div>";
-      window.XPlayerSources.search(query, { limit: 60, timeoutMs: 8000 }).then(function (r) {
+      window.XPlayerSources.search(query, { limit: 200, timeoutMs: 12000 }).then(function (r) {
         btn.disabled = false;
         btn.textContent = "重新搜索";
         app.online = app.online || {};
@@ -2240,12 +2259,15 @@
   }
 
   /** 把在线曲目解析成可交给播放器的 track（优先进本地缓存）。 */
-  function buildOnlineTrack(t, url, mime, cached) {
+  function buildOnlineTrack(t, url, mime, cached, meta) {
+    var m = meta || {};
     var format = formatFromMime(mime);
+    var bitrate = Number(m.bitrate) || 0;
     return {
       id: t.id,
       sourceId: t.sourceId,
       sourceName: t.sourceName || "",
+      platform: t.platform || "",
       title: t.title,
       artist: t.artist || "未知艺术家",
       album: t.album || "在线",
@@ -2255,13 +2277,15 @@
       year: t.year || 0,
       durationMs: t.previewOnly ? Math.min(t.durationMs || 30000, 30000) : (t.durationMs || 0),
       format: format,
+      bitrate: bitrate,
+      quality: t.quality || (bitrate ? bitrate + "kbps" : ""),
+      size: Number(m.size) || 0,
       coverId: null,
       coverUrl: t.coverUrl || "",
       source: t.source,
       src: url,
       cached: !!cached,
-      previewOnly: !!t.previewOnly,
-      quality: t.quality || "",
+      previewOnly: !!(t.previewOnly || m.previewOnly),
       saved: false,
       addedAt: Date.now()
     };
@@ -2287,13 +2311,13 @@
       : Promise.resolve(null);
 
     return cachedTry.then(function (hit) {
-      if (hit && hit.url) return rememberOnlineTrack(buildOnlineTrack(t, hit.url, hit.mime, true));
+      if (hit && hit.url) return rememberOnlineTrack(buildOnlineTrack(t, hit.url, hit.mime, true, hit));
       return window.XPlayerSources.resolve(t).then(function (r) {
         // 解析成功后后台落盘：不阻塞播放，失败只记警告
         if (cache && typeof cache.store === "function") {
           try { cache.store(t, r.url, r.mime); } catch (e) { /* 忽略 */ }
         }
-        return rememberOnlineTrack(buildOnlineTrack(t, r.url, r.mime, false));
+        return rememberOnlineTrack(buildOnlineTrack(t, r.url, r.mime, false, r));
       });
     });
   }
@@ -2362,7 +2386,8 @@
       }
       player.playTrack(tr.id, queue);
       var note = tr.cached ? "（本地缓存）" : (t.previewOnly ? "（30 秒试听）" : "");
-      toast("正在播放" + (opts.label ? "「" + opts.label + "」" : "「" + t.title + "」") + note, { type: "success" });
+      var q = tr.bitrate ? " · " + tr.bitrate + "kbps" : "";
+      toast("正在播放" + (opts.label ? "「" + opts.label + "」" : "「" + t.title + "」") + note + q, { type: "success" });
     }).catch(function (err) {
       var why = (err && err.message) || "解析失败";
       toast("这个源播不了：" + why, { type: "warn" });

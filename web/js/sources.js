@@ -202,6 +202,7 @@
       durationMs: raw.durationMs || 0,
       coverUrl: cover,
       quality: raw.quality || "",
+      platform: raw.platform || "",
       previewOnly: !!raw.previewOnly
     };
   }
@@ -315,6 +316,9 @@
           mime: r.mime || "audio/mpeg",
           needsRedirect: !!r.needsRedirect,
           strategy: r.strategy || "",
+          size: Number(r.size) || 0,
+          bitrate: Number(r.bitrate) || 0,
+          previewOnly: !!r.previewOnly,
           expiresAt: r.expiresInMs ? Date.now() + r.expiresInMs : 0
         };
       });

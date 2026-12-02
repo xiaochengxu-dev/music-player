@@ -800,7 +800,7 @@
       year: Number(track.year) || 0,
       trackNo: Number(track.trackNo) || 0,
       discNo: Number(track.discNo) || 1,
-      bitrate: 0,
+      bitrate: Number(track.bitrate) || 0,
       sampleRate: 0,
       path: source + ":" + (track.sourceId || ""),
       saved: true,

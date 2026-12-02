@@ -26,6 +26,7 @@ const app = read("js/app.js");
 const library = read("js/library.js");
 const mock = read("js/mock.js");
 const cache = read("js/cache.js");
+const sources = read("js/sources.js");
 const itunes = read("plugins/itunes/main.js");
 const subsonic = read("plugins/subsonic/main.js");
 
@@ -51,6 +52,8 @@ const APP_HOOKS = [
   ["空态去设置", 'data-go-sources'],
   ["入库函数", "function saveOnlineTrack"],
   ["入库=下载", "function downloadOnlineTrack"],
+  ["平台标记", "t.platform ?"],
+  ["搜索上限 200", "limit: 200"],
   ["下载到本地菜单", "入库（下载到本地）"],
   ["已下载徽标", 'track.offline ? "已下载"'],
   ["派生专辑分组", "function deriveOnlineAlbums"],
@@ -93,6 +96,8 @@ check("下载层：独立索引", cache.includes("xplayer.library.media.index"))
 check("下载层：入库下载 API", cache.includes("storePinned") && cache.includes("removePinned"));
 check("下载层：文件名防撞", cache.includes("hashStr(track.sourceId)"));
 check("缓存层：本地文件优先", cache.includes("peekPinned(track) || peek(track)"));
+check("适配层：平台标记", sources.includes("platform: raw.platform"));
+check("适配层：解析码率/体积", sources.includes("bitrate: Number(r.bitrate)") && sources.includes("size: Number(r.size)"));
 
 check("iTunes：专辑搜索", itunes.includes('"album"'));
 check("iTunes：艺术家搜索", itunes.includes('"musicArtist"'));
