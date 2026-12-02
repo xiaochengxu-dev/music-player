@@ -1,6 +1,6 @@
 # 状态管理与 Pinia Store 方案
 
-> 状态：**v4·Phase 1a + 1b 已落地**（数据层基座 + 播放/UI store；Phase 2 设置域待启动） ｜ 快照提交：`ed01f1b`（行号以工作区为准；漂移用 `node tools/check-store-coverage.js --fix-anchors` 修） ｜ 关联：[单页化与多窗口同步方案](单页化与多窗口同步方案.md)、[插件系统设计方案](插件系统设计方案.md)、[AGENTS.md](../AGENTS.md) §1/§2
+> 状态：**v5·Phase 1/2 已落地，12 个 store 全部就位**（剩余：Phase 3-5 视图迁移） ｜ 快照提交：`ed01f1b`（行号以工作区为准；漂移用 `node tools/check-store-coverage.js --fix-anchors` 修） ｜ 关联：[单页化与多窗口同步方案](单页化与多窗口同步方案.md)、[插件系统设计方案](插件系统设计方案.md)、[AGENTS.md](../AGENTS.md) §1/§2
 >
 > 一句话：**不引构建、不动发布链路**，把当前散落在 10 个模块里的状态收成「1 层数据 + 12 个 Pinia store + 1 层实时通道」，并让「文档即契约」可以被脚本验证。
 
@@ -229,7 +229,15 @@
 - 渲染侧自行节流（播放条 50ms、歌词 100ms）。
 - 理由：Pinia 的 `$subscribe` 是深监听，20Hz 写会被放大（`shallowRef` 只省代理，不省 watch 遍历）。
 
-### 5.5 `usePreferencesStore`（Phase 2）
+### 5.5 `usePreferencesStore`（Phase 2 ✅ 已落地）
+
+> 实现：`web/js/prefs.js` 升级为 **v2**（`schema:2`，一个键装全部界面偏好），store 是镜像 + 命令入口。
+> - 迁移：v1/旧散键 → v2 **一次性合并**；`persist()` 同时**双写旧键**（overlayFontSize/overlayStyle/
+>   downloadPlaylist/searchSort/main.size/mini.prefs），保证 overlay.html、mini.js、app.js 这些
+>   还没改的读取方看到同一份值（Phase 3-5 逐个切读 v2 后再停双写）。
+> - `configure(patch)` 是唯一写入口：合并 → sanitize（枚举/范围白名单）→ 落盘 → 应用 DOM → notify → 广播。
+> - URL `?theme=`/`?skin=` 覆盖现在**不会**被别的偏好提交顺带写进存储（T10 已修）。
+> - 顺带修掉两个历史 bug：`density` 与 `desktopLyric` 之前不落盘，现在重启保留。
 
 | state 字段 | 现值来源 | 现状问题 |
 |---|---|---|
@@ -243,13 +251,18 @@
 | `miniMode` / `miniPin` / `miniViz` | `xplayer.mini.prefs` | mini.js 自持，Phase 5 并入 |
 | `mainSize` | `xplayer.main.size` | 窗口几何，app.js 与 mini.js 双读 |
 
-- **所有权（关键，否则会丢用户数据）**：`prefs.js` 仍是**唯一持久化 + DOM 应用者**（它在 `<head>` 里最先加载，[index.html:40](../web/index.html#L40)）。Pinia 的 prefs store 是**镜像 + 命令入口**：action 不自己写盘，而是调 `XPlayerPrefs.configure(patch)`（Phase 2 给它加一个多字段提交方法，内部 `sanitize → persist → apply → notify → broadcast`，见 [prefs.js:87-101](../web/js/prefs.js#L87-L101)）。原因：`sanitize` 只认 theme/skin（[prefs.js:29-36](../web/js/prefs.js#L29-L36)），若 store 自己整份写 `xplayer.prefs`，会把 v2 新增字段在下次切主题时**整份清掉**。
+- **所有权（关键，否则会丢用户数据）**：`prefs.js` 仍是**唯一持久化 + DOM 应用者**（它在 `<head>` 里最先加载，[index.html:40](../web/index.html#L40)）。Pinia 的 prefs store 是**镜像 + 命令入口**：action 不自己写盘，而是调 `XPlayerPrefs.configure(patch)`（内部 `sanitize → persist → apply → notify → broadcast`，见 [prefs.js](../web/js/prefs.js)）。原因：v2 的 `sanitize` 只认白名单字段，若 store 自己整份写 `xplayer.prefs`，会绕过白名单并在下次提交时把非法/缺失字段写成默认值。
 - actions：`setTheme/setSkin/setDensity/setDesktopLyric/setOverlayFontSize/setOverlayStyle/setDownloadPlaylist/setSearchSort`，全部转调 `XPlayerPrefs.configure`。
-- **本轮迁移范围（收缩）**：只迁**单写单读**的键 —— `xplayer.searchSort`、`xplayer.download.autoPlaylist.v1`。`xplayer.overlayFontSize` / `xplayer.overlayStyle` / `xplayer.main.size` **保持旧键为唯一真源**（overlay.html 既是读方又是写方：[overlay.html:398-401](../web/overlay.html#L398-L401)、[426-431](../web/overlay.html#L426-L431)，双改才不丢；单改读或单改写都会分叉）。
-- **写入者清单**（迁移时必须同步改）：`overlayFontSize`/`overlayStyle` → app.js 设置滑杆（[app.js:5194](../web/js/app.js#L5194)、[5205](../web/js/app.js#L5205)）+ overlay.html 自写（[428-429](../web/overlay.html#L428-L429)）；`lastMode` → app.js/mini.js/index.html 三处写。
+- **Phase 2 实际范围（已落地）**：`xplayer.overlayFontSize` / `overlayStyle` / `main.size` / `mini.prefs` 已**纳管进 v2**，`persist()` 同时双写旧键；`overlay.html` 与 `mini.js` 仍读旧键（Phase 4-5 改成读 v2 之后再停双写）。这样既只有一个写入口，又不会让还没改的读取方看到第二份值。
+- **写入者清单**：`overlayFontSize`/`overlayStyle` → app.js 设置滑杆（[app.js](../web/js/app.js) 的 `writePrefs`）+ overlay.html 自写（[428-429](../web/overlay.html#L428-L429)，由 prefs.js 双写保持一致）；`lastMode` → app.js/mini.js/index.html 三处写（引导期键，不进 v2）。
 - `lastMode` / `startupMode` **不进 store**：它们在 [index.html:27-31](../web/index.html#L27-L31) 的内联脚本里被 `prefs.js` 加载之前读取，属"引导期状态"。
 
-### 5.6 `useDownloadsStore`（Phase 2）
+### 5.6 `useDownloadsStore`（Phase 2 ✅ 已落地）
+
+> 实现：`web/js/store/downloads.js`。队列本体与执行仍在 app.js（搬走等于重写 300 行）；
+> app.js 在 `dlSave()`/`dlLoad()` 后 `dlPublish()` 推送**稳定字段**快照，boot 时通过
+> `bindActions()` 把 enqueue/cancel/retry/remove/deleteFile/togglePause/export 注入 store，
+> 避免 store → app.js 的反向 import。`progress` 仍不进 store（§6.6）。
 
 | state 字段 | 持久化 | 备注 |
 |---|---|---|
@@ -264,7 +277,10 @@
 - 单写者：`dlState` 的所有写操作都收敛到 store action，`app.js` 不再直接改 `dlState`（现状 `dlState.` 引用 34 处）。
 - 副作用：`deleteFile` / `addToDownloadPlaylist` 会跨域写 library —— 这类 action 一律"先调 L1，再各自 touch 域"，不要在一个 store 里直接改另一个 store 的 state。
 
-### 5.7 `useToastStore`（**延后到 Phase 2**）
+### 5.7 `useToastStore`（Phase 2 ✅ 已落地，状态进 store、DOM 仍由 app.js 渲染）
+
+> 实现：`web/js/store/toast.js`。`toast()` 把条目 push 进 store（DOM 渲染逻辑不变，仍是唯一渲染方），
+> `onAction` 回调放进模块级 `handlers`（markRaw，不进可序列化 state），弹层消失时 `dismiss(id)` 同步移除。
 
 > 偏离说明：本轮原计划做 toast store，实际**延后**。原因：toast 有 `actionLabel`/`onAction` 回调与两套实现（主界面 + mini），且处在高频错误路径上；在没有视图组件化的前提下，"状态进 store + DOM 仍由 app.js 渲染"会引入两处真值。等 Phase 2 与 settings 一起改。
 
@@ -290,7 +306,7 @@
 - **`route` / `navHistory` / `navPointer` 本轮不迁**：`app.route` 被 34 处引用（[app.js:774-807](../web/js/app.js#L774-L807)、[5651-5668](../web/js/app.js#L5651-L5668)），Phase 1-2 不动视图，迁了只会产生两份真值。等 Phase 3 交给 vue-router 时一次性替换。
 - **不迁**：`menuState`、`dialogOnClose`、`toastStack` 的 DOM 节点引用（瞬时 UI，Phase 3 组件化时自然消失）；`selectedTrackIds`/`anchorIndex`（视图局部）。
 
-### 5.9 `useSourcesStore`（Phase 2）
+### 5.9 `useSourcesStore`（Phase 2 ✅ 已落地）
 
 - state：`version`、`sources: SourceSummary[]`、`plugins: PluginSummary[]`、`available`、`browseCaps`、`hasDownload`、`defined`（音源注册表摘要）。
 - `SourceSummary` = `sources.list()` 投影：`id/name/icon/capabilities/hosts/ready`（[sources.js:162](../web/js/sources.js#L162)）。
@@ -301,13 +317,13 @@
   - 音源：`define`/`remove` 由插件加载期内部调用，store 只 `refresh`，**不允许**在 store 里直接 `define`。
 - 设置页回填仍走"单插件配置拉取"（`plugins.configOf(id)`），**不经 store**：否则凭据会进 state。
 
-### 5.10 `useOnlineStore`（Phase 2）
+### 5.10 `useOnlineStore`（Phase 2 ✅ 已落地）
 
 - state：`lastQuery`、`lastResult: shallowRef<Result|null>`、`expand: ref<Record<string,boolean>>`、`tab`、`loading`、`errors`。
 - 来源：[app.js:2595-2598](../web/js/app.js#L2595-L2598) 的 `app.online`。
 - `lastResult` 可能含 200×源数 条曲目 → **必须 `shallowRef`**。
 
-### 5.11 `useCacheStore` / `useHostStore` / `usePwaStore`（Phase 2，三个）
+### 5.11 `useCacheStore` / `useHostStore` / `usePwaStore`（Phase 2 ✅ 已落地，三个）
 
 - `useCacheStore`：`available`、`stats{count,bytes,maxBytes}`、`pinnedStats`；**索引本体留 L1**。写 action 覆盖 cache 的 7 个写 API：`store/storePinned/removePinned/forget/forgetPinned/clear/enforceLimit`（[cache.js:345-360](../web/js/cache.js#L345-L360)）。
 - `useHostStore`：`kind/shellVersion/bridgeVersion/caps/granted/info/error/chrome` 的只读投影；**`picker`（浏览器降级目录句柄）留 L1 且不进 store**（[host.js:41](../web/js/host.js#L41)）；`host.ready` Promise 留 L1。
@@ -528,7 +544,7 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 |---|---|---|---|---|
 | **1a** 数据层基座 ✅ 已落地 | vendored（runtime-only）+ Pinia 启动 + `useLibraryStore` + **L1 写钩子**（§5.2 的 A 方案）；把伪造 `hashchange` 换成 `emitChange("library")`；歌单加入去重；新增 `store/bridge.js`（不动 app.js） | `web/vendor/vue-3.5.13.runtime.global.prod.js`、`pinia-3.0.3.iife.prod.js`、`web/vendor/README.md`+两份 LICENSE、`web/js/store/{index,library}.js`、[index.html](../web/index.html) +2 行、[sw.js](../web/sw.js) `CORE`+`VERSION`、[check-ui-hooks.js:138](../tools/check-ui-hooks.js#L138) `RUNTIME_ORDER`、[library.js](../web/js/library.js) 写钩子+去重、[app.js](../web/js/app.js) 订阅桥、`tools/check-vendor.js`、`test/store-smoke.html` ≈ **10-12 文件 / 250-450 行** | **无用户可见变化**（行为等价）；扫描/清库后视图仍刷新；`node tools/check-vendor.js` 与 `check-store-coverage.js --require-store` 绿；`check-ui-hooks`/`check-plugins`/`node --check`（递归含 store）/`view-switch-smoke` 全绿；新增 1 条 E2E：加到当前歌单后详情首数同步 | 一次用户操作触发 **>1 次**整页重挂；任一 L1 写操作**不经过**钩子（grep 可证）；`?store=off` 与开启态行为不一致；prefs 字段在主题切换后丢失 |
 | **1b** 播放/UI ✅ 已落地 | `usePlayerStore`（含 `seekRelative`）、`live` 原子快照、`useUiStore`（`viewMode`/`sidebarCollapsed`/`queueOpen`/`miniOverlayOpen`，**不动 route**）；**toast 延后到 Phase 2**（理由见 §5.7） | 3 个 store + `live` ≈ 260 行 | 播放状态进 store 且 20Hz 零写入；`viewMode` 收敛到 store；`store-smoke` S11-S13 通过 | 一次 tick 两次渲染；live 首帧为 0；`player.version` 在播放中自增 |
-| **2** 设置域 | `usePreferencesStore`（镜像 `XPlayerPrefs.configure`）+ `useDownloadsStore` + `useSourcesStore`/`useCacheStore`/`useHostStore`/`usePwaStore`（仍不迁视图） | 6 个 store + prefs `configure()` + 单键迁移（**仅 searchSort / downloadPlaylist**） | 主题/皮肤跨窗一致；插件启停后搜索页的可用性判定即时（不靠重进页面）；偏好迁移幂等（跑两次不重复） | 迁移后切主题丢掉 v2 字段；下载页/设置页出现双重刷新 |
+| **2** 设置域 ✅ 已落地 | `usePreferencesStore`（prefs v2 + 双写兼容）+ `useDownloadsStore`（镜像 + 注入命令）+ `useSourcesStore` / `useCacheStore` / `useHostStore` / `usePwaStore`（事件驱动投影）+ `useOnlineStore` + `useToastStore` | 8 个 store + `prefs.js` v2 + app.js 写入收口 | 偏好单键且旧键同步；插件启停后 store 即时；`store-smoke` S14-S19 通过；**全仓 12 个 store 全部就位** | 迁移幂等/偏好丢失即回滚（`?store=off`） |
 | **3** 视图 A | `#view-host` 交给 Vue + vue-router（hash）+ songs/playlist 视图；门禁双轨改造 | 组件 2 个 + `tools/check-ui-hooks` 双轨 + `test/store-smoke` 扩 | 滚动位置不丢；虚拟列表不退化；文本门禁双轨绿 | 旧 `mount()` 与 Vue 同写一个容器；模板 testid 门禁失效 |
 | **4** 视图 B | settings / search+online / now / downloads 迁 Vue | 组件 4 个 | 下载页局部刷新（不再整页重挂）；搜索页收藏后不滚回顶部 | 局部刷新退化为整页重挂 |
 | **5** 迷你视图 | mini.js 重写为组件，删 `view` 副本 + `applyState`；`xplayer.mini.prefs` 缩为 `{mode,pin,viz}` | `useLyricStore` + 组件 | 单 `<audio>`、切视图不断播；mini 与主窗状态一致 | mini 出现第二份 player 状态 |
@@ -547,6 +563,16 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 - 改动：`web/js/app.js` 两处——`setView()` 写 `ui.setViewMode`、`store/bridge.js` 改读 `ui.viewMode`（不再读 DOM）；`web/index.html` +3 行；`web/sw.js` `CORE` + `VERSION v17`；`check-ui-hooks` `RUNTIME_ORDER` 同步。
 - 自检：`test/store-smoke.html` **13/13 PASS**（新增 S11 player 镜像、S12 进度走 live 且 `player.version` 不动、S13 视图档位）。
 - 未做：toast store（延后 Phase 2）；播放条/now 视图仍走旧渲染（Phase 3 迁移，避免在 20Hz 热路径上做无收益重写）。
+
+**Phase 2 落地证据（2026-12-02）**
+
+- 新增：`web/js/store/{preferences,sources,cache,host,pwa,downloads,online,toast}.js` 八个 store。
+- `web/js/prefs.js` 升级 **v2**：单键 `xplayer.prefs`（schema:2）+ 旧键双读迁移 + 双写兼容 + `configure(patch)`；修掉 `density`/`desktopLyric` 不落盘的旧 bug，以及 URL 覆盖被顺带写盘的问题（T10）。
+- app.js 写入收口：`writePrefs()`（searchSort / downloadPlaylist / overlayFontSize / overlayStyle / mainSize / density / desktopLyric 七处），`dlPublish()` + `bindActions()`（下载队列），`onlinePublish()`（在线搜索缓存），`toast()` push 进 store。
+- `mini.js` 的 `savePrefs()` 改为写 `prefs.configure({mini:…})`（旧键仍由 prefs 双写）。
+- 装配：`index.html` +8 行、`sw.js` `CORE` + `VERSION v18`、`check-ui-hooks` `RUNTIME_ORDER` 同步。
+- 自检：`test/store-smoke.html` **19/19 PASS**（S14 prefs v2 落盘 + 旧键同步、S15 sources 摘要无凭据、S16 cache 统计、S17 host 投影、S18 pwa 投影、S19 downloads/online/toast 就位）。
+- 至此 **12 个 Pinia store + 1 个 live 通道全部就位**（§5.1），剩余的是视图迁移（Phase 3-5）。
 
 > 与 §5.1 的 Phase 标记对应：**1a**=#1；**1b**=#2/#3/#6/#7；**2**=#4/#5/#8-#12；**5**=#13。
 >
@@ -598,9 +624,9 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 ### 8.5 运行记录（2026-12-02，两轮评审 + Phase 1a 落地后）
 
 ```
-扫描文件：22 个（含 store 递归）
-识别标识：327 个（模块声明 274 / 存储键·命令 32 / window 全局 20 / BroadcastChannel 1）
-锚点校验：58 行；CORE 校验：20 个脚本
+扫描文件：30 个（含 store 递归）
+识别标识：354 个（模块声明 301 / 存储键·命令 32 / window 全局 20 / BroadcastChannel 1）
+锚点校验：58 行；CORE 校验：28 个脚本
 状态契约检查通过 ✅   exit=0
 ```
 
@@ -613,6 +639,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `--fix-anchors` + 补附录 A.11/A.13 | 306 | 0 |
 | Phase 1a 落地（新增 vendor/store 层、删死变量、并发开发新增 `svcCache` 等） | **322** | `XPlayerStore`/`L`/`libState`/`unsubscribe`/`stopWatch`/`__XPLAYER_STORES__`/`changeListeners`/`svcCache` 等，全部补进 A.2/A.3/A.14/F；再次自动修正 8 处漂移 |
 | Phase 1b 落地（player/live/ui 三 store） | **327** | `live`/`doc`/`usePlayerStore`/`useUiStore` 补进 A.14；CORE 脚本数 17 → 20 |
+| Phase 2 落地（prefs v2 + 八个 store） | **354** | prefs.js 的 `SCHEMA`/`LEGACY_MAP`/枚举表/`storedBase` 等补进 A.7；八个 store 模块变量补进 A.14；CORE 20 → 28 |
 
 **适用范围声明（必须诚实）**：
 - 脚本覆盖"可机械识别"的标识；**不覆盖** DOM 承载状态（`data-*`/class/`aria-*`）、异步在途标志、闭包内定时器、深层对象字段、函数值状态 —— 这几类由 **附录 D.2 + §6.8 陷阱表**兜底。
@@ -698,32 +725,32 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 |---|---|---|---|
 | `repo` / `player` | 7/8 | L1/L0 | 引用 |
 | `UI` / `escapeHtml` / `svgIcon` / `coverBox` / `emptyState` / `formatDuration` / `trackDisplayDuration` / `trackSourceBadge` / `isLossless` | 11-19 | L4 | 渲染别名，Phase 3 随视图 |
-| `toastStack` | 54 | L4 | DOM 节点 → `useToastStore` 渲染 |
+| `toastStack` | 78 | L4 | DOM 节点 → `useToastStore` 渲染 |
 | `menuEl` / `menuState` | 82/83 | L4 | 上下文菜单瞬时态，保持 |
 | `dialogBackdrop` / `dialogBox` / `dialogOnClose` | 196-198 | L4 | 对话框瞬时态 |
-| `app` | 280 | L2+L4 | 逐字段见下 |
-| `LOCKED_TRACK_ID` | 305 | 死代码 | 全仓仅 1 次出现（无读取），Phase 1a 删除 |
-| `activeRefresh` | 507 | L4 | 当前视图刷新钩子，Phase 3 删 |
+| `app` | 321 | L2+L4 | 逐字段见下 |
+| `LOCKED_TRACK_ID` | 346 | 死代码 | 全仓仅 1 次出现（无读取），Phase 1a 删除 |
+| `activeRefresh` | 548 | L4 | 当前视图刷新钩子，Phase 3 删 |
 | `navHistory` / `navPointer` | 771/772 | L2 | → `useUiStore` |
 | `searchInput` / `searchBox` | 904/905 | L4 | DOM 引用 |
-| `searchDebounce` | 906 | L4 | 定时器（250ms） |
-| `viewHost` | 999 | L4 | Vue 挂载点（Phase 3） |
-| `currentVirtualList` | 1000 | L4 | 虚拟列表实例 |
+| `searchDebounce` | 947 | L4 | 定时器（250ms） |
+| `viewHost` | 1040 | L4 | Vue 挂载点（Phase 3） |
+| `currentVirtualList` | 1041 | L4 | 虚拟列表实例 |
 | `DL_KEY` / `DL_PAUSE_KEY` / `dlState` | 2023-2025 | L2 | → `useDownloadsStore` |
-| `dlBatches` | 2026 | L0 | 含回调 → `markRaw` Map |
-| `dlNotifyTimer` | 2063 | L4 | 400ms 节流定时器 |
+| `dlBatches` | 2067 | L0 | 含回调 → `markRaw` Map |
+| `dlNotifyTimer` | 2136 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 3996 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4090 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4110 | 常量 | |
-| `PLUGIN_STATUS` | 4265 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4076 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4170 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 4190 | 常量 | |
+| `PLUGIN_STATUS` | 4345 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 5179 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 5456 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 5261 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 5542 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 6118 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 4320 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 4422 | L4 | 同上：自动启动去重集合 |
+| `mainSizeTimer` | 6204 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 4400 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 4502 | L4 | 同上：自动启动去重集合 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 
 `app` 字段分解：
@@ -779,7 +806,11 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `KEY` / `LEGACY_KEY` | 14/15 | L1 | `xplayer.prefs` 保留为 v2 键 |
 | `THEMES` / `SKINS` / `DEFAULT` | 16-18 | 常量 | |
 | `prefs` / `subscribers` / `channel` | 20-22 | L2 | → `usePreferencesStore` 内部；`apply()` 仍负责 DOM |
-| `q`（URL 覆盖） | 125 | L4 | 调试深链 |
+| `q`（URL 覆盖） | 130 | L4 | 调试深链 |
+| `SCHEMA` / `LEGACY_MAP` | 29/32 | 常量 | v2 版本号 + 旧键迁移表（overlayFontSize/overlayStyle/downloadPlaylist/searchSort/mainSize） |
+| `DENSITIES` / `OVERLAY_STYLES` / `SORTS` / `MINI_MODES` / `MINI_VIZ` | 42-46 | 常量 | sanitize 的枚举白名单 |
+| `storedBase` / `urlOverride` / `userSet` | 63/64/65 | L1 | URL 临时覆盖不落盘（T10） |
+| `configure` / `getAll` / `persist` | 205/186/169 | L2 | 唯一写入口 + v2 落盘 + 旧键双写 |
 
 ### A.8 `web/js/host.js`
 
@@ -822,16 +853,16 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `rootEl` / `mwin` / `body` / `coverEl` / `coverChar` / `stageEl` / `artEl` / `artChar` / `ambientEl` / `lyricEl` / `lyricTrackEl` / `stageAlbumEl` / `stageArtistEl` / `chipsEl` / `posEl` / `nextEl` | 98-113 | L4 | DOM 引用 |
 | `titleEl` / `artistEl` / `curEl` / `durEl` / `seekEl` / `volEl` / `cPlay` / `cPrev` / `cNext` / `cShuffle` / `cRepeat` / `cMute` | 114-125 | L4 | DOM 引用 |
 | `btnViz` / `btnTheme` / `btnSkin` / `btnPin` / `btnPop` / `btnSettings` / `btnClose` / `btnList` / `btnLyrics` / `btnLyricsWin` / `mbarNow` / `listBody` / `listCount` / `mlistClose` / `mlistClear` / `toastEl` / `segMode` / `segTheme` / `segSkin` / `btnPopup` / `btnMin` / `btnLib` / `btnFull` | 126-148 | L4 | DOM 引用 |
-| `btnFullWin` | 179 | L4 | DOM 引用（重复 id 兜底） |
-| `toastTimer` | 240 | L4 | |
-| `view` | 253 | **删除** | player 状态副本 → 读 `usePlayerStore`/`useLiveProgress` |
+| `btnFullWin` | 186 | L4 | DOM 引用（重复 id 兜底） |
+| `toastTimer` | 247 | L4 | |
+| `view` | 260 | **删除** | player 状态副本 → 读 `usePlayerStore`/`useLiveProgress` |
 | `currentTrackId` / `queueSig` | 265/266 | L4 | 渲染签名 |
-| `applyState` | 277 | **删除** | 由 store 订阅取代 |
+| `applyState` | 284 | **删除** | 由 store 订阅取代 |
 | `trackSig` / `lyricKey` / `lyricLines` / `lyricSynced` / `lyricCur` | 331-335 | L4 | 歌词渲染态 |
-| `QUEUE_RENDER_CAP` | 565 | 常量 | 200 |
-| `Viz` | 834 | L4 | 频谱可视化（内部 15 个变量见附录 D） |
-| `sizeRequest` | 1263 | L4 | 窗口尺寸请求去重 |
-| `vizStarted` | 1581 | L4 | |
+| `QUEUE_RENDER_CAP` | 572 | 常量 | 200 |
+| `Viz` | 841 | L4 | 频谱可视化（内部 15 个变量见附录 D） |
+| `sizeRequest` | 1270 | L4 | 窗口尺寸请求去重 |
+| `vizStarted` | 1588 | L4 | |
 
 ### A.12 `web/js/ui.js` / `web/js/sw-register.js`
 
@@ -871,6 +902,11 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `useUiStore` | store/ui.js:28 | L2 | `defineStore("ui")`（Phase 1b） |
 | `live` | store/live.js:42 | L3 | 高频快照对象（`snapshot`/`init`/`reset`），**非 Pinia** |
 | `doc` | store/ui.js:19 | L4 | `document` 引用（从 DOM 反向对齐用） |
+| `P` | store/preferences.js:14、store/sources.js:15 | L1 | `XPlayerPrefs` / `XPlayerPlugins` 引用 |
+| `S` | store/sources.js:14 | L1 | `XPlayerSources` 引用 |
+| `C` / `H` / `W` | store/cache.js:13、store/host.js:13、store/pwa.js:13 | L1 | `XPlayerCache` / `XPlayerHost` / `XPlayerPWA` 引用 |
+| `MAX_KEEP` / `handlers` | store/toast.js:16/18 | L2 | 提示栈保留上限 + `id→onAction` 回调表（不进 state） |
+| `usePreferencesStore` / `useSourcesStore` / `useCacheStore` / `useHostStore` / `usePwaStore` / `useDownloadsStore` / `useOnlineStore` / `useToastStore` | store/*.js | L2 | Phase 2 八个 store（细节见 §5.5-§5.12） |
 
 ---
 

@@ -17,7 +17,7 @@
  */
 "use strict";
 
-const VERSION = "v17";
+const VERSION = "v18";
 const CACHE_PREFIX = "xplayer";
 const SHELL_CACHE = CACHE_PREFIX + "-shell-" + VERSION;
 const STATIC_CACHE = CACHE_PREFIX + "-static-" + VERSION;
@@ -71,6 +71,14 @@ const CORE = [
   "./js/store/player.js",
   "./js/store/live.js",
   "./js/store/ui.js",
+  "./js/store/preferences.js",
+  "./js/store/sources.js",
+  "./js/store/cache.js",
+  "./js/store/host.js",
+  "./js/store/pwa.js",
+  "./js/store/downloads.js",
+  "./js/store/online.js",
+  "./js/store/toast.js",
   "./js/store/bridge.js",
   "./plugins/index.json",
   "./plugins/subsonic/plugin.json",

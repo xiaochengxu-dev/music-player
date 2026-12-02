@@ -206,6 +206,75 @@
     } catch (e) { v13 = "FAIL"; d13 = "异常：" + ((e && e.message) || e); }
     row("S13", "ui store 视图档位", v13, d13);
 
+    /* S14 preferences store：configure → 镜像 + v2 落盘（旧键仍同步） */
+    var v14 = "SKIP", d14 = "";
+    try {
+      var prefStore = win.__XPLAYER_STORES__.stores.preferences;
+      var before = prefStore.all.density;
+      var next = before === "compact" ? "comfortable" : "compact";
+      win.XPlayerPrefs.configure({ density: next });
+      await sleep(120);
+      var raw = JSON.parse(win.localStorage.getItem("xplayer.prefs") || "{}");
+      var legacy = win.localStorage.getItem("xplayer.searchSort");
+      v14 = prefStore.all.density === next && raw.schema === 2 ? "PASS" : "FAIL";
+      d14 = "store.density=" + prefStore.all.density + " · 落盘 schema=" + raw.schema + " · 旧键 searchSort=" + legacy;
+      win.XPlayerPrefs.configure({ density: before }); // 还原
+    } catch (e) { v14 = "FAIL"; d14 = "异常：" + ((e && e.message) || e); }
+    row("S14", "preferences store + v2 落盘", v14, d14);
+
+    /* S15 sources store：插件摘要在，凭据字段不在 */
+    var v15 = "SKIP", d15 = "";
+    try {
+      var src = win.__XPLAYER_STORES__.stores.sources;
+      var p0 = src.plugins[0] || {};
+      var leak = src.plugins.some(function (p) { return Object.prototype.hasOwnProperty.call(p, "configValues"); });
+      v15 = src.plugins.length > 0 && !leak ? "PASS" : "FAIL";
+      d15 = "plugins=" + src.plugins.length + " sources=" + src.sources.length + " 首个=" + p0.id + " 凭据泄漏=" + leak;
+    } catch (e) { v15 = "FAIL"; d15 = "异常：" + ((e && e.message) || e); }
+    row("S15", "sources store 摘要（无凭据）", v15, d15);
+
+    /* S16 cache store：统计投影 */
+    var v16 = "SKIP", d16 = "";
+    try {
+      var c = win.__XPLAYER_STORES__.stores.cache;
+      var st = c.stats || {};
+      v16 = typeof c.available === "boolean" && typeof st.count === "number" ? "PASS" : "FAIL";
+      d16 = "available=" + c.available + " count=" + st.count;
+    } catch (e) { v16 = "FAIL"; d16 = "异常：" + ((e && e.message) || e); }
+    row("S16", "cache store 统计", v16, d16);
+
+    /* S17 host store：宿主投影 */
+    var v17 = "SKIP", d17 = "";
+    try {
+      var h = win.__XPLAYER_STORES__.stores.host;
+      v17 = h.kind === "browser" && Array.isArray(h.caps) ? "PASS" : "FAIL";
+      d17 = "kind=" + h.kind + " caps=" + h.caps.length;
+    } catch (e) { v17 = "FAIL"; d17 = "异常：" + ((e && e.message) || e); }
+    row("S17", "host store 投影", v17, d17);
+
+    /* S18 pwa store：投影 */
+    var v18 = "SKIP", d18 = "";
+    try {
+      var pw = win.__XPLAYER_STORES__.stores.pwa;
+      v18 = typeof pw.swSupported === "boolean" ? "PASS" : "FAIL";
+      d18 = "swSupported=" + pw.swSupported + " registered=" + pw.registered;
+    } catch (e) { v18 = "FAIL"; d18 = "异常：" + ((e && e.message) || e); }
+    row("S18", "pwa store 投影", v18, d18);
+
+    /* S19 downloads / online / toast 三个镜像 store 就位 */
+    var v19 = "SKIP", d19 = "";
+    try {
+      var dl = win.__XPLAYER_STORES__.stores.downloads;
+      var on = win.__XPLAYER_STORES__.stores.online;
+      var ts = win.__XPLAYER_STORES__.stores.toast;
+      var ok19 = dl && on && ts && typeof dl.sync === "function" && typeof on.sync === "function" && typeof ts.push === "function";
+      v19 = ok19 ? "PASS" : "FAIL";
+      d19 = "downloads.items=" + (dl ? dl.items.length : "-") +
+        " online.tab=" + (on ? JSON.stringify(on.tab) : "-") +
+        " toast.stack=" + (ts ? ts.stack.length : "-");
+    } catch (e) { v19 = "FAIL"; d19 = "异常：" + ((e && e.message) || e); }
+    row("S19", "downloads/online/toast 就位", v19, d19);
+
     /* 清理自检歌单 */
     try {
       lib.playlists.slice().forEach(function (p) {

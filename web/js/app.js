@@ -32,6 +32,30 @@
     return node;
   }
 
+  /* Phase 2：界面偏好的唯一写入口。
+   * 优先走 XPlayerPrefs.configure（v2 落盘 + 旧键双写，保证 overlay.html / mini.js 读到的仍是同一份）；
+   * prefs 不可用时返回 false，调用点自己退回旧的 localStorage.setItem。 */
+  function writePrefs(patch) {
+    var P = window.XPlayerPrefs;
+    if (P && typeof P.configure === "function") return P.configure(patch);
+    return false;
+  }
+
+  /** Phase 2：在线搜索结果缓存（app.online）镜像进 store。写入方仍是这里的搜索流程。 */
+  function onlinePublish() {
+    try {
+      var SS = window.__XPLAYER_STORES__;
+      if (!SS || !SS.enabled || !SS.stores || !SS.stores.online) return;
+      var o = app.online || {};
+      SS.stores.online.sync({
+        lastQuery: o.lastQuery || "",
+        lastResult: o.lastResult || null,
+        expand: o.expand || {},
+        tab: o.tab || ""
+      });
+    } catch (e) { /* store 未启用时忽略 */ }
+  }
+
   function formatLongDuration(ms) {
     if (!ms || ms < 0) return "0 分钟";
     var mins = Math.round(ms / 60000);
@@ -55,6 +79,20 @@
 
   function toast(message, opts) {
     var o = opts || {};
+    // Phase 2：状态进 toast store（DOM 仍由这里渲染；store 供诊断/后续视图复用）
+    var storeId = null;
+    var SS = window.__XPLAYER_STORES__;
+    try {
+      if (SS && SS.enabled && SS.stores && SS.stores.toast) {
+        storeId = SS.stores.toast.push({
+          message: message,
+          type: o.type,
+          actionLabel: o.actionLabel,
+          duration: o.duration,
+          onAction: o.onAction
+        });
+      }
+    } catch (e) { /* store 未启用时忽略 */ }
     var node = el("div", "toast" + (o.type ? " is-" + o.type : ""));
     node.appendChild(el("span", "toast-msg", message));
     if (o.actionLabel && typeof o.onAction === "function") {
@@ -71,6 +109,9 @@
     function dismiss() {
       clearTimeout(timer);
       if (node.parentNode) node.parentNode.removeChild(node);
+      try {
+        if (storeId && SS && SS.stores && SS.stores.toast) SS.stores.toast.dismiss(storeId);
+      } catch (e) { /* 忽略 */ }
     }
 
     toastStack.appendChild(node);
@@ -2041,11 +2082,43 @@
         it.status = "queued";
       }
     });
+    dlPublish();
   }
 
   function dlSave() {
     try { localStorage.setItem(DL_KEY, JSON.stringify(dlState.items.slice(-300))); }
     catch (e) { /* 存储不足不影响当前下载 */ }
+    dlPublish();
+  }
+
+  /* Phase 2：把下载队列的稳定字段镜像进 store（进度不进；见方案 §6.6）。 */
+  function dlSnapshot() {
+    return {
+      items: dlState.items.map(function (it) {
+        return {
+          id: it.id,
+          track: it.track,
+          batch: it.batch,
+          label: it.label || "",
+          status: it.status,
+          error: it.error || "",
+          size: it.size || 0,
+          at: it.at || 0,
+          retries: it.retries || 0,
+          cancel: !!it.cancel,
+          updatedAt: it.updatedAt || 0
+        };
+      }),
+      paused: !!dlState.paused,
+      running: !!dlState.running
+    };
+  }
+
+  function dlPublish() {
+    try {
+      var SS = window.__XPLAYER_STORES__;
+      if (SS && SS.enabled && SS.stores && SS.stores.downloads) SS.stores.downloads.sync(dlSnapshot());
+    } catch (e) { /* store 未启用时忽略 */ }
   }
 
   function dlCounts() {
@@ -2596,6 +2669,7 @@
         app.online.lastQuery = query;
         app.online.lastResult = r;
         app.online.expand = {};
+        onlinePublish();
         renderOnlineResults(query, r);
       }).catch(function (err) {
         btn.disabled = false;
@@ -2814,6 +2888,7 @@
         if (!app.online) app.online = {};
         app.online.expand = app.online.expand || {};
         app.online.expand[kind] = !app.online.expand[kind];
+        onlinePublish();
         renderOnlineResults(query, r);
       });
     });
@@ -3087,7 +3162,9 @@
 
   function setSearchSort(v) {
     searchSortValue = v;
-    try { localStorage.setItem(SEARCH_SORT_KEY, v); } catch (e) { /* 忽略 */ }
+    if (!writePrefs({ searchSort: v })) {
+      try { localStorage.setItem(SEARCH_SORT_KEY, v); } catch (e) { /* 忽略 */ }
+    }
   }
 
   function sortSearchTracks(list) {
@@ -3503,6 +3580,7 @@
     if (caps.playlists) tabs.push(["playlists", "歌单"]);
     if (!app.online.tab || !tabs.some(function (t) { return t[0] === app.online.tab; })) {
       app.online.tab = tabs[0][0];
+      onlinePublish();
     }
     var tab = app.online.tab;
 
@@ -3550,6 +3628,7 @@
         var t = e.target.closest("[data-online-tab]");
         if (t) {
           app.online.tab = t.getAttribute("data-online-tab");
+      onlinePublish();
           renderOnlineView();
         }
       });
@@ -3587,6 +3666,7 @@
       var t = e.target.closest("[data-online-tab]");
       if (t) {
         app.online.tab = t.getAttribute("data-online-tab");
+      onlinePublish();
         renderOnlineView();
       }
     });
@@ -5087,7 +5167,9 @@
 
   function saveMainWindowSize(w, h) {
     if (w < 700 || h < 500) return; // 迷你档位不覆盖完整界面的尺寸
-    try { localStorage.setItem(MAIN_SIZE_KEY, JSON.stringify({ w: Math.round(w), h: Math.round(h) })); } catch (e) { /* 忽略 */ }
+    if (!writePrefs({ mainSize: { w: Math.round(w), h: Math.round(h) } })) {
+      try { localStorage.setItem(MAIN_SIZE_KEY, JSON.stringify({ w: Math.round(w), h: Math.round(h) })); } catch (e) { /* 忽略 */ }
+    }
   }
 
   function isShellMainWindow() {
@@ -5310,11 +5392,10 @@
           player.setPreload(app.preferences.preloadNext);
         }
         if (key === "downloadPlaylist") {
-          try {
-            localStorage.setItem("xplayer.download.autoPlaylist.v1", app.preferences.downloadPlaylist ? "1" : "0");
-          } catch (e) { /* 忽略 */ }
+          writePrefs({ downloadPlaylist: app.preferences.downloadPlaylist });
         }
         if (key === "desktopLyric") {
+          writePrefs({ desktopLyric: app.preferences.desktopLyric });
           if (app.preferences.desktopLyric) {
             openLyricWindow().then(function (ok) {
               if (!ok) {
@@ -5427,7 +5508,9 @@
     if (sizeRange) {
       sizeRange.addEventListener("input", function () {
         app.preferences.overlayFontSize = Number(sizeRange.value);
-        try { localStorage.setItem("xplayer.overlayFontSize", sizeRange.value); } catch (e) {}
+        if (!writePrefs({ overlayFontSize: Number(sizeRange.value) })) {
+          try { localStorage.setItem("xplayer.overlayFontSize", sizeRange.value); } catch (e) {}
+        }
         var desc = sizeRange.closest(".settings-row").querySelector(".settings-row-desc");
         desc.textContent = "当前 " + sizeRange.value + "px（范围 24–72）";
         $("#mini-overlay-host").style.setProperty("--overlay-font-base", sizeRange.value + "px");
@@ -5438,7 +5521,9 @@
     if (styleSelect) {
       styleSelect.addEventListener("change", function () {
         app.preferences.overlayStyle = styleSelect.value;
-        try { localStorage.setItem("xplayer.overlayStyle", styleSelect.value); } catch (e) {}
+        if (!writePrefs({ overlayStyle: styleSelect.value })) {
+          try { localStorage.setItem("xplayer.overlayStyle", styleSelect.value); } catch (e) {}
+        }
       });
     }
 
@@ -5447,6 +5532,7 @@
       densitySelect.addEventListener("change", function () {
         app.preferences.density = densitySelect.value;
         app.density = densitySelect.value;
+        writePrefs({ density: densitySelect.value });
         if (app.route.name === "songs") renderSongsView();
       });
     }
@@ -6138,6 +6224,27 @@
      * 注意：这里不改 data-view（改了会闪一下完整界面），只 force 渲染一次。 */
     var startView = currentView();
     dlLoad();
+
+    /* Phase 2：把下载队列的命令入口交给 store（store 不 import app.js，避免双向依赖）。
+     * 队列本体仍在 app.js；store 只是镜像 + 转发。 */
+    try {
+      var SS = window.__XPLAYER_STORES__;
+      if (SS && SS.enabled && SS.stores && SS.stores.downloads) {
+        SS.stores.downloads.bindActions({
+          enqueue: function (tracks, label) { return downloadOnlineTracks(tracks, label, { noConfirm: true }); },
+          cancel: dlCancel,
+          retry: dlRetry,
+          retryFailed: dlRetryFailed,
+          remove: dlRemove,
+          deleteFile: dlDeleteFile,
+          clearDone: dlClearDone,
+          togglePause: dlTogglePause,
+          exportRecords: dlExport
+        });
+        dlPublish();
+      }
+      if (SS && SS.enabled && SS.stores && SS.stores.online) onlinePublish();
+    } catch (e) { /* store 未启用时忽略 */ }
     // 「预载下一首」的真值在引擎（localStorage），设置页只是它的一面镜子
     if (player && typeof player.getPreload === "function") {
       app.preferences.preloadNext = player.getPreload();
@@ -6179,6 +6286,18 @@
       if (savedFont >= 24 && savedFont <= 72) app.preferences.overlayFontSize = savedFont;
       var savedStyle = localStorage.getItem("xplayer.overlayStyle");
       if (savedStyle === "single-line" || savedStyle === "two-line") app.preferences.overlayStyle = savedStyle;
+    } catch (e) { /* 忽略 */ }
+
+    // Phase 2：密度 / 桌面歌词开关从统一偏好恢复（此前两者都不落盘，重启回默认）
+    try {
+      var allPrefs = window.XPlayerPrefs && window.XPlayerPrefs.getAll ? window.XPlayerPrefs.getAll() : null;
+      if (allPrefs) {
+        if (allPrefs.density) {
+          app.density = allPrefs.density;
+          app.preferences.density = allPrefs.density;
+        }
+        app.preferences.desktopLyric = allPrefs.desktopLyric !== false;
+      }
     } catch (e) { /* 忽略 */ }
 
     window.addEventListener("xplayer:close-overlay", function () {

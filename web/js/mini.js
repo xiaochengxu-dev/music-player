@@ -89,6 +89,13 @@
     }
 
     function savePrefs() {
+      // Phase 2：迷你偏好（档位/置顶/可视化）并入统一偏好 v2；旧键仍由 prefs.js 双写。
+      if (window.XPlayerPrefs && typeof window.XPlayerPrefs.configure === "function") {
+        window.XPlayerPrefs.configure({
+          mini: { mode: prefs.mode, pin: prefs.pin, viz: prefs.viz }
+        });
+        return;
+      }
       try { localStorage.setItem(LS_KEY, JSON.stringify(prefs)); } catch (e) { /* noop */ }
     }
 
