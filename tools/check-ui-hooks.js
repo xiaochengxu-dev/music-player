@@ -142,6 +142,11 @@ check("迷你页：装配在线音源运行时", ["js/sources.js", "js/cache.js"
   miniScripts.join(" → "));
 check("迷你页：运行时脚本顺序", MINI_RUNTIME.every((f, i) => i === 0 || miniScripts.indexOf(MINI_RUNTIME[i - 1]) < miniScripts.indexOf(f)));
 
+/* 桌面歌词浮层的 payload 必须走 UI 注册的歌词源（本地 + 在线），不能只读 repo.getLyric
+ * —— 真实曲库的 repo.getLyric 恒为空，浮层会永远没歌词。 */
+check("播放器：歌词数据源可注入", mock.includes("setLyricProvider") && mock.includes("lyricProvider("));
+check("播放器：UI 注册歌词源", app.includes("setLyricProvider(") && app.includes("function lyricOf("));
+
 check("不再有 app.online.detail 内存态", !app.includes("app.online.detail"));
 
 check("数据层：已入库曲目存储键", library.includes("xplayer.library.savedTracks.v1"));

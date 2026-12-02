@@ -1322,6 +1322,24 @@
     });
   }
 
+  /* 歌词数据源：默认只有曲库里的歌词（repo.getLyric）。
+   * 在线歌词（XPlayerLyric / 音源 lyric 能力）只有 UI 层知道，所以由 UI 注册 provider，
+   * 浮层 payload 一律走这里 —— 否则桌面歌词窗永远拿不到在线歌词。 */
+  var lyricProvider = null;
+
+  function currentLyric(trackId) {
+    if (!trackId) return null;
+    if (lyricProvider) {
+      try {
+        var provided = lyricProvider(trackId);
+        if (provided) return provided;
+      } catch (e) {
+        /* provider 抛错就退回曲库歌词，绝不影响播放 */
+      }
+    }
+    return repo.getLyric(trackId);
+  }
+
   function broadcastState() {
     if (!channel) return;
     // 没有浮层窗口时不向壳广播（ev.publish 有 30 次/秒配额，别空转）
@@ -1332,7 +1350,7 @@
         type: "player-state",
         state: Object.assign({}, state),
         track: track,
-        lyric: state.trackId ? repo.getLyric(state.trackId) : null
+        lyric: currentLyric(state.trackId)
       });
     } catch (e) {
       // Ignore BroadcastChannel restriction on file://
@@ -1590,6 +1608,11 @@
       notifyState(false);
     },
     getNormalize: function () { return norm.enabled; },
+    /** 歌词数据源注入（UI 层注册，含在线歌词）；传 null 退回曲库歌词。 */
+    setLyricProvider: function (fn) {
+      lyricProvider = typeof fn === "function" ? fn : null;
+      return true;
+    },
     /** 自检用：当前曲目施加了多少倍增益、它的响度缓存命中情况。 */
     getNormalizeInfo: function () {
       var tr = currentTrack();

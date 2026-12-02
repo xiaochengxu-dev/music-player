@@ -3922,8 +3922,18 @@
       if (st.trackId !== track.id) return;
       if (app.route.name === "now") renderNowView();
       if (app.miniOverlayOpen) renderMiniOverlay();
+      // 歌词到了：立刻给桌面歌词浮层推一帧（payload 的 lyric 就来自这里）
+      if (typeof window.__xplayerPushState === "function") window.__xplayerPushState();
     });
     return local;
+  }
+
+  /* 把「本地优先 + 在线歌词」这套解析注册成播放器的歌词数据源：
+   * mock.js 的 broadcastState 用它填 payload，浮层/迷你窗才知道唱到哪一行。 */
+  if (player && typeof player.setLyricProvider === "function") {
+    player.setLyricProvider(function (trackId) {
+      return lyricOf(trackId ? repo.getTrack(trackId) : null);
+    });
   }
 
   function renderNowView() {
