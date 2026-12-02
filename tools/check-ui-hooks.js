@@ -1,0 +1,88 @@
+/* UI 闭环钩子检查（node tools/check-ui-hooks.js）
+ *
+ * 这不是 UI 端到端测试，而是「协议门禁」：搜索分组 / 卡片 / 入库 / 移除 / 队列 /
+ * 重启恢复这些闭环所依赖的 DOM 钩子与数据层 API 必须一直存在。
+ * 任何一条被删掉（例如重构时漏了 testid 或删了 saveTrack），这里就先红灯，
+ * 再去跑浏览器里的 E2E。
+ */
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+
+const WEB = path.join(__dirname, "..", "web");
+let failures = 0;
+
+function read(rel) {
+  return fs.readFileSync(path.join(WEB, rel), "utf8");
+}
+
+function check(name, ok, extra) {
+  console.log((ok ? "  ✓ " : "  ✗ ") + name + (extra ? "  → " + extra : ""));
+  if (!ok) failures++;
+}
+
+const app = read("js/app.js");
+const library = read("js/library.js");
+const mock = read("js/mock.js");
+const itunes = read("plugins/itunes/main.js");
+const subsonic = read("plugins/subsonic/main.js");
+
+const APP_HOOKS = [
+  ["搜索页根节点", 'data-testid="search-view"'],
+  ["歌曲分组", 'search-group-songs'],
+  ["专辑分组", 'search-group-albums'],
+  ["艺术家分组", 'search-group-artists'],
+  ["歌单分组", 'search-group-playlists'],
+  ["在线入口", 'data-testid="online-search"'],
+  ["在线行", 'data-testid="online-row"'],
+  ["在线卡片", 'data-testid="online-card"'],
+  ["在线详情", 'data-testid="online-detail"'],
+  ["在线详情动作条", 'data-testid="online-detail-actions"'],
+  ["曲目行", 'data-testid="track-row"'],
+  ["专辑卡", 'data-testid="album-card"'],
+  ["艺术家卡", 'data-testid="artist-card"'],
+  ["歌单卡", 'data-testid="playlist-card"'],
+  ["队列行", 'data-testid="queue-item"'],
+  ["查看全部（带 q）", 'data-back-search'],
+  ["入库（在线详情）", 'data-online-detail-save'],
+  ["队列调整/移除", 'data-queue-act'],
+  ["空态去设置", 'data-go-sources'],
+  ["入库函数", "function saveOnlineTrack"],
+  ["行内移出曲库", "function removeSavedTrack"],
+  ["整张播放（在线）", "function playOnlineCollection"],
+  ["在线详情返回上下文", "function onlineBack"],
+  ["在线结果缓存恢复", "restoreOnlineResults"],
+  ["艺术家网格绑定", "function bindArtistGrid"],
+  ["歌单网格绑定", "function bindPlaylistGrid"],
+  ["分组播放全部", "function playSearchGroup"],
+  ["歌单一键播放", "function playPlaylist"]
+];
+
+APP_HOOKS.forEach(([name, needle]) => check(name, app.includes(needle)));
+
+check("不再有 app.online.detail 内存态", !app.includes("app.online.detail"));
+
+check("数据层：已入库曲目存储键", library.includes("xplayer.library.savedTracks.v1"));
+check("数据层：歌单存储键", library.includes("xplayer.library.playlists.v1"));
+check("数据层：入库 API", library.includes("saveTrack: saveTrack"));
+check("数据层：移出 API", library.includes("removeSavedTrack: removeSavedTrack"));
+check("数据层：歌单搜索", library.includes("playlists: playlists.filter"));
+check("数据层：真实模式不再空歌单", library.includes("function ownRepo()"));
+
+check("播放器：重启恢复", mock.includes("xplayer.playback.v1") && mock.includes("function restorePlayback"));
+check("播放器：在线曲目解析", mock.includes("function resolveOnline"));
+check("播放器：恢复进度落位", mock.includes("pendingSeek"));
+check("播放器：队列移动", mock.includes("moveQueueItem"));
+check("播放器：队列移除", mock.includes("removeQueueItem"));
+check("播放器：清空队列", mock.includes("clearQueue"));
+check("播放器：解析中不用假时钟", mock.includes("pendingTrack.source"));
+
+check("iTunes：专辑搜索", itunes.includes('"album"'));
+check("iTunes：艺术家搜索", itunes.includes('"musicArtist"'));
+check("iTunes：专辑详情", itunes.includes("async getAlbum"));
+check("iTunes：艺术家详情", itunes.includes("async getArtist"));
+check("Subsonic：曲目带专辑/艺术家 id", subsonic.includes("albumId:") && subsonic.includes("artistId:"));
+
+console.log(failures === 0 ? "\nUI 闭环钩子检查通过 ✅\n" : "\n有 " + failures + " 项缺失 ❌\n");
+process.exit(failures === 0 ? 0 : 1);

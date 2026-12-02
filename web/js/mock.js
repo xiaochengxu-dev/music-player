@@ -602,7 +602,7 @@
     },
     search: function (rawQuery) {
       var q = String(rawQuery || "").trim().toLowerCase();
-      if (!q) return { tracks: [], albums: [], artists: [] };
+      if (!q) return { tracks: [], albums: [], artists: [], playlists: [] };
       var matchedTracks = [];
       for (var i = 0; i < TRACKS.length; i++) {
         var tr = TRACKS[i];
@@ -620,7 +620,10 @@
       var matchedArtists = ARTISTS.filter(function (ar) {
         return ar.name.toLowerCase().indexOf(q) !== -1;
       });
-      return { tracks: matchedTracks, albums: matchedAlbums, artists: matchedArtists };
+      var matchedPlaylists = PLAYLISTS.filter(function (pl) {
+        return String(pl.name || "").toLowerCase().indexOf(q) !== -1;
+      });
+      return { tracks: matchedTracks, albums: matchedAlbums, artists: matchedArtists, playlists: matchedPlaylists };
     },
     getLyric: function (trackId) {
       if (Object.prototype.hasOwnProperty.call(LYRICS, trackId)) {
@@ -682,6 +685,92 @@
   var tickTimer = null;
   var lastTickAt = 0;
 
+  /* ---------------- 播放状态持久化（重启恢复） ----------------
+   * 只存「播放器状态」，不存曲库文件；在线曲目的可播地址每次重新解析。
+   * 恢复永远是 paused，不自动出声。
+   */
+  var PLAYBACK_KEY = "xplayer.playback.v1";
+  var saveTimer = null;
+  var restoreDone = false;
+
+  function savePlaybackNow() {
+    try {
+      if (!state.trackId) {
+        global.localStorage.removeItem(PLAYBACK_KEY);
+        return;
+      }
+      global.localStorage.setItem(PLAYBACK_KEY, JSON.stringify({
+        trackId: state.trackId,
+        positionMs: Math.round(state.positionMs || 0),
+        durationMs: state.durationMs || 0,
+        queue: state.queue.slice(0, 500),
+        queueIndex: state.queueIndex,
+        volume: state.volume,
+        repeat: state.repeat,
+        shuffle: state.shuffle,
+        savedAt: Date.now()
+      }));
+    } catch (e) { /* 隐私模式 / 配额满：不影响播放 */ }
+  }
+
+  function scheduleSavePlayback() {
+    if (saveTimer) return;
+    saveTimer = global.setTimeout(function () {
+      saveTimer = null;
+      savePlaybackNow();
+    }, 800);
+  }
+
+  function readSavedPlayback() {
+    try {
+      var raw = global.localStorage.getItem(PLAYBACK_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** 曲库就绪后恢复上一首与队列（paused）。返回是否恢复成功。 */
+  function restorePlayback() {
+    if (restoreDone) return false;
+    var raw = readSavedPlayback();
+    var tr = raw && raw.trackId ? repo.getTrack(raw.trackId) : null;
+    if (!raw || !tr) {
+      restoreDone = true;
+      return false;
+    }
+    restoreDone = true;
+    var queue = (raw.queue || []).filter(function (id) { return !!repo.getTrack(id); });
+    var idx = queue.indexOf(raw.trackId);
+    if (idx === -1) {
+      queue.unshift(raw.trackId);
+      idx = 0;
+    }
+    state.queue = queue;
+    state.queueIndex = Math.max(0, Math.min(idx, queue.length - 1));
+    state.trackId = raw.trackId;
+    state.durationMs = tr.previewOnly
+      ? Math.min(30000, tr.durationMs || 30000)
+      : (tr.durationMs || Number(raw.durationMs) || 0);
+    state.positionMs = Math.max(0, Math.min(Number(raw.positionMs) || 0, state.durationMs || 0));
+    state.status = "paused";
+    if (typeof raw.volume === "number") state.volume = Math.max(0, Math.min(1, raw.volume));
+    if (raw.repeat === "off" || raw.repeat === "all" || raw.repeat === "one") state.repeat = raw.repeat;
+    state.shuffle = !!raw.shuffle;
+    notifyState(true);
+    return true;
+  }
+
+  global.addEventListener("xplayer:library", function (ev) {
+    var d = (ev && ev.detail) || {};
+    if (d.pending) return;
+    if (d.active || d.total > 0 || d.count > 0) restorePlayback();
+    else restoreDone = true;
+  });
+
+  global.addEventListener("beforeunload", savePlaybackNow);
+  global.addEventListener("pagehide", savePlaybackNow);
+
   // Optional BroadcastChannel for syncing with overlay.html when open in same origin
   var channel = null;
   try {
@@ -728,6 +817,14 @@
     });
     el.addEventListener("loadedmetadata", function () {
       if (!trackHasSrc()) return;
+      // 重启恢复 / 切回曲目时，把保存的进度落回去（只落一次）
+      if (el.dataset.pendingSeek) {
+        var seekMs = Number(el.dataset.pendingSeek);
+        delete el.dataset.pendingSeek;
+        if (isFinite(el.duration) && seekMs > 0 && seekMs < el.duration * 1000 - 500) {
+          try { el.currentTime = seekMs / 1000; } catch (e) { /* 忽略 */ }
+        }
+      }
       if (isFinite(el.duration) && el.duration > 0) {
         state.durationMs = Math.round(el.duration * 1000);
         var tr = currentTrack();
@@ -834,6 +931,56 @@
       });
   }
 
+  /** 在线曲目：只有 source/sourceId、没有直链时，先解析再播（入库的在线曲目走这里）。 */
+  function resolveOnline(tr) {
+    var el = audio();
+    if (el.dataset.resolving === "1" && el.dataset.trackId === tr.id) return;
+    el.pause();
+    el.dataset.resolving = "1";
+    el.dataset.trackId = tr.id;
+    el.removeAttribute("src");
+    try { el.load(); } catch (e) { /* 忽略 */ }
+    if (!global.XPlayerSources || typeof global.XPlayerSources.resolve !== "function") {
+      el.dataset.resolving = "";
+      emit("error", { code: "EUNSUPPORTED", message: "当前环境没有在线音源运行时" });
+      state.status = "paused";
+      notifyState(false);
+      return;
+    }
+    var sourceList = typeof global.XPlayerSources.list === "function" ? global.XPlayerSources.list() : [];
+    var sourceEnabled = !tr.source || sourceList.some(function (s) { return s.id === tr.source; });
+    if (!sourceEnabled) {
+      el.dataset.resolving = "";
+      emit("error", {
+        code: "EUNSUPPORTED",
+        message: "当前环境没有启用音源「" + (tr.sourceName || tr.source) + "」；到 设置 · 音源 启用，或使用 XShell 版"
+      });
+      state.status = "paused";
+      notifyState(false);
+      return;
+    }
+    global.XPlayerSources.resolve(tr).then(function (r) {
+      if (!r || !r.url) throw new Error("没有可用音源");
+      if (state.trackId !== tr.id) return;
+      tr.src = r.url;
+      el.dataset.resolving = "";
+      el.src = r.url;
+      el.volume = state.volume;
+      if (state.positionMs > 0) el.dataset.pendingSeek = String(state.positionMs);
+      el.load();
+      if (state.status === "playing") el.play().catch(function () { /* 自动播放被拒，保持 paused */ });
+    }).catch(function (err) {
+      el.dataset.resolving = "";
+      if (state.trackId !== tr.id) return;
+      emit("error", {
+        code: (err && err.code) || "PLAYBACK_ERROR",
+        message: "解析失败：" + ((err && err.message) || (tr && tr.title) || "未知曲目")
+      });
+      state.status = "paused";
+      notifyState(false);
+    });
+  }
+
   function attachSrc(tr) {
     var el = audio();
     el.pause();
@@ -847,6 +994,7 @@
       el.dataset.trackId = tr.id;
       el.dataset.retried = "";
       el.dataset.onlineRetried = "";
+      if (state.positionMs > 0) el.dataset.pendingSeek = String(state.positionMs);
       el.src = tr.src;
       el.volume = state.volume;
       el.load();
@@ -856,14 +1004,26 @@
       resolveMedia(tr);
       return;
     }
+    if (tr.source) {
+      resolveOnline(tr);
+      return;
+    }
     el.removeAttribute("src");
     el.dataset.trackId = "";
     try { el.load(); } catch (e) {}
   }
 
   function playAudioIfNeeded() {
-    if (!trackHasSrc()) return;
     var tr = currentTrack();
+    if (!trackHasSrc()) {
+      var probe = audio();
+      // 在线曲目 / 壳授权媒体：没有现成 src 时先异步解析，解析完自己 play
+      if (tr && (tr.source || (tr.grant && tr.rel))) {
+        if (probe.dataset.resolving === "1" && probe.dataset.trackId === state.trackId) return;
+        attachSrc(tr);
+      }
+      return;
+    }
     var el = audio();
     if (el.dataset.trackId !== state.trackId) {
       attachSrc(tr);
@@ -920,6 +1080,7 @@
       emit("track", snapshot);
     }
     broadcastState();
+    scheduleSavePlayback();
   }
 
   function startClock() {
@@ -938,6 +1099,9 @@
         }
         return;
       }
+      // 在线曲目解析中：别用假时钟推进进度（解析完拿到 src 后 <audio> 会接管）
+      var pendingTrack = currentTrack();
+      if (pendingTrack && pendingTrack.source && !pendingTrack.src) return;
       var now = performance.now();
       var delta = Math.min(250, Math.max(0, now - lastTickAt));
       lastTickAt = now;
@@ -1170,6 +1334,47 @@
       notifyState(false);
       return valid.length;
     },
+    /** 队列内移动（拖拽/上移下移）。索引以当前队列为准。 */
+    moveQueueItem: function (from, to) {
+      if (from < 0 || from >= state.queue.length) return false;
+      if (to < 0 || to >= state.queue.length || from === to) return false;
+      var id = state.queue.splice(from, 1)[0];
+      state.queue.splice(to, 0, id);
+      var cur = state.queue.indexOf(state.trackId);
+      if (cur >= 0) state.queueIndex = cur;
+      notifyState(false);
+      return true;
+    },
+    /** 从队列移除一条；移除正在播的会自动切到相邻一首。 */
+    removeQueueItem: function (index) {
+      if (index < 0 || index >= state.queue.length) return false;
+      var wasCurrent = index === state.queueIndex;
+      state.queue.splice(index, 1);
+      if (index < state.queueIndex) state.queueIndex -= 1;
+      if (wasCurrent) {
+        if (!state.queue.length) {
+          player.clearPlayback();
+          return true;
+        }
+        state.queueIndex = Math.max(0, Math.min(index, state.queue.length - 1));
+        player.playTrack(state.queue[state.queueIndex]);
+        return true;
+      }
+      if (state.queueIndex >= state.queue.length) state.queueIndex = Math.max(0, state.queue.length - 1);
+      notifyState(false);
+      return true;
+    },
+    clearQueue: function () {
+      if (state.trackId) {
+        state.queue = [state.trackId];
+        state.queueIndex = 0;
+      } else {
+        state.queue = [];
+        state.queueIndex = 0;
+      }
+      notifyState(false);
+      return true;
+    },
     clearPlayback: function () {
       stopClock();
       attachSrc(null);
@@ -1179,7 +1384,9 @@
       state.durationMs = 0;
       state.queue = [];
       state.queueIndex = 0;
+      restoreDone = true;
       notifyState(true);
+      savePlaybackNow();
     }
   };
 

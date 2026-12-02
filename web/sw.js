@@ -17,7 +17,7 @@
  */
 "use strict";
 
-const VERSION = "v14";
+const VERSION = "v15";
 const CACHE_PREFIX = "xplayer";
 const SHELL_CACHE = CACHE_PREFIX + "-shell-" + VERSION;
 const STATIC_CACHE = CACHE_PREFIX + "-static-" + VERSION;

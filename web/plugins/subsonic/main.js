@@ -52,6 +52,12 @@ XPlayerPlugins.define({
         title: s.title || "",
         artist: s.artist || "",
         album: s.album || "",
+        albumId: s.albumId != null ? String(s.albumId) : "",
+        artistId: s.artistId != null ? String(s.artistId) : "",
+        albumArtist: s.albumArtist || s.artist || "",
+        trackNo: Number(s.track) || 0,
+        discNo: Number(s.discNumber) || 1,
+        year: Number(s.year) || 0,
         durationMs: Math.round((Number(s.duration) || 0) * 1000),
         coverUrl: s.coverArt ? api("getCoverArt.view", "id=" + encodeURIComponent(s.coverArt) + "&size=300") : "",
         quality: s.suffix ? String(s.suffix).toUpperCase() : ""

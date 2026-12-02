@@ -21,7 +21,9 @@
     "getTracks", "getTrack", "getAlbums", "getAlbum", "getAlbumTracks",
     "getArtists", "getArtist", "getArtistTracks", "getArtistAlbums",
     "search", "getLyric", "getDirectories", "addDirectory", "recheckDirectory",
-    "removeDirectory", "getPlaylists", "getPlaylist"
+    "removeDirectory", "getPlaylists", "getPlaylist", "createPlaylist", "renamePlaylist",
+    "deletePlaylist", "addTrackToPlaylist", "removeTrackFromPlaylist",
+    "insertTrackInPlaylist", "reorderPlaylist"
   ].forEach(function (name) {
     if (typeof repo[name] === "function") original[name] = repo[name].bind(repo);
   });
@@ -104,8 +106,15 @@
     };
   }
 
-  function rebuildIndexes(tracks) {
-    lib.tracks = tracks;
+  /**
+   * 重建索引：local（壳/文件夹/示例）+ saved（已入库的在线曲目）。
+   * 只传一份 local 时更新 lib.tracks；savedTracks 始终参与索引，所以「我的曲库」
+   * 里的在线收藏会和本地曲目一起出现在歌曲/专辑/艺术家视图。
+   * extraById（会话内临时在线曲目）不参与索引——播放过不等于入库。
+   */
+  function rebuildIndexes(localTracks) {
+    if (Array.isArray(localTracks)) lib.tracks = localTracks;
+    var tracks = lib.tracks.concat(savedTracks);
     lib.byId = Object.create(null);
     lib.albumById = Object.create(null);
     lib.artistById = Object.create(null);
@@ -456,21 +465,23 @@
     lib.mode = "none";
     lib.active = false;
     lib.tracks = [];
-    lib.byId = Object.create(null);
-    lib.albums = [];
-    lib.albumById = Object.create(null);
-    lib.artists = [];
-    lib.artistById = Object.create(null);
     lib.rootName = "";
     lib.displayPath = "";
     lib.grantId = null;
     lib.scanning = false;
+    rebuildIndexes();   // 保留已入库的在线曲目/歌单
     clearGrant();
     refreshUI();
   }
 
   function resetPlayback() {
     try {
+      // 首次加载时播放器还是空状态：不能在这里 clear，否则会把「重启恢复」的
+      // 播放进度一起抹掉。只有真的在播时才清理（换目录 / 重新扫描）。
+      var st = global.XPlayerPlayer && typeof global.XPlayerPlayer.getState === "function"
+        ? global.XPlayerPlayer.getState()
+        : null;
+      if (!st || !st.trackId) return;
       if (global.XPlayerPlayer && typeof global.XPlayerPlayer.clearPlayback === "function") {
         global.XPlayerPlayer.clearPlayback();
       }
@@ -480,7 +491,14 @@
   function refreshUI() {
     try {
       global.dispatchEvent(new CustomEvent("xplayer:library", {
-        detail: { active: lib.active, pending: lib.pending, mode: lib.mode, count: lib.tracks.length }
+        detail: {
+          active: lib.active,
+          pending: lib.pending,
+          mode: lib.mode,
+          count: lib.tracks.length,
+          saved: savedTracks.length,
+          total: allTracks().length
+        }
       }));
     } catch (e) { /* 忽略 */ }
     try {
@@ -490,41 +508,101 @@
     }
   }
 
+  /* ---------------- 持久化：我的曲库 / 歌单 ----------------
+   *
+   * 两类数据只在真实曲库模式生效，mock=1 时仍用原型数据：
+   *   savedTracks —— 显式「入库」的在线曲目（重启仍在；参与专辑/艺术家索引）
+   *   extraById   —— 本次会话播放/入队过的在线曲目（不进列表；只为播放器能按 id 找到它）
+   *   playlists   —— 用户歌单（真实模式可用；不再是内存空数组）
+   */
+  var SAVED_KEY = "xplayer.library.savedTracks.v1";
+  var PLAYLISTS_KEY = "xplayer.library.playlists.v1";
+  var savedTracks = [];
+  var extraById = Object.create(null);
+  var playlists = [];
+
+  function readJSON(key, fallback) {
+    try {
+      var raw = global.localStorage.getItem(key);
+      if (!raw) return fallback;
+      var val = JSON.parse(raw);
+      return val == null ? fallback : val;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function writeJSON(key, value) {
+    try {
+      global.localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function loadPersisted() {
+    var saved = readJSON(SAVED_KEY, []);
+    if (Array.isArray(saved)) {
+      var seen = Object.create(null);
+      savedTracks = saved.filter(function (tr) {
+        return tr && tr.id && tr.source && tr.title && !seen[tr.id] && (seen[tr.id] = true);
+      });
+    }
+    var pls = readJSON(PLAYLISTS_KEY, []);
+    if (Array.isArray(pls)) {
+      playlists = pls.filter(function (pl) {
+        return pl && typeof pl.id === "string" && typeof pl.name === "string" && Array.isArray(pl.trackIds);
+      });
+    }
+  }
+
+  function persistSaved() { writeJSON(SAVED_KEY, savedTracks); }
+  function persistPlaylists() { writeJSON(PLAYLISTS_KEY, playlists); }
+
+  function allTracks() { return lib.tracks.concat(savedTracks); }
+
+  /** 真实运行（非 mock）时数据层始终归本地库适配层管；mock=1 才退回原型数据。 */
+  function ownRepo() { return !USE_MOCK || lib.active; }
+
+  function trackCount() { return allTracks().length; }
+
   /* ---------------- 覆盖 repo 数据层（UI 契约不变） ---------------- */
 
-  repo.getTracks = function () { return lib.active ? lib.tracks : original.getTracks(); };
+  repo.getTracks = function () { return ownRepo() ? allTracks() : original.getTracks(); };
   repo.getTrack = function (id) {
-    if (lib.active) return lib.byId[id] || null;
-    return original.getTrack(id);
+    if (!ownRepo()) return original.getTrack(id);
+    return lib.byId[id] || extraById[id] || null;
   };
-  repo.getAlbums = function () { return lib.active ? lib.albums : original.getAlbums(); };
+  repo.getAlbums = function () { return ownRepo() ? lib.albums : original.getAlbums(); };
   repo.getAlbum = function (id) {
-    if (lib.active) return lib.albumById[id] || null;
+    if (ownRepo()) return lib.albumById[id] || null;
     return original.getAlbum(id);
   };
   repo.getAlbumTracks = function (id) {
-    if (!lib.active) return original.getAlbumTracks(id);
-    return lib.tracks.filter(function (tr) { return tr.albumId === id; });
+    if (!ownRepo()) return original.getAlbumTracks(id);
+    return allTracks().filter(function (tr) { return tr.albumId === id; });
   };
-  repo.getArtists = function () { return lib.active ? lib.artists : original.getArtists(); };
+  repo.getArtists = function () { return ownRepo() ? lib.artists : original.getArtists(); };
   repo.getArtist = function (id) {
-    if (lib.active) return lib.artistById[id] || null;
+    if (ownRepo()) return lib.artistById[id] || null;
     return original.getArtist(id);
   };
   repo.getArtistTracks = function (id) {
-    if (!lib.active) return original.getArtistTracks(id);
-    return lib.tracks.filter(function (tr) { return tr.artistId === id; });
+    if (!ownRepo()) return original.getArtistTracks(id);
+    return allTracks().filter(function (tr) { return tr.artistId === id; });
   };
   repo.getArtistAlbums = function (id) {
-    if (!lib.active) return original.getArtistAlbums(id);
+    if (!ownRepo()) return original.getArtistAlbums(id);
     return lib.albums.filter(function (al) { return al.artistId === id; });
   };
   repo.search = function (query) {
-    if (!lib.active) return original.search(query);
+    if (!ownRepo()) return original.search(query);
     var q = String(query || "").trim().toLowerCase();
-    if (!q) return { tracks: [], albums: [], artists: [] };
+    if (!q) return { tracks: [], albums: [], artists: [], playlists: [] };
+    var tracks = allTracks();
     return {
-      tracks: lib.tracks.filter(function (tr) {
+      tracks: tracks.filter(function (tr) {
         return (tr.title + " " + tr.artist + " " + tr.album).toLowerCase().indexOf(q) !== -1;
       }),
       albums: lib.albums.filter(function (al) {
@@ -532,11 +610,14 @@
       }),
       artists: lib.artists.filter(function (ar) {
         return ar.name.toLowerCase().indexOf(q) !== -1;
+      }),
+      playlists: playlists.filter(function (pl) {
+        return pl.name.toLowerCase().indexOf(q) !== -1;
       })
     };
   };
   repo.getLyric = function (id) {
-    if (!lib.active) return original.getLyric(id);
+    if (!ownRepo()) return original.getLyric(id);
     return { lines: [], offsetMs: 0, synced: false, hasWordLevel: false };
   };
   repo.getDirectories = function () {
@@ -559,23 +640,214 @@
     if (lib.active) { clear(); return true; }
     return original.removeDirectory.apply(null, arguments);
   };
-  repo.getPlaylists = function () { return lib.active ? [] : original.getPlaylists(); };
-  repo.getPlaylist = function (id) { return lib.active ? null : original.getPlaylist(id); };
 
-  /**
-   * 把在线音源的曲目挂进当前曲库（内存态，刷新即消失）。
-   * 播放器按 id 从 repo.getTrack 取曲目，所以在线曲目必须先落到这里才能播。
-   */
+  /* ---------------- 歌单（持久化） ---------------- */
+
+  function findPlaylist(id) {
+    for (var i = 0; i < playlists.length; i++) {
+      if (playlists[i].id === id) return playlists[i];
+    }
+    return null;
+  }
+
+  function touchPlaylist(pl) {
+    pl.updatedAt = Date.now();
+    persistPlaylists();
+  }
+
+  function makePlaylistId() {
+    var seed = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    return "pl_" + seed;
+  }
+
+  repo.getPlaylists = function () {
+    if (!ownRepo()) return original.getPlaylists();
+    return playlists.map(function (pl) {
+      return {
+        id: pl.id,
+        name: pl.name,
+        trackIds: pl.trackIds.slice(),
+        createdAt: pl.createdAt,
+        updatedAt: pl.updatedAt
+      };
+    });
+  };
+  repo.getPlaylist = function (id) {
+    if (!ownRepo()) return original.getPlaylist(id);
+    var pl = findPlaylist(id);
+    return pl ? {
+      id: pl.id,
+      name: pl.name,
+      trackIds: pl.trackIds.slice(),
+      createdAt: pl.createdAt,
+      updatedAt: pl.updatedAt
+    } : null;
+  };
+  repo.createPlaylist = function (name) {
+    if (!ownRepo()) return original.createPlaylist(name);
+    var trimmed = String(name || "").trim();
+    if (!trimmed) return null;
+    var now = Date.now();
+    var pl = { id: makePlaylistId(), name: trimmed, trackIds: [], createdAt: now, updatedAt: now };
+    playlists.push(pl);
+    persistPlaylists();
+    return pl;
+  };
+  repo.renamePlaylist = function (id, newName) {
+    if (!ownRepo()) return original.renamePlaylist(id, newName);
+    var pl = findPlaylist(id);
+    var trimmed = String(newName || "").trim();
+    if (!pl || !trimmed) return false;
+    pl.name = trimmed;
+    touchPlaylist(pl);
+    return true;
+  };
+  repo.deletePlaylist = function (id) {
+    if (!ownRepo()) return original.deletePlaylist(id);
+    var idx = playlists.findIndex(function (p) { return p.id === id; });
+    if (idx === -1) return false;
+    playlists.splice(idx, 1);
+    persistPlaylists();
+    return true;
+  };
+  repo.addTrackToPlaylist = function (plId, trackId) {
+    if (!ownRepo()) return original.addTrackToPlaylist(plId, trackId);
+    var pl = findPlaylist(plId);
+    if (!pl || !repo.getTrack(trackId)) return false;
+    pl.trackIds.push(trackId);
+    touchPlaylist(pl);
+    return true;
+  };
+  repo.removeTrackFromPlaylist = function (plId, index) {
+    if (!ownRepo()) return original.removeTrackFromPlaylist(plId, index);
+    var pl = findPlaylist(plId);
+    if (!pl || index < 0 || index >= pl.trackIds.length) return null;
+    var removed = pl.trackIds.splice(index, 1)[0];
+    touchPlaylist(pl);
+    return removed;
+  };
+  repo.insertTrackInPlaylist = function (plId, index, trackId) {
+    if (!ownRepo()) return original.insertTrackInPlaylist(plId, index, trackId);
+    var pl = findPlaylist(plId);
+    if (!pl) return false;
+    pl.trackIds.splice(Math.max(0, Math.min(index, pl.trackIds.length)), 0, trackId);
+    touchPlaylist(pl);
+    return true;
+  };
+  repo.reorderPlaylist = function (plId, fromIdx, toIdx) {
+    if (!ownRepo()) return original.reorderPlaylist(plId, fromIdx, toIdx);
+    var pl = findPlaylist(plId);
+    if (!pl || fromIdx === toIdx) return false;
+    if (fromIdx < 0 || fromIdx >= pl.trackIds.length) return false;
+    var item = pl.trackIds.splice(fromIdx, 1)[0];
+    var target = Math.max(0, Math.min(toIdx, pl.trackIds.length));
+    pl.trackIds.splice(target, 0, item);
+    touchPlaylist(pl);
+    return true;
+  };
+
+  /* ---------------- 我的曲库：入库 / 移出 ---------------- */
+
+  /** 会话内临时挂载：播放器按 id 找得到，但不出现在歌曲/专辑列表里。 */
   function addTracks(list) {
-    var next = lib.tracks.slice();
     var added = 0;
     (list || []).forEach(function (tr) {
-      if (!tr || !tr.id || lib.byId[tr.id]) return;
-      next.push(tr);
+      if (!tr || !tr.id) return;
+      if (lib.byId[tr.id]) {
+        var patchA = Object.assign({}, tr);
+        delete patchA.saved;                   // 已入库标记不能被临时挂载覆盖
+        Object.assign(lib.byId[tr.id], patchA);
+        return;
+      }
+      if (extraById[tr.id]) {
+        var patchB = Object.assign({}, tr);
+        delete patchB.saved;
+        Object.assign(extraById[tr.id], patchB);
+        return;
+      }
+      extraById[tr.id] = tr;
       added += 1;
     });
-    if (added) rebuildIndexes(next);
     return added;
+  }
+
+  function normalizeSaved(track) {
+    if (!track || !track.id || !track.source) return null;
+    var source = track.source;
+    return {
+      id: track.id,
+      source: source,
+      sourceId: String(track.sourceId || ""),
+      sourceName: track.sourceName || source,
+      title: track.title || "(未知标题)",
+      artist: track.artist || "未知艺术家",
+      album: track.album || "在线",
+      albumId: track.albumId
+        ? "src_" + source + "_al_" + String(track.albumId)
+        : "src_" + source + "_al_" + String(track.album || "online"),
+      artistId: track.artistId
+        ? "src_" + source + "_ar_" + String(track.artistId)
+        : "src_" + source + "_ar_" + String(track.artist || "unknown"),
+      albumArtist: track.albumArtist || track.artist || "",
+      durationMs: track.previewOnly
+        ? Math.min(Number(track.durationMs) || 30000, 30000)
+        : (Number(track.durationMs) || 0),
+      format: track.format || (/flac/i.test(track.mime || "") ? "FLAC" : "M4A"),
+      coverId: null,
+      coverUrl: track.coverUrl || "",
+      quality: track.quality || "",
+      previewOnly: !!track.previewOnly,
+      year: Number(track.year) || 0,
+      trackNo: Number(track.trackNo) || 0,
+      discNo: Number(track.discNo) || 1,
+      bitrate: 0,
+      sampleRate: 0,
+      path: source + ":" + (track.sourceId || ""),
+      saved: true,
+      addedAt: Date.now()
+    };
+  }
+
+  /** 显式入库。返回 true=新增，false=已存在或数据不完整。 */
+  function saveTrack(track) {
+    if (!ownRepo()) return false;
+    var tr = normalizeSaved(track);
+    if (!tr) return false;
+    if (lib.byId[tr.id]) return false;
+    if (extraById[tr.id]) delete extraById[tr.id];
+    savedTracks.push(tr);
+    persistSaved();
+    rebuildIndexes();
+    return true;
+  }
+
+  function removeSavedTrack(id) {
+    if (!ownRepo()) return null;
+    var idx = savedTracks.findIndex(function (tr) { return tr.id === id; });
+    if (idx === -1) return null;
+    var removed = savedTracks.splice(idx, 1)[0];
+    persistSaved();
+    // 从歌单里一并摘掉：曲目已不在曲库，歌单里留着只会变成「不可用」
+    var changed = false;
+    playlists.forEach(function (pl) {
+      var at;
+      while ((at = pl.trackIds.indexOf(id)) !== -1) {
+        pl.trackIds.splice(at, 1);
+        pl.updatedAt = Date.now();
+        changed = true;
+      }
+    });
+    if (changed) persistPlaylists();
+    rebuildIndexes();
+    // 如果正在播这首，留一份会话副本，别把正在播放的进度打断
+    var st = global.XPlayerPlayer && typeof global.XPlayerPlayer.getState === "function"
+      ? global.XPlayerPlayer.getState() : null;
+    if (st && st.trackId === id) extraById[id] = removed;
+    return removed;
+  }
+
+  function isSaved(id) {
+    return !!(lib.byId[id] && lib.byId[id].saved);
   }
 
   global.XPlayerLibrary = Object.freeze({
@@ -587,12 +859,21 @@
     loadDemo: loadDemo,
     clear: clear,
     addTracks: addTracks,
+    saveTrack: saveTrack,
+    removeSavedTrack: removeSavedTrack,
+    isSaved: isSaved,
+    savedTracks: function () { return savedTracks.map(function (tr) { return Object.assign({}, tr); }); },
+    savedCount: function () { return savedTracks.length; },
     state: lib,
     isActive: function () { return lib.active; },
     isPending: function () { return !!lib.pending; },
     rootName: function () { return lib.rootName; },
+    trackCount: trackCount,
     rescan: function () { return lib.grantId ? scanGrant(lib.grantId, lib.rootName, lib.displayPath) : Promise.resolve(0); }
   });
+
+  loadPersisted();
+  rebuildIndexes();
 
   // 启动：壳授权优先 → 内置示例曲库 → 都没有就显示空曲库（不拿 mock 原型数据充数）
   if (!USE_MOCK) global.setTimeout(function () {
@@ -605,6 +886,7 @@
       .then(function () {
         if (!lib.tracks.length) {
           lib.pending = false;
+          rebuildIndexes();   // 让已入库的在线曲目也能在没有本地目录时显示
           refreshUI();
         }
       });
