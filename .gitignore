@@ -8,7 +8,8 @@ web/build.json
 # 本地/工具的临时产物，不属于站点源码
 backups/
 .trae-html-share-packages/
-.screenshots/.tmp/
+# 本机验证截图（被文档引用的已迁到 docs/images/）
+.screenshots/
 
 # 本地音源引擎（go-music-dl）跑在本目录时留下的数据
 data/

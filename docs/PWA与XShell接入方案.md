@@ -80,7 +80,7 @@ marktext 的版本识别依赖 Next 构建号（Vercel 注释 / Cloudflare 资�
 ### 2.5 已验证的事实（本机，Chrome headless + 本地服务）
 
 - 注册日志可见 `GET /sw.js`，随后应用壳 21 个资源全部预缓存成功；
-- 杀掉本地服务后 `reload`：2.1s 内由 SW 返回完整界面（截图 `.screenshots/pwa-offline.png`）；
+- 杀掉本地服务后 `reload`：2.1s 内由 SW 返回完整界面（截图 `docs/images/pwa-offline.png`）；
 - `host-check.html` 显示「Service Worker 已接管（离线可用）」；
 - `mini.html` / `overlay.html` 原样渲染（只加了 head 元信息）；
 - manifest 是合法 JSON、4 个图标齐全（见 §4）。
@@ -344,9 +344,9 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 
 ## 附：验证截图
 
-- `.screenshots/pwa-home.png` 曲库主界面
-- `.screenshots/pwa-settings.png` 设置页「运行环境」卡片
-- `.screenshots/pwa-host-check.png` 接入自检页
-- `.screenshots/pwa-offline.png` 断网后由 SW 返回的界面
-- `.screenshots/pwa-mini.png` / `.screenshots/pwa-overlay.png` 迷你播放器与歌词窗
-- `.screenshots/live-home.png` / `live-settings.png` / `live-host-check.png` 线上生产站（https://music-player.xiaozhai.dev）
+- `docs/images/pwa-home.png` 曲库主界面
+- `docs/images/pwa-settings.png` 设置页「运行环境」卡片
+- `docs/images/pwa-host-check.png` 接入自检页
+- `docs/images/pwa-offline.png` 断网后由 SW 返回的界面
+- `docs/images/pwa-mini.png` / `docs/images/pwa-overlay.png` 迷你播放器与歌词窗
+- `docs/images/live-home.png` / `live-settings.png` / `live-host-check.png` 线上生产站（https://music-player.xiaozhai.dev）

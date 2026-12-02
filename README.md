@@ -218,7 +218,7 @@ docs/
   XShell-v0.2-能力扩展需求文档.md  壳侧待实现能力（R1–R9）
   音乐播放器-可行性与架构建议.md
   播放器-UI设计文档.md
-.screenshots/            验证截图
+docs/images/           文档截图（被 README/docs 引用的那些）
 ```
 
 ## 文档
@@ -250,17 +250,17 @@ docs/
 - 迷你播放器窗：`win.create` 第二窗口 + 浮层拖拽/关闭 + 启动模式自动开小窗；播放器只在有浮层时广播（避免空转 ev.publish）；
 - 内置示例曲库：4 首公有领域录音（ffmpeg 转码 128k MP3），启动自动载入，双击可听；线上实测 0:05 进度、队列/时长正确；
 - 旧版应用需在面板「检查更新」批准新增权限（`fs.dir.external` / `win.overlay` / `window.frameless` / `hotkey.global`）。
-- 截图见 `.screenshots/`（`pwa-home` / `pwa-settings` / `pwa-offline` / `pwa-host-check` / `pwa-mini` / `pwa-overlay` / `live-home` / `live-settings` / `live-host-check`）。
+- 截图见 `docs/images/`（`pwa-home` / `pwa-settings` / `pwa-offline` / `pwa-host-check` / `pwa-mini` / `pwa-overlay` / `live-home` / `live-settings` / `live-host-check`）。
 
 ## 截图
 
-![曲库](.screenshots/pwa-home.png)
+![曲库](docs/images/pwa-home.png)
 
-![设置 · 运行环境](.screenshots/pwa-settings.png)
+![设置 · 运行环境](docs/images/pwa-settings.png)
 
-![XShell 接入自检](.screenshots/pwa-host-check.png)
+![XShell 接入自检](docs/images/pwa-host-check.png)
 
-![线上生产站](.screenshots/live-home.png)
+![线上生产站](docs/images/live-home.png)
 
 ## 许可
 

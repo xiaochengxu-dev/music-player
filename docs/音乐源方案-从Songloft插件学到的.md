@@ -48,7 +48,7 @@ GET http://127.0.0.1:8080/music/inspect?id=1958384591&source=netease
 | CDN 直链 HEAD（**不带 Referer**） | `200`，`Content-Type: audio/mpeg`，8.7 MB |
 | CDN 直链 Range 请求 | **`206 Partial Content`** + `Content-Range: bytes 1000000-1001023/8786591` |
 | **同一 URL 换 `https://`** | **`206` 正常，`ssl_verify=0`**（证书有效）→ **无混合内容问题** |
-| 浏览器里直接打开该 https URL | **真的在放**：原生播放器显示 `0:00 / 3:39`（截图见 `.screenshots/check-cdn-audio-2026-12-01.png`） |
+| 浏览器里直接打开该 https URL | **真的在放**：原生播放器显示 `0:00 / 3:39`（截图见 `docs/images/check-cdn-audio-2026-12-01.png`） |
 
 👉 **这条链路意味着：只要拿到 https 直链，我们的 `<audio>` 一句代码都不用改就能出声。**
 
