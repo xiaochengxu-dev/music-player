@@ -34,7 +34,7 @@ git push origin main
   → 线上自校验（build.json / sw.js VERSION / 首页 / manifest）
 ```
 
-- 流水线定义在 **`xiaozhai-dev/webhook`** 仓库的 `projects/music-player.sh`，改发布步骤去那边改；
+- 流水线定义在 **`xiaochengxu-dev/webhook`** 仓库的 `projects/music-player.sh`，改发布步骤去那边改；
 - 发布失败的作业不会动线上，日志在 mf01 `~/webhook/logs/jobs/`（`bash ~/webhook/bin/ctl.sh status` 看队列）；
 - 校验门禁：`node --check` 全部 JS、manifest 必须是合法 JSON、`sw.js` 预缓存清单里的文件必须都存在。任一条不过就**不发布**。
 

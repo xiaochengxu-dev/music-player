@@ -188,7 +188,7 @@ try {
   Copy-Item -Path (Join-Path $web "*") -Destination $stage -Recurse -Force
 
   Test-Static $stage
-  Inject-BuildId $stage $buildId $info.Sha "xiaozhai-dev/music-player"
+  Inject-BuildId $stage $buildId $info.Sha "xiaochengxu-dev/music-player"
   Assert-Injected $stage $buildId
   if ($info.Dirty) {
     Write-Host "    注意：工作区有未提交改动，build-id 带 -dirty（线上字节 ≠ commit）" -ForegroundColor Yellow
