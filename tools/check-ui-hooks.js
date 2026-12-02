@@ -44,7 +44,6 @@ const APP_HOOKS = [
   ["在线行", 'data-testid="online-row"'],
   ["在线详情", 'data-testid="online-detail"'],
   ["在线详情动作条", 'data-testid="online-detail-actions"'],
-  ["曲目行", 'data-testid="track-row"'],
   ["队列行", 'data-testid="queue-item"'],
   ["查看全部（带 q）", 'data-back-search'],
   ["入库（在线详情）", 'data-online-detail-save'],
@@ -99,6 +98,10 @@ APP_HOOKS.forEach(([name, needle]) => check(name, app.includes(needle)));
 check("组件层：封面唯一实现", ui.includes("function cover(") && !app.includes("function coverBox("));
 check("组件层：空态唯一实现", ui.includes("function emptyState(") && !app.includes("function emptyState("));
 check("组件层：空态样式只在 ui.css", uiCss.includes(".state-center {") && !appCss.includes(".state-center {"));
+check("组件层：列表行唯一实现", ui.includes("function trackRow(") && app.includes("UI.trackRow("));
+check("组件层：列表行 testid", ui.includes('data-testid="track-row"'));
+check("组件层：列表样式只在 ui.css", /^\.track-row \{/m.test(uiCss) && !/^\.track-row \{/m.test(appCss));
+check("组件层：行内徽标样式只在 ui.css", /^\.src-badge \{/m.test(uiCss) && !/^\.src-badge \{/m.test(appCss));
 check("组件层：图标唯一实现", ui.includes("function icon(") && !app.includes("function svgIcon("));
 check("组件层：卡片唯一实现", ui.includes("function card(") && app.includes("UI.card("));
 check("组件层：卡片事件委托", ui.includes("function bindCards(") && app.includes("UI.bindCards("));

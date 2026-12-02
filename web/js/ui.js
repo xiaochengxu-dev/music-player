@@ -103,7 +103,7 @@
             escapeHtml(String(cellKey).charAt(0).toUpperCase()) +
             "</div>";
         } else {
-          cells += '<div class="cover-mosaic-cell" style="background: var(--bg-elev-2)"></div>';
+          cells += '<div class="cover-mosaic-cell" style="background: var(--cover-empty-bg)"></div>';
         }
       }
       return '<div class="' + classes + '"><div class="cover-mosaic">' + cells + "</div></div>";
@@ -262,12 +262,93 @@
     );
   }
 
+  /* =======================================================
+   * TrackList / TrackRow（列表行）—— 完整界面所有列表共用
+   *   opts: { noAlbum, selected }  // 选中态由页面传进来，组件不读全局状态
+   * ======================================================= */
+  function formatDuration(ms) {
+    if (!ms || ms < 0) return "0:00";
+    var total = Math.floor(ms / 1000);
+    var m = Math.floor(total / 60);
+    var s = total % 60;
+    return m + ":" + (s < 10 ? "0" : "") + s;
+  }
+
+  /** 试听曲目按 30s 口径显示，别先显示整曲时长。 */
+  function trackDisplayDuration(track) {
+    if (!track) return 0;
+    if (track.previewOnly) return Math.min(track.durationMs || 30000, 30000);
+    return track.durationMs || 0;
+  }
+
+  function isLossless(fmt) {
+    return fmt === "FLAC" || fmt === "ALAC" || fmt === "WAV";
+  }
+
+  /** 来源 / 试听 / 入库徽标（本地与 demo 不标）。 */
+  function trackSourceBadge(track) {
+    if (!track) return "";
+    var out = "";
+    if (track.previewOnly) out += '<span class="src-badge is-preview">试听</span>';
+    if (track.saved) {
+      out += '<span class="src-badge is-saved">' + (track.offline ? "已下载" : "仅收藏") + "</span>";
+    } else if (track.source && track.source !== "local" && track.source !== "demo") {
+      out += '<span class="src-badge">' + escapeHtml(track.sourceName || "在线") + "</span>";
+    }
+    return out;
+  }
+
+  function trackRow(track, index, opts) {
+    var o = opts || {};
+    var cls = "track-row";
+    if (o.noAlbum) cls += " no-album";
+    if (track.missing) cls += " is-missing";
+    if (o.selected) cls += " is-selected";
+
+    var numCell = '<span class="tr-num">' + (index + 1) + "</span>";
+
+    var main =
+      '<span class="tr-main">' +
+      '<span class="tr-title js-play-row" data-id="' + escapeHtml(track.id) + '">' + escapeHtml(track.title) + "</span>" +
+      '<span class="tr-sub">' +
+      '<span class="tr-artist js-artist-link" data-artist="' + escapeHtml(track.artistId) + '">' + escapeHtml(track.artist) + "</span>" +
+      trackSourceBadge(track) +
+      "</span>" +
+      "</span>";
+
+    var albumCell = o.noAlbum
+      ? ""
+      : '<span class="tr-album js-album-link" data-album="' + escapeHtml(track.albumId) + '">' + escapeHtml(track.album) + "</span>";
+
+    var dur = '<span class="tr-dur tabular-nums">' + formatDuration(trackDisplayDuration(track)) + "</span>";
+
+    var fmt =
+      '<span class="tr-fmt">' +
+      (track.missing
+        ? '<span class="missing-badge">' + icon("warn", 14) + "文件丢失</span>"
+        : '<span class="fmt-badge' + (isLossless(track.format) ? " is-lossless" : "") + '">' + escapeHtml(track.format) + "</span>") +
+      "</span>";
+
+    var actions =
+      '<span class="tr-actions">' +
+      '<button type="button" class="icon-btn icon-btn-sm js-row-play" data-id="' + escapeHtml(track.id) + '" title="播放" aria-label="播放 ' + escapeHtml(track.title) + '"' + (track.missing ? " disabled" : "") + ">" + icon("play", 14) + "</button>" +
+      '<button type="button" class="icon-btn icon-btn-sm js-row-more" data-id="' + escapeHtml(track.id) + '" title="更多操作" aria-label="更多操作">' + icon("more", 16) + "</button>" +
+      "</span>";
+
+    return '<div class="' + cls + '" data-id="' + escapeHtml(track.id) + '" data-testid="track-row">' + numCell + main + albumCell + dur + fmt + actions + "</div>";
+  }
+
   global.XPlayerUI = {
     escape: escapeHtml,
     icon: icon,
     cover: cover,
     card: card,
     emptyState: emptyState,
+    trackRow: trackRow,
+    formatDuration: formatDuration,
+    trackDisplayDuration: trackDisplayDuration,
+    trackSourceBadge: trackSourceBadge,
+    isLossless: isLossless,
     bindCards: bindCards
   };
 })(window);
