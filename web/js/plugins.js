@@ -19,7 +19,7 @@
   var CONFIG_KEY = "xplayer.plugins.config."; // per id（M3 会迁到 IndexedDB）
   var ID_RE = /^[a-z][a-z0-9_-]{1,31}$/;
   var HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
-  var KNOWN_CAPS = ["search", "resolve", "lyric", "cover"];
+  var KNOWN_CAPS = ["search", "resolve", "lyric", "cover", "albums", "artists", "playlists"];
 
   var host = global.XPlayerHost || null;
   var entries = Object.create(null);   // id -> entry

@@ -5,7 +5,7 @@
   "api": 1,
   "main": "main.js",
   "description": "连接你自己的 Subsonic / OpenSubsonic 服务器（Navidrome、Airsonic、Songloft 等），只播放你库里已有的音乐",
-  "capabilities": ["search", "resolve", "cover", "lyric"],
+  "capabilities": ["search", "resolve", "cover", "lyric", "albums", "artists", "playlists"],
   "hosts": [],
   "config": [
     {

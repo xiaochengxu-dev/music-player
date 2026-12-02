@@ -54,6 +54,49 @@ const server = http.createServer((req, res) => {
   if (route === "getLyrics") {
     return json({ "subsonic-response": { status: "ok", lyrics: { lyrics: "[00:01.00]故事的小黄花" } } });
   }
+  if (route === "getAlbumList2") {
+    return json({ "subsonic-response": { status: "ok", albumList2: { album: [
+      { id: "al-1", name: "叶惠美", artist: "周杰伦", year: 2003, coverArt: "al-1", songCount: 2, duration: 400 }
+    ] } } });
+  }
+  if (route === "getAlbum") {
+    return json({ "subsonic-response": { status: "ok", album: {
+      id: "al-1", name: "叶惠美", artist: "周杰伦", coverArt: "al-1",
+      song: [
+        { id: "tr-1", title: "晴天", artist: "周杰伦", album: "叶惠美", duration: 269, coverArt: "al-1", suffix: "flac" },
+        { id: "tr-2", title: "以父之名", artist: "周杰伦", album: "叶惠美", duration: 331, coverArt: "al-1", suffix: "flac" }
+      ]
+    } } });
+  }
+  if (route === "getArtists") {
+    return json({ "subsonic-response": { status: "ok", artists: { index: [
+      { name: "Z", artist: [{ id: "ar-1", name: "周杰伦", albumCount: 2 }] }
+    ] } } });
+  }
+  if (route === "getArtist") {
+    return json({ "subsonic-response": { status: "ok", artist: {
+      id: "ar-1", name: "周杰伦", albumCount: 2,
+      album: [{ id: "al-1", name: "叶惠美", artist: "周杰伦", coverArt: "al-1" }]
+    } } });
+  }
+  if (route === "getTopSongs") {
+    return json({ "subsonic-response": { status: "ok", topSongs: { song: [
+      { id: "tr-1", title: "晴天", artist: "周杰伦", album: "叶惠美", duration: 269, coverArt: "al-1", suffix: "flac" }
+    ] } } });
+  }
+  if (route === "getPlaylists") {
+    return json({ "subsonic-response": { status: "ok", playlists: { playlist: [
+      { id: "pl-1", name: "我喜欢的音乐", songCount: 2, owner: "demo" }
+    ] } } });
+  }
+  if (route === "getPlaylist") {
+    return json({ "subsonic-response": { status: "ok", playlist: {
+      id: "pl-1", name: "我喜欢的音乐", entry: [
+        { id: "tr-1", title: "晴天", artist: "周杰伦", album: "叶惠美", duration: 269, coverArt: "al-1", suffix: "flac" },
+        { id: "tr-2", title: "以父之名", artist: "周杰伦", album: "叶惠美", duration: 331, coverArt: "al-1", suffix: "flac" }
+      ]
+    } } });
+  }
   res.writeHead(404);
   res.end();
 });
@@ -154,6 +197,34 @@ server.listen(0, "127.0.0.1", async () => {
       check("resolve 产出 stream URL", /\/rest\/stream\.view\?.*id=tr-1/.test(r.url), r.url.slice(0, 64) + "…");
       const lyr = await S.lyric(tr);
       check("歌词可取", !!(lyr && lyr.lrc && lyr.lrc.indexOf("小黄花") !== -1), lyr ? String(lyr.lrc).slice(0, 24) : "null");
+    }
+
+    /* ---------- 浏览：专辑 / 艺术家 / 歌单 ---------- */
+    const albums = await S.listAlbums({ limit: 10 });
+    check("listAlbums 返回专辑（含封面）", albums.length === 1 && albums[0].title === "叶惠美" &&
+      /getCoverArt/.test(albums[0].coverUrl || ""), JSON.stringify(albums[0] || {}).slice(0, 70));
+
+    if (albums.length) {
+      const ad = await S.getAlbum(albums[0].id);
+      check("getAlbum 返回曲目", ad.tracks.length === 2 && ad.info.title === "叶惠美", "曲目 " + ad.tracks.length);
+    }
+
+    const artists = await S.listArtists();
+    check("listArtists 返回艺术家", artists.length === 1 && artists[0].name === "周杰伦",
+      artists.map(function (a) { return a.name; }).join(","));
+
+    if (artists.length) {
+      const arD = await S.getArtist(artists[0].id);
+      check("getArtist 返回热门曲目", arD.tracks.length >= 1, "曲目 " + arD.tracks.length);
+    }
+
+    const pls = await S.listPlaylists();
+    check("listPlaylists 返回歌单", pls.length === 1 && pls[0].name === "我喜欢的音乐",
+      pls.map(function (p) { return p.name; }).join(","));
+
+    if (pls.length) {
+      const plD = await S.getPlaylist(pls[0].id);
+      check("getPlaylist 返回曲目", plD.tracks.length === 2, "曲目 " + plD.tracks.length);
     }
 
     console.log(failures === 0 ? "\n全部通过 ✅\n" : "\n有 " + failures + " 项失败 ❌\n");

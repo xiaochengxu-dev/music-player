@@ -20,7 +20,7 @@ const PLUGINS = path.join(WEB, "plugins");
 const API_VERSION = 1;
 const ID_RE = /^[a-z][a-z0-9_-]{1,31}$/;
 const HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
-const KNOWN_CAPS = ["search", "resolve", "lyric", "cover"];
+const KNOWN_CAPS = ["search", "resolve", "lyric", "cover", "albums", "artists", "playlists"];
 
 /** 未授权平台的域名特征：L1 里出现即判定为盗版音源 */
 const FORBIDDEN = [

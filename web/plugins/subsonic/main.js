@@ -89,6 +89,113 @@ XPlayerPlugins.define({
 
       cover(track) {
         return track.coverUrl || "";
+      },
+
+      /* ---------------- 浏览：专辑 / 艺术家 / 歌单 ---------------- */
+
+      async listAlbums(opts) {
+        var size = Math.min(Number(opts && opts.limit) || 60, 100);
+        var offset = Number(opts && opts.offset) || 0;
+        var d = await ctx.json(api("getAlbumList2.view",
+          "type=alphabeticalByName&size=" + size + "&offset=" + offset));
+        var r = unwrap(d);
+        var list = (r.albumList2 && r.albumList2.album) || [];
+        list = Array.isArray(list) ? list : [list];
+        return list.map(function (a) {
+          return {
+            id: String(a.id),
+            title: a.name || "",
+            artist: a.artist || "",
+            year: Number(a.year) || 0,
+            trackCount: Number(a.songCount) || 0,
+            durationMs: Math.round((Number(a.duration) || 0) * 1000),
+            coverUrl: a.coverArt
+              ? api("getCoverArt.view", "id=" + encodeURIComponent(a.coverArt) + "&size=300")
+              : ""
+          };
+        });
+      },
+
+      async getAlbum(rawId) {
+        var d = await ctx.json(api("getAlbum.view", "id=" + encodeURIComponent(rawId)));
+        var r = unwrap(d);
+        var al = r.album || {};
+        var songs = al.song ? (Array.isArray(al.song) ? al.song : [al.song]) : [];
+        return {
+          info: {
+            title: al.name || "",
+            artist: al.artist || "",
+            year: Number(al.year) || 0,
+            coverUrl: al.coverArt
+              ? api("getCoverArt.view", "id=" + encodeURIComponent(al.coverArt) + "&size=300")
+              : ""
+          },
+          tracks: songs.map(toTrack)
+        };
+      },
+
+      async listArtists() {
+        var d = await ctx.json(api("getArtists.view", ""));
+        var r = unwrap(d);
+        var idx = (r.artists && r.artists.index) || [];
+        idx = Array.isArray(idx) ? idx : [idx];
+        var out = [];
+        idx.forEach(function (g) {
+          var arr = g && g.artist ? (Array.isArray(g.artist) ? g.artist : [g.artist]) : [];
+          arr.forEach(function (a) {
+            out.push({
+              id: String(a.id),
+              name: a.name || "",
+              albumCount: Number(a.albumCount) || 0,
+              coverUrl: a.artistImageUrl || ""
+            });
+          });
+        });
+        return out;
+      },
+
+      async getArtist(rawId) {
+        var d = await ctx.json(api("getArtist.view", "id=" + encodeURIComponent(rawId)));
+        var r = unwrap(d);
+        var ar = r.artist || {};
+        var top = [];
+        try {
+          var td = await ctx.json(api("getTopSongs.view",
+            "artist=" + encodeURIComponent(ar.name || "") + "&count=20"));
+          var rt = unwrap(td);
+          top = (rt.topSongs && rt.topSongs.song) || [];
+          top = Array.isArray(top) ? top : [top];
+        } catch (e) { top = []; }
+        return {
+          info: { name: ar.name || "", albumCount: Number(ar.albumCount) || 0 },
+          tracks: top.map(toTrack)
+        };
+      },
+
+      async listPlaylists() {
+        var d = await ctx.json(api("getPlaylists.view", ""));
+        var r = unwrap(d);
+        var ps = (r.playlists && r.playlists.playlist) || [];
+        ps = Array.isArray(ps) ? ps : [ps];
+        return ps.map(function (p) {
+          return {
+            id: String(p.id),
+            name: p.name || "",
+            trackCount: Number(p.songCount) || 0,
+            coverUrl: ""
+          };
+        });
+      },
+
+      async getPlaylist(rawId) {
+        var d = await ctx.json(api("getPlaylist.view", "id=" + encodeURIComponent(rawId)));
+        var r = unwrap(d);
+        var pl = r.playlist || {};
+        var en = pl.entry ? (Array.isArray(pl.entry) ? pl.entry : [pl.entry]) : [];
+        return {
+          info: { name: pl.name || "" },
+          tracks: en.map(toTrack)
+        };
       }
     };
   },

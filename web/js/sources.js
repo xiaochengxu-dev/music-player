@@ -389,6 +389,148 @@
       .catch(function () { return []; });
   }
 
+  /* ---------------- 在线曲库浏览（专辑 / 艺术家 / 歌单） ----------------
+   *
+   * 可选能力：插件在 plugin.json 的 capabilities 里声明
+   *   "albums"    → listAlbums({offset,limit}) / getAlbum(rawId)
+   *   "artists"   → listArtists({offset,limit}) / getArtist(rawId)
+   *   "playlists" → listPlaylists() / getPlaylist(rawId)
+   * 没声明的源不参与，返回空数组（UI 据此隐藏入口）。
+   */
+
+  function browseSources(cap) {
+    return Object.keys(entries).filter(function (id) {
+      var e = entries[id];
+      return e && (e.capabilities || []).indexOf(cap) !== -1;
+    });
+  }
+
+  function browseAvailable() {
+    return browseSources("albums").length + browseSources("artists").length + browseSources("playlists").length > 0;
+  }
+
+  function browseCaps() {
+    return {
+      albums: browseSources("albums").length > 0,
+      artists: browseSources("artists").length > 0,
+      playlists: browseSources("playlists").length > 0
+    };
+  }
+
+  function httpsUrl(u) {
+    return String(u || "").replace(/^http:\/\//i, "https://");
+  }
+
+  /** 在每个声明该能力的源上跑一次，返回 [{source, sourceName, items}] */
+  function runOn(cap, method, args, timeoutMs) {
+    var ids = browseSources(cap);
+    if (!ids.length) return Promise.resolve([]);
+    return Promise.all(ids.map(function (id) {
+      var a = adapterOf(id);
+      if (!a || typeof a[method] !== "function") return Promise.resolve(null);
+      var run = Promise.resolve().then(function () { return a[method].apply(a, args); });
+      return withTimeout(run, timeoutMs || 8000, entries[id].name).then(function (items) {
+        return { source: id, sourceName: entries[id].name, items: Array.isArray(items) ? items : [] };
+      }, function () { return null; });
+    })).then(function (lists) { return lists.filter(Boolean); });
+  }
+
+  function asAlbum(a, source, sourceName) {
+    if (!a || a.id == null) return null;
+    return {
+      id: trackId(source, a.id), rawId: String(a.id), source: source, sourceName: sourceName,
+      title: a.title || "", artist: a.artist || "", year: a.year || 0,
+      trackCount: a.trackCount || 0, durationMs: a.durationMs || 0,
+      coverUrl: httpsUrl(a.coverUrl)
+    };
+  }
+
+  function asArtist(a, source, sourceName) {
+    if (!a || a.id == null) return null;
+    return {
+      id: trackId(source, a.id), rawId: String(a.id), source: source, sourceName: sourceName,
+      name: a.name || a.artist || "", albumCount: a.albumCount || 0, trackCount: a.trackCount || 0,
+      coverUrl: httpsUrl(a.coverUrl)
+    };
+  }
+
+  function asPlaylist(a, source, sourceName) {
+    if (!a || a.id == null) return null;
+    return {
+      id: trackId(source, a.id), rawId: String(a.id), source: source, sourceName: sourceName,
+      name: a.name || "", trackCount: a.trackCount || 0,
+      coverUrl: httpsUrl(a.coverUrl)
+    };
+  }
+
+  function listAlbums(opts) {
+    opts = opts || {};
+    return runOn("albums", "listAlbums", [opts], opts.timeoutMs).then(function (groups) {
+      var out = [];
+      groups.forEach(function (g) {
+        g.items.forEach(function (a) {
+          var one = asAlbum(a, g.source, g.sourceName);
+          if (one) out.push(one);
+        });
+      });
+      return out;
+    });
+  }
+
+  function listArtists(opts) {
+    opts = opts || {};
+    return runOn("artists", "listArtists", [opts], opts.timeoutMs).then(function (groups) {
+      var out = [];
+      groups.forEach(function (g) {
+        g.items.forEach(function (a) {
+          var one = asArtist(a, g.source, g.sourceName);
+          if (one) out.push(one);
+        });
+      });
+      return out;
+    });
+  }
+
+  function listPlaylists(opts) {
+    opts = opts || {};
+    return runOn("playlists", "listPlaylists", [opts], opts.timeoutMs).then(function (groups) {
+      var out = [];
+      groups.forEach(function (g) {
+        g.items.forEach(function (a) {
+          var one = asPlaylist(a, g.source, g.sourceName);
+          if (one) out.push(one);
+        });
+      });
+      return out;
+    });
+  }
+
+  /** 取一个源上的专辑/歌单/艺术家详情，统一返回 { info, tracks } */
+  function detailOf(kind, id, opts) {
+    opts = opts || {};
+    var p = splitId(id);
+    var source = p[0];
+    var rawId = p[1];
+    var a = adapterOf(source);
+    if (!a) return Promise.reject(makeError("ENOENT", "这个音源没启用：" + source));
+    var method = kind === "album" ? "getAlbum" : kind === "artist" ? "getArtist" : "getPlaylist";
+    if (typeof a[method] !== "function") {
+      return Promise.reject(makeError("EUNSUPPORTED", "该音源不支持 " + method));
+    }
+    return withTimeout(Promise.resolve(a[method](rawId, opts)), opts.timeoutMs || 12000, source)
+      .then(function (res) {
+        res = res || {};
+        var tracks = (res.tracks || []).map(function (t) {
+          return normalize(t, source, entries[source] ? entries[source].name : source);
+        });
+        return { info: res.info || res.album || res.playlist || res.artist || {}, tracks: tracks };
+      });
+  }
+
+  function getAlbum(id, opts) { return detailOf("album", id, opts); }
+  function getArtist(id, opts) { return detailOf("artist", id, opts); }
+  function getPlaylist(id, opts) { return detailOf("playlist", id, opts); }
+
   function trackFromId(id) {
     var p = splitId(id);
     return { id: id, source: p[0], sourceId: p[1] };
@@ -410,6 +552,14 @@
     lyric: lyric,
     sim: sim,
     findAlternatives: findAlternatives,
+    browseAvailable: browseAvailable,
+    browseCaps: browseCaps,
+    listAlbums: listAlbums,
+    listArtists: listArtists,
+    listPlaylists: listPlaylists,
+    getAlbum: getAlbum,
+    getArtist: getArtist,
+    getPlaylist: getPlaylist,
     trackId: trackId,
     splitId: splitId,
     trackFromId: trackFromId,
