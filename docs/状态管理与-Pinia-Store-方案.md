@@ -873,7 +873,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `QUEUE_RENDER_CAP` | 572 | 常量 | 200 |
 | `Viz` | 841 | L4 | 频谱可视化（内部 15 个变量见附录 D） |
 | `sizeRequest` | 1270 | L4 | 窗口尺寸请求去重 |
-| `vizStarted` | 1588 | L4 | |
+| `vizStarted` | 1589 | L4 | |
 
 ### A.12 `web/js/ui.js` / `web/js/sw-register.js`
 

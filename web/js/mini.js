@@ -1534,9 +1534,10 @@
       // 当前曲目必须还在曲库里：mock 换到真实曲库后，旧 id 会解析不出来
       var cur = st.trackId ? repo.getTrack(st.trackId) : null;
       var q = st.queue || [];
+      // 已经恢复到「上次那首 + 那个队列」就原样保留：重铺会把队列换掉、进度清零
+      // （用户队列常是整库子集，不能拿「和整库一样」当判据）
+      if (cur && q.length && q.indexOf(cur.id) !== -1) return true;
       var target = cur ? cur.id : tracks[0].id;
-      // 队列已经是这套曲库（首尾一致）就不用重铺
-      if (cur && q.length === tracks.length && q[0] === tracks[0].id) return true;
       var ids = tracks.map(function (t) { return t.id; });
       if (st.status === "playing") {
         player.playTrack(target, ids);
