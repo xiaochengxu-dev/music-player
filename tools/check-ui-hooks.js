@@ -59,6 +59,8 @@ const APP_HOOKS = [
   ["仅收藏标识", "仅收藏"],
   ["下载到本地菜单", "入库（下载到本地）"],
   ["整张下载", "data-online-detail-download"],
+  ["本地专辑下载整张", "js-album-download"],
+  ["本地专辑在线找整曲", "js-album-online"],
   ["在线歌单保存为我的歌单", "data-online-detail-saveplaylist"],
   ["在线歌单保存函数", "function saveOnlinePlaylist"],
   ["在线歌单封面", "online-detail-cover"],

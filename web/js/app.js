@@ -1405,6 +1405,17 @@
     setTopbarTitle(album.title);
     var tracks = repo.getAlbumTracks(id);
     var others = repo.getAlbums().filter(function (a) { return a.id !== id; }).slice(0, 10);
+    var onlineTracks = tracks.filter(function (t) {
+      return t.source && t.source !== "local" && t.source !== "demo" && !t.offline;
+    });
+    var downloadTracks = onlineTracks.filter(function (t) { return !t.previewOnly; });
+    var previewCount = tracks.filter(function (t) { return t.previewOnly; }).length;
+    var albumHint = "";
+    if (previewCount && !downloadTracks.length) {
+      albumHint = "这 " + previewCount + " 首来自试听源，只有 30 秒片段；试听源无法下载整曲，请到「搜索 → 在线搜索」换用可下载的源后重新入库。";
+    } else if (previewCount) {
+      albumHint = "其中 " + previewCount + " 首只有 30 秒试听；下载整张会自动跳过它们。";
+    }
     var html =
       '<div class="page-scroll">' +
       '<div class="detail-hero">' +
@@ -1423,7 +1434,14 @@
       '<div class="detail-actions">' +
       '<button type="button" class="btn btn-primary js-album-play" data-album="' + album.id + '">' + svgIcon("play", 16) + "播放全部</button>" +
       '<button type="button" class="btn js-album-enqueue" data-album="' + album.id + '">' + svgIcon("plus", 16) + "加入队列</button>" +
+      (downloadTracks.length
+        ? '<button type="button" class="btn js-album-download" data-album="' + album.id + '">下载整张</button>'
+        : "") +
+      (previewCount && !downloadTracks.length
+        ? '<button type="button" class="btn js-album-online" data-album="' + album.id + '">在线找整曲</button>'
+        : "") +
       "</div>" +
+      (albumHint ? '<div class="settings-row-desc" style="margin-top:var(--s-3)">' + escapeHtml(albumHint) + "</div>" : "") +
       "</div>" +
       "</div>" +
       '<div class="songs-view"><div class="track-table-head no-album" id="album-head">' +
@@ -1455,6 +1473,18 @@
       if (e.target.closest(".js-album-enqueue")) {
         var n = player.appendQueue(tracks.map(function (t) { return t.id; }));
         toast("已加入 " + n + " 首到队列", { type: "success" });
+        return;
+      }
+      if (e.target.closest(".js-album-download")) {
+        downloadOnlineTracks(downloadTracks, album.title);
+        return;
+      }
+      if (e.target.closest(".js-album-online")) {
+        navigate("search", { q: album.title + " " + album.artist });
+        setTimeout(function () {
+          var onlineBtn = document.getElementById("btn-online-search");
+          if (onlineBtn) onlineBtn.click();
+        }, 500);
       }
     });
     bindAlbumGrid($(".h-scroll-row"));
@@ -3734,18 +3764,13 @@
   /* ---------- 启动界面偏好 ---------- */
   var STARTUP_KEY = "xplayer.startupMode";
 
-  /** 是否在桌面壳里（壳在页面脚本前注入 __XSHELL__，所以这里可以同步判断）。 */
-  function isShellEnv() {
-    return !!(window.__XSHELL__ && typeof window.__XSHELL__.call === "function");
-  }
-
   function getStartupMode() {
     try {
       var saved = localStorage.getItem(STARTUP_KEY);
       if (saved) return saved;
     } catch (e) { /* 隐私模式下忽略 */ }
-    // 没设过：桌面壳里默认迷你播放器（与 index.html 的启动判断同一口径），浏览器里记住上次
-    return isShellEnv() ? "mini" : "last";
+    // 没设过：默认「记住上次」——壳与浏览器同一口径（与 index.html 的启动判断一致）
+    return "last";
   }
 
   function setStartupMode(mode) {
