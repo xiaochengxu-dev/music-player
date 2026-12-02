@@ -16,7 +16,7 @@
   --mini-col-player: 360px;
   --mini-col-list: 440px;
   --mini-cover-sm: 44px;
-  --mini-viz-h: 78px;
+  --mini-viz-h: 60px;
   --mini-bar-h: 96px;
   --mini-row-h: 50px;
 }
@@ -379,100 +379,395 @@ html[data-mode="player"] .mp-player {
 }
 
 /* ==========================================================================
- * 大图区：封面 + 歌手 / 专辑 + 底部波形（融合）
+ * 展示区（stage）：环境光 + 封面 / 唱片 + 滚动歌词 + 元信息 + 底部波形
+ *
+ * 主题差异全部收敛在 --stage-* / --amb-* 这两组变量里：
+ *   暗色 = 深底 + 封面主色的霓虹晕染 + 亮字
+ *   亮色 = 浅底 + 同一主色的柔和晕染 + 深字（封面本身仍是深色渐变，形成对比）
+ * 封面渐变永远是那 6 组深色棚拍色调，所以封面上的字固定用白色，不跟随主题翻转。
  * ========================================================================== */
 .mp-stage {
+  --stage-fg: rgba(255, 255, 255, 0.96);
+  --stage-fg-dim: rgba(255, 255, 255, 0.72);
+  --stage-fg-faint: rgba(255, 255, 255, 0.5);
+  --stage-chip-bg: rgba(255, 255, 255, 0.08);
+  --stage-chip-line: rgba(255, 255, 255, 0.16);
+  --stage-empty-ring: rgba(255, 255, 255, 0.2);
+  --stage-viz-scale: 1;
+  --amb-a1: 0.5;
+  --amb-a2: 0.3;
+  --amb-a3: 0.24;
+  --cover-w: clamp(132px, 48%, 208px);
+  --mini-lyric-lh: 24px;
+
   position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  isolation: isolate;
   background: var(--bg-base);
 }
 
-.mp-art {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background-image: var(--cover-grad-0);
+:root[data-theme="light"] .mp-stage {
+  --stage-fg: rgba(23, 26, 31, 0.94);
+  --stage-fg-dim: rgba(23, 26, 31, 0.68);
+  --stage-fg-faint: rgba(23, 26, 31, 0.52);
+  --stage-chip-bg: rgba(23, 26, 31, 0.05);
+  --stage-chip-line: rgba(23, 26, 31, 0.12);
+  --stage-empty-ring: rgba(23, 26, 31, 0.16);
+  /* 同一份主色在浅底上更“吵”，波形整体压暗一档才不抢戏 */
+  --stage-viz-scale: 0.62;
+  --amb-a1: 0.34;
+  --amb-a2: 0.2;
+  --amb-a3: 0.15;
 }
 
-.mp-art::after {
-  content: "";
+/* ---- 环境光：取封面主色，缓慢漂移，负责“这张专辑的气味” ---- */
+.mp-ambient {
   position: absolute;
-  inset: 0;
-  background: radial-gradient(120% 82% at 30% 12%, rgba(255, 255, 255, 0.18), transparent 60%);
+  left: -14%;
+  right: -14%;
+  top: -18%;
+  bottom: 6%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(64% 52% at 50% 12%, rgba(var(--amb-rgb, 255, 122, 69), var(--amb-a1)) 0%, transparent 72%),
+    radial-gradient(56% 40% at 16% 78%, rgba(var(--amb-rgb, 255, 122, 69), var(--amb-a2)) 0%, transparent 70%),
+    radial-gradient(46% 34% at 86% 62%, rgba(var(--amb-rgb, 255, 122, 69), var(--amb-a3)) 0%, transparent 72%);
+  filter: blur(28px) saturate(1.2);
+  animation: mp-drift 26s var(--ease) infinite alternate;
 }
 
-.mp-art-char {
-  position: relative;
+@keyframes mp-drift {
+  from { transform: translate3d(-2%, -1%, 0) scale(1); }
+  to   { transform: translate3d(2%, 2%, 0) scale(1.08); }
+}
+
+/* ---- 颗粒：给渐变一层胶片质感，避免大面积色块发“塑料” ---- */
+.mp-grain {
+  position: absolute;
+  inset: 0;
   z-index: 1;
-  font-size: 84px;
-  font-weight: var(--t-weight-bold);
-  color: var(--text-pure);
-  opacity: 0.88;
-  letter-spacing: 0.02em;
-  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  opacity: 0.045;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* 底部渐隐遮罩，保证文字与波形可读、并与封面融合 */
+/* 底部压暗，保证歌词 / 元信息在环境光上依然清晰 */
 .mp-stage::after {
   content: "";
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 60%;
+  height: 52%;
   z-index: 2;
   pointer-events: none;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.26) 46%, transparent 100%);
+  background: linear-gradient(to top, var(--bg-base) 6%, transparent 100%);
 }
 
-.mp-stage-info {
-  position: absolute;
-  left: var(--s-4);
-  right: var(--s-4);
-  bottom: calc(var(--mini-viz-h) + var(--s-2));
+/* ---- 封面 + 唱片 ---- */
+.mp-hero {
+  position: relative;
   z-index: 3;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-3) 0;
+  overflow: hidden;
 }
 
-.mp-stage-album {
+.mp-art {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: var(--cover-w);
+  height: var(--cover-w);
+  border-radius: var(--r-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-image: var(--cover-grad-0);
+  background-size: cover;
+  background-position: center;
+  overflow: hidden;
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.52),
+    0 2px 6px rgba(0, 0, 0, 0.36),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  transition: box-shadow var(--d-base) var(--ease), transform var(--d-base) var(--ease);
+}
+
+:root[data-theme="light"] .mp-art {
+  box-shadow:
+    0 16px 34px rgba(20, 24, 32, 0.24),
+    0 2px 6px rgba(20, 24, 32, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+/* 封面上的光泽（固定白色：封面渐变恒为深色棚拍色调） */
+.mp-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 80% at 28% 10%, rgba(255, 255, 255, 0.2), transparent 58%),
+    linear-gradient(to top, rgba(0, 0, 0, 0.24), transparent 42%);
+}
+
+.mp-art-char {
+  position: relative;
+  z-index: 1;
+  font-size: calc(var(--cover-w) * 0.46);
+  font-weight: var(--t-weight-bold);
+  color: #fff;
+  opacity: 0.92;
+  letter-spacing: 0.02em;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+}
+
+/* 唱片：与封面同心、向右探出一截；播放时旋转，暂停时定格 */
+.mp-vinyl {
+  position: absolute;
+  z-index: 1;
+  width: var(--cover-w);
+  height: var(--cover-w);
+  border-radius: 50%;
+  transform: translateX(26%);
+  background:
+    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 4px),
+    radial-gradient(circle at 50% 50%, #16181d 0%, #0b0c0f 78%);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  animation: mp-spin 18s linear infinite;
+  animation-play-state: paused;
+  transition: transform var(--d-slow) var(--ease);
+}
+
+.mp-stage.is-playing .mp-vinyl {
+  animation-play-state: running;
+}
+
+/* 一道固定角度的反光，让旋转看得出来 */
+.mp-vinyl::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 210deg,
+    rgba(255, 255, 255, 0.16),
+    rgba(255, 255, 255, 0) 26%,
+    rgba(255, 255, 255, 0) 74%,
+    rgba(255, 255, 255, 0.07)
+  );
+  mix-blend-mode: screen;
+}
+
+@keyframes mp-spin {
+  to { transform: translateX(26%) rotate(360deg); }
+}
+
+/* ---- 滚动歌词窗 ---- */
+.mp-lyric {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  width: calc(100% - var(--s-3) * 2);
+  max-width: 720px;
+  margin: 0 auto;
+  height: calc(var(--mini-lyric-lh) * 3);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+}
+
+.mp-lyric-track {
+  will-change: transform;
+  transition: transform 420ms var(--ease);
+}
+
+.mp-lyric-line {
+  height: var(--mini-lyric-lh);
+  line-height: var(--mini-lyric-lh);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--t-small-size);
+  color: var(--stage-fg-faint);
+  cursor: pointer;
+  transition: color var(--d-base) var(--ease);
+}
+
+.mp-lyric-line:hover {
+  color: var(--stage-fg-dim);
+}
+
+.mp-lyric-line.is-active {
+  color: var(--stage-fg);
+  font-weight: var(--t-weight-semibold);
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="light"] .mp-lyric-line.is-active {
+  text-shadow: none;
+}
+
+/* 无歌词 / 无曲目：降级成「专辑 + 歌手」两行 */
+.mp-lyric-empty {
+  display: none;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.mp-lyric.is-empty .mp-lyric-track {
+  display: none;
+}
+
+.mp-lyric.is-empty .mp-lyric-empty {
+  display: flex;
+}
+
+.mp-lyric-empty-title {
+  max-width: 100%;
   font-size: var(--t-h2-size);
   font-weight: var(--t-weight-semibold);
-  color: var(--text-pure);
+  color: var(--stage-fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
 }
 
-.mp-stage-artist {
-  margin-top: 2px;
-  font-size: var(--t-small-size);
-  color: rgba(255, 255, 255, 0.78);
+.mp-lyric-empty-sub {
+  max-width: 100%;
+  font-size: var(--t-caption-size);
+  color: var(--stage-fg-dim);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
 }
 
-/* 波形 / 频谱：贴底，顶部渐隐以与封面融合 */
-.mp-viz {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: var(--mini-viz-h);
+.mp-lyric-empty-next {
+  max-width: 100%;
+  margin-top: var(--s-1);
+  font-size: var(--t-micro-size);
+  color: var(--stage-fg-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-lyric-empty-next:empty {
+  display: none;
+}
+
+/* ---- 元信息条：格式 / 码率 / 采样率 + 队列位置 ---- */
+.mp-stage-meta {
+  position: relative;
   z-index: 4;
-  -webkit-mask-image: linear-gradient(to top, #000 62%, transparent 100%);
-  mask-image: linear-gradient(to top, #000 62%, transparent 100%);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  height: 26px;
+  padding: 0 var(--s-4);
+}
+
+.mp-chips {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.mp-chip {
+  flex: none;
+  padding: 1px var(--s-1-5);
+  border-radius: var(--r-pill);
+  border: 1px solid var(--stage-chip-line);
+  background: var(--stage-chip-bg);
+  color: var(--stage-fg-dim);
+  font-size: var(--t-micro-size);
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.mp-chip.is-format {
+  color: var(--stage-fg);
+  font-weight: var(--t-weight-semibold);
+  border-color: rgba(var(--amb-rgb, 255, 122, 69), 0.55);
+  background: rgba(var(--amb-rgb, 255, 122, 69), 0.16);
+}
+
+.mp-queue-pos {
+  flex: none;
+  margin-left: auto;
+  color: var(--stage-fg-faint);
+  font-size: var(--t-micro-size);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+/* ---- 底部波形：顶部渐隐，与展示区融合 ---- */
+.mp-viz {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  height: var(--mini-viz-h);
+  padding-bottom: var(--s-1);
+  -webkit-mask-image: linear-gradient(to top, #000 64%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 64%, transparent 100%);
 }
 
 .mp-viz canvas {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* ---- 空态（没有正在播放的曲目） ---- */
+.mp-stage.is-empty .mp-vinyl {
+  display: none;
+}
+
+.mp-stage.is-empty .mp-art {
+  background-image: none;
+  border: 1px dashed var(--stage-empty-ring);
+  box-shadow: none;
+  color: var(--stage-fg-dim);
+}
+
+.mp-stage.is-empty .mp-art::after {
+  display: none;
+}
+
+.mp-stage.is-empty .mp-stage-meta {
+  visibility: hidden;
+}
+
+.mp-stage.is-empty .mp-viz {
+  opacity: 0.4;
 }
 
 /* ==========================================================================
@@ -1020,6 +1315,47 @@ body.is-bare .harness {
 }
 
 /* ==========================================================================
+ * 展示区的高度兜底：窗口被拖得很矮时，先把「元信息 / 歌词行数」让出去，
+ * 别让封面把歌词和波形挤没。
+ * ========================================================================== */
+@media (max-height: 500px) {
+  .mp-stage {
+    --cover-w: clamp(104px, 34%, 140px);
+    --mini-lyric-lh: 21px;
+  }
+
+  .mp-stage-meta {
+    height: 22px;
+  }
+
+  .mp-viz {
+    height: 44px;
+  }
+}
+
+@media (max-height: 440px) {
+  .mp-stage {
+    --cover-w: clamp(96px, 32%, 128px);
+    --mini-lyric-lh: 20px;
+  }
+
+  .mp-stage-meta {
+    height: 20px;
+  }
+
+  /* 矮到这份上，波形只会变成一条多余的虚线，直接让位给封面和歌词 */
+  .mp-viz {
+    display: none;
+  }
+}
+
+@media (max-height: 370px) {
+  .mp-stage-meta {
+    display: none;
+  }
+}
+
+/* ==========================================================================
  * 降级动效
  * ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
@@ -1028,6 +1364,16 @@ body.is-bare .harness {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+
+  /* 0.01ms 的无限动画会变成高负载空转：直接关掉环境光漂移与唱片旋转 */
+  .mp-ambient,
+  .mp-vinyl {
+    animation: none !important;
+  }
+
+  .mp-lyric-track {
+    transition: none !important;
   }
 }
 

@@ -179,13 +179,33 @@
           </div>
         </div>
 
-        <!-- 大块图形区：专辑封面 + 歌手 / 专辑信息 + 底部波形特效（融合） -->
+        <!-- 展示区：环境光 + 封面（含唱片） + 滚动歌词 + 曲目元信息 + 底部波形 -->
         <div class="mp-stage" id="mp-stage">
-          <div class="mp-art" id="art"><span class="mp-art-char" id="art-char">♪</span></div>
-          <div class="mp-stage-info">
-            <div class="mp-stage-album" id="stage-album"></div>
-            <div class="mp-stage-artist" id="stage-artist"></div>
+          <div class="mp-ambient" id="ambient" aria-hidden="true"></div>
+          <div class="mp-grain" aria-hidden="true"></div>
+
+          <div class="mp-hero">
+            <div class="mp-vinyl" id="vinyl" aria-hidden="true"></div>
+            <div class="mp-art" id="art">
+              <span class="mp-art-char" id="art-char">♪</span>
+            </div>
           </div>
+
+          <!-- 滚动歌词窗：上行已唱 / 当前行高亮 / 下行待唱；无歌词降级成专辑 + 歌手 -->
+          <div class="mp-lyric" id="stage-lyric">
+            <div class="mp-lyric-track" id="stage-lyric-track"></div>
+            <div class="mp-lyric-empty" id="stage-lyric-empty">
+              <div class="mp-lyric-empty-title" id="stage-album"></div>
+              <div class="mp-lyric-empty-sub" id="stage-artist"></div>
+              <div class="mp-lyric-empty-next" id="stage-next"></div>
+            </div>
+          </div>
+
+          <div class="mp-stage-meta" id="stage-meta">
+            <div class="mp-chips" id="stage-chips"></div>
+            <div class="mp-queue-pos" id="stage-pos"></div>
+          </div>
+
           <div class="mp-viz" id="vizwrap"><canvas id="viz"></canvas></div>
         </div>
       </section>

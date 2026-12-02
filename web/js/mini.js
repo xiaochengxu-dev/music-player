@@ -70,10 +70,17 @@
   var body = document.body;
   var coverEl = document.getElementById("cover");
   var coverChar = document.getElementById("cover-char");
+  var stageEl = document.getElementById("mp-stage");
   var artEl = document.getElementById("art");
   var artChar = document.getElementById("art-char");
+  var ambientEl = document.getElementById("ambient");
+  var lyricEl = document.getElementById("stage-lyric");
+  var lyricTrackEl = document.getElementById("stage-lyric-track");
   var stageAlbumEl = document.getElementById("stage-album");
   var stageArtistEl = document.getElementById("stage-artist");
+  var chipsEl = document.getElementById("stage-chips");
+  var posEl = document.getElementById("stage-pos");
+  var nextEl = document.getElementById("stage-next");
   var titleEl = document.getElementById("t-title");
   var artistEl = document.getElementById("t-artist");
   var curEl = document.getElementById("t-cur");
@@ -324,20 +331,182 @@
     renderControls();
   }
 
+  /* =======================================================
+   * 展示区：环境光 / 封面 / 元信息 / 滚动歌词
+   * ======================================================= */
+  var trackSig = "";
+  var lyricKey = "";
+  var lyricLines = [];
+  var lyricSynced = true;
+  var lyricCur = -1;
+
+  function hexToRgbStr(hex) {
+    var v = String(hex || "").trim().replace("#", "");
+    if (v.length === 3) v = v[0] + v[0] + v[1] + v[1] + v[2] + v[2];
+    if (v.length !== 6) return "255,122,69";
+    return (
+      parseInt(v.slice(0, 2), 16) + "," +
+      parseInt(v.slice(2, 4), 16) + "," +
+      parseInt(v.slice(4, 6), 16)
+    );
+  }
+
+  /** 环境光取这张封面的主色（--cover-accent-N 与 --cover-grad-N 同一套配色）。 */
+  function applyAmbient(idx) {
+    if (!stageEl) return;
+    var cs = getComputedStyle(rootEl);
+    var hex = (cs.getPropertyValue("--cover-accent-" + idx) || "").trim();
+    stageEl.style.setProperty("--amb-rgb", hexToRgbStr(hex));
+  }
+
+  function fmtSampleRate(hz) {
+    var n = Number(hz) || 0;
+    if (!n) return "";
+    if (n % 1000 === 0) return n / 1000 + " kHz";
+    return (n / 1000).toFixed(1) + " kHz";
+  }
+
+  /** 队列里的下一首（无歌词时用来填补展示区；单曲循环 / 播完就停就不显示）。 */
+  function nextTrack() {
+    var q = view.queue || [];
+    if (!q.length) return null;
+    var i = view.queueIndex + 1;
+    if (i >= q.length) {
+      if (view.repeat !== "all" || q.length < 2) return null;
+      i = 0;
+    }
+    return repo.getTrack(q[i]);
+  }
+
+  /** 元信息 chips：格式 / 码率 / 采样率。本地曲库大多没有封面图，靠真实元数据补内容。 */
+  function renderStageMeta(t) {
+    if (!chipsEl) return;
+    if (!t) {
+      chipsEl.innerHTML = "";
+      if (posEl) posEl.textContent = "";
+      if (nextEl) nextEl.textContent = "";
+      return;
+    }
+    var parts = [];
+    var fmt = String(t.format || "").toUpperCase();
+    if (fmt) parts.push('<span class="mp-chip is-format">' + escapeHtml(fmt) + "</span>");
+    if (t.bitrate) parts.push('<span class="mp-chip">' + Math.round(t.bitrate) + " kbps</span>");
+    var sr = fmtSampleRate(t.sampleRate);
+    if (sr) parts.push('<span class="mp-chip">' + sr + "</span>");
+    chipsEl.innerHTML = parts.join("");
+
+    if (posEl) {
+      var q = view.queue || [];
+      posEl.textContent = q.length
+        ? Math.min(view.queueIndex + 1, q.length) + " / " + q.length
+        : "";
+    }
+
+    if (nextEl) {
+      var nt = nextTrack();
+      nextEl.textContent = nt ? "下一首 · " + nt.title + " — " + nt.artist : "";
+    }
+  }
+
+  /** 歌词按曲目重建一次；没有歌词降级成「专辑 + 歌手」（内置示例曲库多为纯音乐）。 */
+  function renderLyric(t) {
+    if (!lyricEl) return;
+    var key = t ? t.id : "";
+    if (key !== lyricKey) {
+      lyricKey = key;
+      lyricLines = [];
+      lyricSynced = true;
+      lyricCur = -1;
+      if (lyricTrackEl) {
+        lyricTrackEl.innerHTML = "";
+        lyricTrackEl.style.transform = "";
+      }
+
+      var lyric = t && typeof repo.getLyric === "function" ? repo.getLyric(t.id) : null;
+      var raw = (lyric && lyric.lines) || [];
+      /* 只有「有时间轴」的歌词才值得滚动；纯文本歌词退化成静态三行，别假装在跟唱 */
+      lyricSynced = !!(lyric && lyric.synced);
+      for (var i = 0; i < raw.length; i++) {
+        if (raw[i] && raw[i].text) lyricLines.push(raw[i]);
+      }
+
+      if (lyricLines.length) {
+        lyricEl.classList.remove("is-empty");
+        var html = "";
+        for (var j = 0; j < lyricLines.length; j++) {
+          html +=
+            '<div class="mp-lyric-line" data-i="' + j + '" data-t="' +
+              (lyricSynced ? Number(lyricLines[j].t) || 0 : "") + '">' +
+              escapeHtml(lyricLines[j].text) +
+            "</div>";
+        }
+        if (lyricTrackEl) lyricTrackEl.innerHTML = html;
+      } else {
+        lyricEl.classList.add("is-empty");
+        if (!t) {
+          if (stageAlbumEl) stageAlbumEl.textContent = "还没有正在播放的歌曲";
+          if (stageArtistEl) stageArtistEl.textContent = "点播放键开始 · 或选择音乐文件夹";
+        } else {
+          if (stageAlbumEl) stageAlbumEl.textContent = t.album || t.title;
+          if (stageArtistEl) stageArtistEl.textContent = t.artist || "";
+        }
+      }
+    }
+    syncLyric();
+  }
+
+  /** 当前行跟随播放进度：整块 translateY 平移，不重建 DOM（避免每帧抖）。 */
+  function syncLyric(force) {
+    if (!lyricLines.length || !lyricEl || !lyricTrackEl) return;
+    var pos = view.positionMs || 0;
+    var idx = -1;
+    if (lyricSynced) {
+      for (var i = lyricLines.length - 1; i >= 0; i--) {
+        if (pos >= (Number(lyricLines[i].t) || 0)) {
+          idx = i;
+          break;
+        }
+      }
+    }
+    if (idx === lyricCur && !force) return;
+    lyricCur = idx;
+
+    var nodes = lyricTrackEl.children;
+    for (var k = 0; k < nodes.length; k++) {
+      nodes[k].classList.toggle("is-active", k === idx);
+    }
+
+    var lh = parseFloat(getComputedStyle(lyricEl).getPropertyValue("--mini-lyric-lh")) || 24;
+    var viewH = lyricEl.clientHeight || lh * 3;
+    var anchor = idx < 0 ? 0 : idx;
+    lyricTrackEl.style.transform = "translateY(" + ((viewH - lh) / 2 - anchor * lh) + "px)";
+  }
+
   function renderTrack() {
     var t = view.track;
+    var sig = (t ? t.id : "-") + "|" + view.queueIndex + "|" + (view.queue ? view.queue.length : 0);
+    if (sig === trackSig) {
+      renderLyric(t);
+      return;
+    }
+    trackSig = sig;
+
+    if (stageEl) stageEl.classList.toggle("is-empty", !t);
+
     if (!t) {
       titleEl.textContent = "没有正在播放的歌曲";
       artistEl.textContent = "点播放键开始";
       coverChar.textContent = "♪";
       artChar.textContent = "♪";
       coverEl.style.backgroundImage = "var(--cover-empty-bg)";
-      artEl.style.backgroundImage = "var(--cover-empty-bg)";
-      stageAlbumEl.textContent = "";
-      stageArtistEl.textContent = "";
+      artEl.style.backgroundImage = "none";
+      if (stageEl) stageEl.style.removeProperty("--amb-rgb");
       mbarNow.textContent = "";
+      renderStageMeta(null);
+      renderLyric(null);
       return;
     }
+
     titleEl.textContent = t.title;
     artistEl.textContent = t.artist + " · " + t.album;
     var idx = repo.hashColorIndex(t.album || t.title);
@@ -347,9 +516,11 @@
     artEl.style.backgroundImage = grad;
     coverChar.textContent = ch;
     artChar.textContent = ch;
-    stageAlbumEl.textContent = t.album;
-    stageArtistEl.textContent = t.artist;
     mbarNow.textContent = t.title + " — " + t.artist;
+
+    applyAmbient(idx);
+    renderStageMeta(t);
+    renderLyric(t);
   }
 
   function renderProgress() {
@@ -370,6 +541,9 @@
     cPlay.setAttribute("aria-label", playing ? "暂停" : "播放");
     cPlay.innerHTML = playing ? SVG_PAUSE : SVG_PLAY;
     cPlay.disabled = !view.track;
+
+    /* 唱片只在真的在放的时候转 */
+    if (stageEl) stageEl.classList.toggle("is-playing", playing);
 
     cRepeat.classList.toggle("is-on", view.repeat !== "off");
     cRepeat.innerHTML = view.repeat === "one" ? SVG_REPEAT_ONE : SVG_REPEAT;
@@ -400,6 +574,9 @@
     if (!listBody) return;
     var q = view.queue || [];
     listCount.textContent = q.length ? q.length + " 首" : "空";
+
+    /* 队列内容变了，展示区的「下一首 / 队列位置」也得跟着走（长度可能没变） */
+    renderStageMeta(view.track);
 
     if (!q.length) {
       listBody.innerHTML = '<div class="mlist-note">队列是空的</div>';
@@ -516,6 +693,22 @@
     function () { return view.volume; }
   );
 
+  /* 点歌词行 = 跳到那一句（滚动的歌词不该只是装饰；纯文本歌词没有时间轴，不跳） */
+  if (lyricTrackEl) {
+    lyricTrackEl.addEventListener("click", function (e) {
+      var node = e.target && e.target.closest ? e.target.closest(".mp-lyric-line") : null;
+      if (!node || !node.dataset.t) return;
+      var t = Number(node.dataset.t) || 0;
+      adoptIfNeeded();
+      player.seek(t);
+    });
+  }
+
+  /* 窗口改尺寸会改歌词行高（矮窗档位换行高），重算一次歌词窗的偏移 */
+  window.addEventListener("resize", function () {
+    syncLyric(true);
+  });
+
   /* =======================================================
    * 控制
    * ======================================================= */
@@ -600,15 +793,14 @@
   var Viz = (function () {
     var canvas = document.getElementById("viz");
     var ctx = canvas ? canvas.getContext("2d") : null;
-    var BARS = 30;
+    var BARS = 44;
     var levels = new Array(BARS);
-    var peaks = new Array(BARS);
     var colAccent = "#FF7A45";
-    var colDim = "#242830";
+    var vizScale = 1;
     var w = 0;
     var h = 0;
     var seed = 1;
-    for (var i = 0; i < BARS; i++) { levels[i] = 0.05; peaks[i] = 0.05; }
+    for (var i = 0; i < BARS; i++) { levels[i] = 0.05; }
 
     function hexToRgb(hex) {
       var v = String(hex || "").trim().replace("#", "");
@@ -622,11 +814,18 @@
       return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")";
     }
 
+    /** 主题给定的整体强度（浅底压暗一档，深底满强度）。 */
+    function va(a) {
+      return Math.round(a * vizScale * 100) / 100;
+    }
+
     function readColors() {
       if (!ctx) return;
-      var cs = getComputedStyle(document.documentElement);
-      colAccent = (cs.getPropertyValue("--accent") || "#FF7A45").trim();
-      colDim = (cs.getPropertyValue("--bg-elev-4") || "#242830").trim();
+      colAccent = (getComputedStyle(document.documentElement).getPropertyValue("--accent") || "#FF7A45").trim();
+      /* 强度是展示区局部变量（浅色主题压暗），所以要从 stage 上读，不是 :root */
+      var holder = stageEl || document.documentElement;
+      var scale = parseFloat(getComputedStyle(holder).getPropertyValue("--stage-viz-scale"));
+      vizScale = isNaN(scale) || scale <= 0 ? 1 : Math.min(1.4, Math.max(0.2, scale));
     }
 
     function resize() {
@@ -651,65 +850,103 @@
       return Math.max(0.04, Math.min(1, v * roll + beat * roll));
     }
 
+    /** 没在放的时候也要有形状：一条平缓的拱形 + 呼吸，别塌成一排虚线。 */
+    function idleTarget(i) {
+      var arch = Math.sin((Math.PI * (i + 0.5)) / BARS);
+      var breathe = 0.5 + 0.5 * Math.sin(Date.now() / 1700 + i * 0.45);
+      return 0.05 + 0.13 * arch * (0.7 + 0.3 * breathe);
+    }
+
+    /** 采样成一条平滑曲线（相邻点取中点做二次贝塞尔，避免折线锯齿）。 */
+    function traceCurve(pts) {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (var k = 1; k < pts.length; k++) {
+        var mx = (pts[k - 1].x + pts[k].x) / 2;
+        var my = (pts[k - 1].y + pts[k].y) / 2;
+        ctx.quadraticCurveTo(pts[k - 1].x, pts[k - 1].y, mx, my);
+      }
+      ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+    }
+
+    /** 默认样式：一条带光晕的频谱包络（比排柱更像成品播放器，静息时也是一条好看的弧线）。 */
     function draw() {
       if (!ctx || w <= 0 || h <= 0) return;
       ctx.clearRect(0, 0, w, h);
 
-      var padX = 8;
-      var padY = 8;
-      var innerW = w - padX * 2;
+      var idle = view.status !== "playing";
+      var padX = 12;
+      var padY = 9;
+      var base = h - padY;
       var innerH = h - padY * 2;
-      var gap = 2;
-      var bw = Math.max(1.5, (innerW - gap * (BARS - 1)) / BARS);
-
+      var innerW = w - padX * 2;
+      var step = innerW / (BARS - 1);
+      var pts = [];
       for (var i = 0; i < BARS; i++) {
-        var x = padX + i * (bw + gap);
-        var lh = Math.max(2, levels[i] * innerH);
-        var y = h - padY - lh;
-
-        var g = ctx.createLinearGradient(0, h - padY, 0, y);
-        g.addColorStop(0, colAccent);
-        g.addColorStop(1, rgba(colAccent, 0.28));
-        ctx.fillStyle = g;
-        ctx.fillRect(x, y, bw, lh);
-
-        var py = h - padY - Math.max(2, peaks[i] * innerH);
-        ctx.fillStyle = rgba(colAccent, levels[i] > 0.72 ? 1 : 0.6);
-        ctx.fillRect(x, py - 1.5, bw, 1.5);
+        pts.push({ x: padX + i * step, y: base - Math.max(0.02, levels[i]) * innerH });
       }
+
+      /* 填充：底部主色 → 顶部透明 */
+      traceCurve(pts);
+      ctx.lineTo(pts[pts.length - 1].x, h);
+      ctx.lineTo(pts[0].x, h);
+      ctx.closePath();
+      var g = ctx.createLinearGradient(0, base, 0, base - innerH);
+      g.addColorStop(0, rgba(colAccent, va(idle ? 0.2 : 0.42)));
+      g.addColorStop(0.7, rgba(colAccent, va(idle ? 0.05 : 0.12)));
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.fill();
+
+      /* 顶线：带一点光晕，播放时更亮 */
+      traceCurve(pts);
+      ctx.strokeStyle = rgba(colAccent, va(idle ? 0.42 : 0.95));
+      ctx.lineWidth = 1.4;
+      ctx.shadowColor = rgba(colAccent, va(idle ? 0.16 : 0.6));
+      ctx.shadowBlur = idle ? 4 : 9;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
     }
 
+    /** 备选样式：中线对称波形。 */
     function drawWave() {
       if (!ctx || w <= 0 || h <= 0) return;
       ctx.clearRect(0, 0, w, h);
-      var padX = 8;
-      var padY = 8;
-      var innerH = h - padY * 2;
+
+      var idle = view.status !== "playing";
+      var padX = 12;
       var mid = h / 2;
-
-      ctx.strokeStyle = colAccent;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
+      var amp = (h - 16) * 0.5;
+      var innerW = w - padX * 2;
+      var step = innerW / (BARS - 1);
+      var up = [];
+      var down = [];
       for (var i = 0; i < BARS; i++) {
-        var x = padX + (i / (BARS - 1)) * (w - padX * 2);
-        var amp = levels[i] * innerH * 0.5;
-        var y = mid - (i % 2 === 0 ? amp : -amp);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        var x = padX + i * step;
+        var v = Math.max(0.02, levels[i]);
+        up.push({ x: x, y: mid - v * amp });
+        down.push({ x: x, y: mid + v * amp });
       }
+
+      ctx.strokeStyle = rgba(colAccent, va(idle ? 0.45 : 0.9));
+      ctx.lineWidth = 1.4;
+      ctx.shadowColor = rgba(colAccent, va(idle ? 0.2 : 0.55));
+      ctx.shadowBlur = idle ? 4 : 8;
+
+      traceCurve(up);
+      ctx.stroke();
+      traceCurve(down);
       ctx.stroke();
 
-      ctx.globalAlpha = 0.22;
-      ctx.beginPath();
-      for (var k = 0; k < BARS; k++) {
-        var x2 = padX + (k / (BARS - 1)) * (w - padX * 2);
-        var amp2 = levels[BARS - 1 - k] * innerH * 0.5;
-        var y2 = mid + (k % 2 === 0 ? amp2 : -amp2);
-        if (k === 0) ctx.moveTo(x2, y2);
-        else ctx.lineTo(x2, y2);
-      }
-      ctx.stroke();
+      ctx.globalAlpha = 0.16;
+      traceCurve(up);
+      ctx.lineTo(down[down.length - 1].x, down[down.length - 1].y);
+      for (var k = BARS - 1; k >= 0; k--) ctx.lineTo(down[k].x, down[k].y);
+      ctx.closePath();
+      ctx.fillStyle = rgba(colAccent, va(0.5));
+      ctx.fill();
       ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
     }
 
     function frame() {
@@ -721,9 +958,8 @@
       seed = hashSeed(view.track ? view.track.id : "x");
 
       for (var i = 0; i < BARS; i++) {
-        var tg = playing ? target(i, pos) : 0.05 + 0.02 * Math.sin(Date.now() / 900 + i * 0.6);
-        levels[i] += (tg - levels[i]) * (playing ? 0.34 : 0.1);
-        peaks[i] = Math.max(peaks[i] - 0.006, levels[i]);
+        var tg = playing ? target(i, pos) : idleTarget(i);
+        levels[i] += (tg - levels[i]) * (playing ? 0.34 : 0.12);
       }
 
       if (prefs.viz === "wave") drawWave();
