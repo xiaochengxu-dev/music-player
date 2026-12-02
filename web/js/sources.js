@@ -185,6 +185,9 @@
   }
 
   function normalize(raw, source, name) {
+    var cover = String(raw.coverUrl || "");
+    // 播放页是 https：封面统一升级成 https，否则会被当混合内容拦掉
+    if (/^http:\/\//i.test(cover)) cover = cover.replace(/^http:\/\//i, "https://");
     return {
       id: trackId(source, raw.sourceId),
       source: source,
@@ -194,7 +197,7 @@
       artist: raw.artist || "",
       album: raw.album || "",
       durationMs: raw.durationMs || 0,
-      coverUrl: raw.coverUrl || "",
+      coverUrl: cover,
       quality: raw.quality || "",
       previewOnly: !!raw.previewOnly
     };

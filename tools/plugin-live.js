@@ -92,6 +92,17 @@ vm.runInContext(fs.readFileSync(path.join(WEB, "js/plugins.js"), "utf8"), sandbo
   }
   console.log("\n插件：" + hit.name + " v" + hit.version + "（" + hit.origin + "）状态=" + hit.status);
 
+  // 需要配置的插件（如引擎地址）：用环境变量喂进去
+  var cfgRaw = process.env.XPLAYER_PLUGIN_CONFIG;
+  if (cfgRaw) {
+    try {
+      await P.configure(pluginId, JSON.parse(cfgRaw));
+      console.log("已写入配置：" + cfgRaw);
+    } catch (e) {
+      console.error("写配置失败：" + (e && e.message));
+    }
+  }
+
   await P.confirm(pluginId);
   let st = P.list().filter((p) => p.id === pluginId)[0];
   console.log("确认后状态：" + st.status + (st.error ? " / " + st.error : ""));

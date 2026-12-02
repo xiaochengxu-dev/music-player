@@ -107,6 +107,13 @@
       return '<div class="' + classes + '" aria-hidden="true"></div>';
     }
 
+    // 在线曲目的真实封面（http 已在 sources.js 里升级成 https）
+    if (o.url) {
+      return '<div class="' + classes + ' cover-img-box">' +
+        '<img class="cover-img" src="' + escapeHtml(o.url) + '" alt="" loading="lazy" onerror="this.remove()">' +
+        "</div>";
+    }
+
     if (o.mosaic && o.mosaic.length) {
       var cells = "";
       for (var i = 0; i < 4; i++) {
@@ -1549,17 +1556,27 @@
           return;
         }
         box.innerHTML = r.tracks.map(function (t, i) {
-          var badge = t.previewOnly ? '<span class="online-badge">试听</span> ' : "";
-          return '<div class="online-row' + (t.previewOnly ? " is-preview" : "") + '" data-i="' + i + '">' +
+          var badge = t.previewOnly ? '<span class="online-badge">试听</span>' : "";
+          var cover = t.coverUrl
+            ? '<img class="online-cover" src="' + escapeHtml(t.coverUrl) + '" alt="" loading="lazy" ' +
+              'onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-fb\')">'
+            : "";
+          var meta = [t.artist || "未知艺术家", t.album].filter(Boolean).join(" · ");
+          var quality = (t.quality && !/^mp3$|^preview$/i.test(t.quality))
+            ? '<span class="online-q">' + escapeHtml(t.quality) + "</span>" : "";
+          return '<div class="online-row' + (t.previewOnly ? " is-preview" : "") +
+            (t.coverUrl ? "" : " is-fb") + '" data-i="' + i + '">' +
+            '<span class="online-cover-wrap">' + cover + '<span class="online-cover-fb">♪</span></span>' +
             '<div class="online-main">' +
             '<div class="online-title">' + badge + escapeHtml(t.title) + "</div>" +
-            '<div class="online-sub">' + escapeHtml(t.artist || "—") + " · " +
-            escapeHtml(t.album || "—") + " · " + escapeHtml(t.sourceName) + "</div></div>" +
+            '<div class="online-sub">' + escapeHtml(meta) + "</div>" +
+            '<div class="online-tags"><span class="online-src">' + escapeHtml(t.sourceName) + "</span>" + quality + "</div>" +
+            "</div>" +
             '<div class="online-acts">' +
             '<button type="button" class="btn btn-sm" data-online-act="queue" title="加入队列">＋</button>' +
             '<button type="button" class="btn btn-sm" data-online-act="menu" title="更多">⋯</button>' +
             "</div>" +
-            '<div class="online-dur">' + formatDuration(t.durationMs) + "</div></div>";
+            '<div class="online-dur">' + (t.durationMs ? formatDuration(t.durationMs) : "—") + "</div></div>";
         }).join("");
         Array.prototype.forEach.call(box.querySelectorAll(".online-row"), function (row) {
           var track = r.tracks[Number(row.getAttribute("data-i"))];
@@ -1868,7 +1885,7 @@
     var leftHtml =
       '<div class="now-left">' +
       '<div class="now-cover-frame">' +
-      (track ? coverBox({ key: track.coverId || track.album, label: track.album, hasArt: Boolean(track.coverId) }) : coverBox({ key: "empty", label: "♪" })) +
+      (track ? coverBox({ key: track.coverId || track.album, label: track.album, hasArt: Boolean(track.coverId), url: track.coverUrl || '' }) : coverBox({ key: "empty", label: "♪" })) +
       "</div>" +
       '<div class="now-meta">' +
       '<h1 class="now-title">' + escapeHtml(track ? track.title : "未在播放") + "</h1>" +
@@ -3026,7 +3043,7 @@
       '<div class="pb-left">' +
       '<div class="pb-cover-wrap">' +
       '<button type="button" class="pb-cover-btn js-goto-now" title="打开正在播放" aria-label="打开正在播放">' +
-      coverBox({ key: track.coverId || track.album, label: track.album, hasArt: Boolean(track.coverId), small: true }) +
+      coverBox({ key: track.coverId || track.album, label: track.album, hasArt: Boolean(track.coverId), url: track.coverUrl || '', small: true }) +
       "</button>" +
       '<div class="pb-eq-under">' +
       (st.status === "playing"
