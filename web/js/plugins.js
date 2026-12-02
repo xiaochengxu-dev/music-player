@@ -63,6 +63,33 @@
     try { global.localStorage.setItem(CONFIG_KEY + id, JSON.stringify(cfg || {})); } catch (e) {}
   }
 
+  /** config[] 里声明的默认值（schema 见 docs/插件系统设计方案.md §3.4）。 */
+  function defaultsOf(meta) {
+    var out = {};
+    var list = (meta && Array.isArray(meta.config)) ? meta.config : [];
+    list.forEach(function (f) {
+      if (!f || !f.key) return;
+      if (f.default === undefined || f.default === null) return;
+      out[f.key] = f.default;
+    });
+    return out;
+  }
+
+  /**
+   * 实际生效的配置 = 声明的默认值 ⊕ 用户保存值。
+   * 保存值是空串视为「没填」，让默认值补上；其余值（含 false）以保存值为准。
+   */
+  function mergedConfig(meta) {
+    var cfg = defaultsOf(meta);
+    var saved = configOf(meta && meta.id);
+    Object.keys(saved).forEach(function (k) {
+      var v = saved[k];
+      if (v === undefined || v === null || v === "") return;
+      cfg[k] = v;
+    });
+    return cfg;
+  }
+
   function emit() {
     var list = api.list();
     listeners.forEach(function (fn) {
@@ -147,7 +174,7 @@
   }
 
   function missingConfig(meta) {
-    var cfg = configOf(meta.id);
+    var cfg = mergedConfig(meta);
     return (meta.config || []).filter(function (f) {
       return f && f.required && (cfg[f.key] === undefined || cfg[f.key] === "");
     });
@@ -291,7 +318,7 @@
 
     return approveHosts(e.meta).then(function (r) {
       if (!r.ok) return r;
-      return approveConfigHosts(e.meta, configOf(id));
+      return approveConfigHosts(e.meta, mergedConfig(e.meta));
     }).then(function (r) {
       if (!r.ok) {
         setStatus(id, "host-denied", r.reason);
@@ -336,7 +363,7 @@
       ? global.XPlayerSources.__ctx(id)
       : null;
     if (!base) throw err("EUNSUPPORTED", "音源运行时未加载（sources.js）");
-    base.config = configOf(id);
+    base.config = mergedConfig(meta);
     base.unofficial = !!meta.unofficial;
     return base;
   }
@@ -488,7 +515,7 @@
           capabilities: (e.meta && e.meta.capabilities) || [],
           hosts: (e.meta && e.meta.hosts) || [],
           config: (e.meta && e.meta.config) || [],
-          configValues: e.meta ? configOf(id) : {},
+          configValues: e.meta ? mergedConfig(e.meta) : {},
           autoDiscover: (e.meta && e.meta.autoDiscover) || null,
           missingConfig: e.meta ? missingConfig(e.meta).map(function (f) { return f.key; }) : [],
           fingerprint: e.fingerprint || "",
@@ -590,19 +617,27 @@
     configure: function (id, values) {
       var e = entries[id];
       if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
+      var before = JSON.stringify(configOf(id));
       saveConfig(id, values || {});
+      var changed = before !== JSON.stringify(configOf(id));
       // 保存后先确保「配置里的地址」已获主机授权，再决定是否（重新）加载
-      return approveConfigHosts(e.meta, configOf(id)).then(function (r) {
+      return approveConfigHosts(e.meta, mergedConfig(e.meta)).then(function (r) {
         if (!r.ok) {
           setStatus(id, "host-denied", r.reason);
           emit();
           return false;
         }
-        if (e.status === "need-config" || e.status === "host-denied" || e.status === "pending-load") {
+        // 运行中的插件 ctx.config 是加载时拍的快照：配置变了必须重载，
+        // 否则界面显示「已保存」但搜索/解析还在用旧地址。
+        // need-confirm / invalid 例外：插件文件变了必须先让用户确认，不能借保存配置绕过。
+        var blocked = e.status === "need-confirm" || e.status === "invalid";
+        var needsReload = !blocked && e.enabled && (changed ||
+          e.status === "need-config" || e.status === "host-denied" || e.status === "pending-load");
+        if (needsReload) {
           return load(id).then(function () { return true; });
         }
         if (e.behavior && e.spec && typeof e.spec.configChanged === "function") {
-          return Promise.resolve(e.spec.configChanged(configOf(id))).then(function () { return true; }, function () { return true; });
+          return Promise.resolve(e.spec.configChanged(mergedConfig(e.meta))).then(function () { return true; }, function () { return true; });
         }
         return true;
       });
@@ -613,7 +648,7 @@
       if (!e || !e.spec || typeof e.spec.test !== "function") {
         return Promise.resolve({ ok: false, message: "该插件没有提供测试" });
       }
-      return withTimeout(Promise.resolve(e.spec.test(configOf(id))), 8000)
+      return withTimeout(Promise.resolve(e.spec.test(mergedConfig(e.meta))), 8000)
         .catch(function (ex) { return { ok: false, message: (ex && ex.message) || String(ex) }; });
     },
 

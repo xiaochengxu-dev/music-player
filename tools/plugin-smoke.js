@@ -118,6 +118,8 @@ vm.runInContext(fs.readFileSync(path.join(WEB, "js/plugins.js"), "utf8"), sandbo
 
   const hello = byId("hello");
   check("hello 被发现且校验通过", !!hello && hello.status === "disabled", hello ? hello.status : "missing");
+  check("config 默认值参与合并（hello.greeting）", !!hello && hello.configValues && hello.configValues.greeting === "你好",
+    hello ? JSON.stringify(hello.configValues) : "missing");
   const sub = byId("subsonic");
   check("subsonic 作为内置插件被发现", !!sub && sub.origin === "builtin", sub ? sub.origin + "/" + sub.status : "missing");
   const ne = byId("netease");
@@ -141,6 +143,15 @@ vm.runInContext(fs.readFileSync(path.join(WEB, "js/plugins.js"), "utf8"), sandbo
 
   const t = await P.test("hello");
   check("test() 可用", !!(t && t.ok), JSON.stringify(t));
+
+  // 保存配置后必须立刻生效（重载插件），不能等重启
+  await P.configure("hello", { greeting: "再见" });
+  const res3 = await S.search("测试", { limit: 1 });
+  check("保存配置后插件立即生效", !!(res3.tracks[0] && res3.tracks[0].title.indexOf("再见") === 0),
+    res3.tracks[0] ? res3.tracks[0].title : "no track");
+  await P.configure("hello", {});
+  const t2 = await P.test("hello");
+  check("清空保存值后回落到 default", !!(t2 && /你好/.test(t2.message)), JSON.stringify(t2));
 
   // 需要必填配置的插件：确认后应停在 need-config，而不是硬加载
   await P.confirm("subsonic");

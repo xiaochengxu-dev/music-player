@@ -4491,7 +4491,15 @@
               var row = box.querySelector('[data-plg-row="' + id + '"]');
               var input = row ? row.querySelector('[data-plg-field="baseUrl"]') : null;
               if (input) input.value = base;
-              return P.configure(id, { baseUrl: base }).then(function () {
+              // 只改地址，别把已经填好的其它字段（如搜索源）一起覆盖掉
+              var vals = {};
+              if (row) {
+                Array.prototype.forEach.call(row.querySelectorAll("[data-plg-field]"), function (inp) {
+                  vals[inp.getAttribute("data-plg-field")] = inp.type === "checkbox" ? inp.checked : inp.value;
+                });
+              }
+              vals.baseUrl = base;
+              return P.configure(id, vals).then(function () {
                 btn.disabled = false;
                 btn.textContent = "自动查找";
                 toast("找到引擎：" + base, { type: "success" });
