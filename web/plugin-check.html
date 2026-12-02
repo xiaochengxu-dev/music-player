@@ -123,7 +123,17 @@
     rows.push('<div class="mono">id=' + esc(p.id) + " · v" + esc(p.version || "?") + " · api=" + esc(String(p.api)) +
       " · 指纹=" + esc(p.fingerprint || "—") + "</div>");
     if (p.capabilities && p.capabilities.length) rows.push('<div class="mono">能力：' + esc(p.capabilities.join(", ")) + "</div>");
-    if (p.hosts && p.hosts.length) rows.push('<div class="mono">联网域名：' + esc(p.hosts.join(", ")) + "</div>");
+    if (p.hosts && p.hosts.length) {
+      var approved = ((host && host.state && host.state.info && host.state.info.net_hosts) || []).map(function (h) { return h.host; });
+      var marks = p.hosts.map(function (h) {
+        var bare = String(h).replace(/^\*\./, "");
+        var ok = approved.some(function (a) {
+          return a === h || a === bare || a.slice(-(bare.length + 1)) === "." + bare;
+        });
+        return h + (ok ? " ✓" : " ·待授权");
+      });
+      rows.push('<div class="mono">联网域名：' + esc(marks.join("　")) + "</div>");
+    }
     if (p.missingConfig && p.missingConfig.length) rows.push('<div class="mono">缺配置：' + esc(p.missingConfig.join(", ")) + "</div>");
     if (p.error) rows.push('<div class="mono" style="color:var(--danger)">错误：' + esc(p.error) + "</div>");
     if (p.notice) rows.push('<div class="mono" style="color:var(--warn)">提示：' + esc(p.notice) + "</div>");
@@ -141,14 +151,20 @@
     var grants = (st.info && st.info.dirs) || [];
     var own = grants.filter(function (g) { return g.source === "own"; })[0];
     var hasList = !!(host && host.has && host.has("fs.list"));
+    var netHosts = (st.info && st.info.net_hosts) || [];
+    var hostText = netHosts.length
+      ? netHosts.map(function (h) { return h.host + (h.port ? ":" + h.port : "") + "(" + h.scheme + ")"; }).join(", ")
+      : "（无运行时批准的主机）";
 
     kv($("env"), {
       "运行环境": st.kind || "unknown",
       "壳版本": st.shellVersion || "—",
       "桥版本": st.bridgeVersion || "—",
       "net.fetch": (host && host.has && host.has("net.fetch")) ? "可用" : "不可用",
-      "私有目录": own ? own.grant_id + "（" + own.mode + "）" : "没有 own 授权",
+      "net.download": (host && host.has && host.has("net.download")) ? "可用" : "不可用",
+      "私有目录": own ? own.grant_id.slice(0, 16) + "…（" + own.mode + "）" : "没有 own 授权",
       "plugins 目录": hasList && own ? "可扫描" : "无法扫描（缺 fs.list 或无授权）",
+      "已批准主机": hostText,
       "已批准能力": (st.caps || []).map(function (c) { return c.name; }).join(", ") || "—"
     });
 
