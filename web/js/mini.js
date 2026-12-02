@@ -58,6 +58,18 @@
   if (params.get("theme")) prefs.theme = params.get("theme");
   if (params.get("skin")) prefs.skin = params.get("skin");
 
+  /* 主题/换皮以 XPlayerPrefs 为准（完整界面 / 迷你页 / 歌词窗共用一份）：
+   * 迷你页旧键继续存档位等，只把 theme/skin 交给统一偏好，避免「迷你变白、大界面还黑」。 */
+  if (window.XPlayerPrefs) {
+    var sharedLook = window.XPlayerPrefs.get();
+    prefs.theme = sharedLook.theme;
+    prefs.skin = sharedLook.skin;
+    window.XPlayerPrefs.onChange(function (p) {
+      if (p.theme !== prefs.theme) applyTheme(p.theme);
+      if (p.skin !== prefs.skin) applySkin(p.skin);
+    });
+  }
+
   function savePrefs() {
     try { localStorage.setItem(LS_KEY, JSON.stringify(prefs)); } catch (e) { /* noop */ }
   }
@@ -759,6 +771,21 @@
     }
   }
 
+  /** 主题/换皮的唯一提交路径：本地生效 + 迷你页旧键 + 统一偏好（会广播给其它窗口）。 */
+  function commitTheme(theme) {
+    applyTheme(theme);
+    savePrefs();
+    broadcastPrefs();
+    if (window.XPlayerPrefs) window.XPlayerPrefs.setTheme(theme);
+  }
+
+  function commitSkin(skin) {
+    applySkin(skin);
+    savePrefs();
+    broadcastPrefs();
+    if (window.XPlayerPrefs) window.XPlayerPrefs.setSkin(skin);
+  }
+
   function syncSeg(container, value) {
     if (!container) return;
     var btns = container.querySelectorAll(".seg-btn");
@@ -768,16 +795,12 @@
   }
 
   btnTheme.addEventListener("click", function () {
-    applyTheme(prefs.theme === "dark" ? "light" : "dark");
-    savePrefs();
-    broadcastPrefs();
+    commitTheme(prefs.theme === "dark" ? "light" : "dark");
   });
 
   btnSkin.addEventListener("click", function () {
     var idx = SKINS.findIndex(function (s) { return s.id === prefs.skin; });
-    applySkin(SKINS[(idx + 1) % SKINS.length].id);
-    savePrefs();
-    broadcastPrefs();
+    commitSkin(SKINS[(idx + 1) % SKINS.length].id);
   });
 
   btnPin.addEventListener("click", function () {
@@ -1208,9 +1231,7 @@
       b.dataset.val = t.id;
       b.textContent = t.label;
       b.addEventListener("click", function () {
-        applyTheme(t.id);
-        savePrefs();
-        broadcastPrefs();
+        commitTheme(t.id);
       });
       segTheme.appendChild(b);
     });
@@ -1222,9 +1243,7 @@
       b.dataset.val = s.id;
       b.innerHTML = '<span class="seg-dot" style="background:' + s.color + '"></span>' + s.label;
       b.addEventListener("click", function () {
-        applySkin(s.id);
-        savePrefs();
-        broadcastPrefs();
+        commitSkin(s.id);
       });
       segSkin.appendChild(b);
     });

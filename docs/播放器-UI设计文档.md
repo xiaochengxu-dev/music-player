@@ -82,7 +82,8 @@ web/
 | `--warn` | `#FFB020` | 目录失效 |
 | `--danger` | `#FF5C5C` | 删除 / 错误 |
 
-浅色主题留到二期，但**所有颜色必须走变量**，不许写死。
+浅色主题已落地（`tokens.css` 的 `[data-theme="light"]` + `web/js/prefs.js`）；
+**所有颜色必须走变量**，不许写死；封面上的字固定用 `--cover-fg`（封面渐变恒为深色，不随主题翻转）。
 
 ### 字体
 
@@ -313,6 +314,12 @@ web/
 | `Toast` | 成功 / 失败 / 带撤销 |
 | `EmptyState` | 图标 + 一句说明 + 一个主操作 |
 
+**实现落点（2026-12-02 起）**：`CoverImage` / `AlbumCard` / `ArtistCard` / 卡片网格 / 悬浮播放钮 已收进共享组件层
+`web/js/ui.js`（`window.XPlayerUI`：`icon / cover / card / bindCards`）+ `web/css/ui.css`；
+完整界面与迷你播放器共用同一份实现，页面里不许再拼卡片 HTML。
+主题 / 换皮统一走 `web/js/prefs.js`（`window.XPlayerPrefs`，存储键 `xplayer.prefs`），三页共享、跨窗口同步。
+`node tools/check-ui-hooks.js` 会守住「唯一实现」这条线。
+
 ---
 
 ## 8. 数据契约（`mock.js` 按这个造）
@@ -412,7 +419,6 @@ PlayerState = {
 - ❌ 不接真实音频 / 不做音频解码
 - ❌ 不实现文件扫描、不调 `window.__XSHELL__`
 - ❌ 不引入 npm / 打包器 / 框架（后续由引擎 session 迁移到 Leptos 时再拆分组件）
-- ❌ 不做明暗主题切换（token 留好，二期再做）
 - ❌ 不做移动端适配（二期）
 
 ---

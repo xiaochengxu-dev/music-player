@@ -24,6 +24,7 @@ function check(name, ok, extra) {
 
 const app = read("js/app.js");
 const ui = read("js/ui.js");
+const prefs = read("js/prefs.js");
 const appCss = read("css/app.css");
 const uiCss = read("css/ui.css");
 const library = read("js/library.js");
@@ -104,6 +105,13 @@ check("组件层：卡片样式只在 ui.css", uiCss.includes(".album-card {") &
 check("组件层：封面样式只在 ui.css", /^\.cover-box \{/m.test(uiCss) && !/^\.cover-box \{/m.test(appCss));
 check("组件层：FAB 只有一套", uiCss.includes(".card-play-fab") && !uiCss.includes(".album-play-fab") && !appCss.includes(".album-play-fab"));
 check("组件层：页面不再自带卡片样式", !appCss.includes(".artist-card {") && !appCss.includes(".album-cover-wrap {"));
+
+/* 主题 / 换皮：三页共用 XPlayerPrefs，任何页面都不许再自己存一份 theme/skin。 */
+check("偏好层：统一存储键", prefs.includes('"xplayer.prefs"') && prefs.includes("XPlayerPrefs"));
+check("偏好层：三页接入", read("index.html").includes('js/prefs.js') && read("mini.html").includes('js/prefs.js'));
+check("主题：主界面可切换", app.includes('id="select-theme"') && app.includes("XPlayerPrefs.setTheme"));
+check("主题：迷你页跟随统一偏好", read("js/mini.js").includes("XPlayerPrefs.get()") && read("js/mini.js").includes("XPlayerPrefs.setTheme"));
+check("主题：切页不闪（head 预加载）", /<head>[\s\S]*js\/prefs\.js[\s\S]*<\/head>/.test(read("index.html")));
 
 check("不再有 app.online.detail 内存态", !app.includes("app.online.detail"));
 

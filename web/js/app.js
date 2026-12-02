@@ -3760,6 +3760,26 @@
     }
   }
 
+  /* 外观偏好（主题 / 换皮）统一走 XPlayerPrefs；不可用时退回深色 + 琥珀 */
+  var SKIN_LABELS = [
+    ["amber", "琥珀"],
+    ["jade", "青翠"],
+    ["azure", "湛蓝"],
+    ["violet", "紫罗兰"],
+    ["crimson", "绯红"]
+  ];
+
+  function currentTheme() {
+    return window.XPlayerPrefs ? window.XPlayerPrefs.get().theme : "dark";
+  }
+
+  function skinOptions() {
+    var cur = window.XPlayerPrefs ? window.XPlayerPrefs.get().skin : "amber";
+    return SKIN_LABELS.map(function (s) {
+      return '<option value="' + s[0] + '"' + (s[0] === cur ? " selected" : "") + ">" + s[1] + "</option>";
+    }).join("");
+  }
+
   function renderSettingsView() {
     setTopbarTitle("设置");
     var libSupported = !!(window.XPlayerLibrary && window.XPlayerLibrary.supported);
@@ -3845,8 +3865,11 @@
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">外观</h2></div>' +
       '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">主题</span>' +
-      '<span class="settings-row-desc">浅色主题将在二期提供</span></div>' +
-      '<select class="select-input" id="select-theme"><option value="dark">深色</option><option value="light" disabled>浅色（即将推出）</option></select></div>' +
+      '<span class="settings-row-desc">深色 / 浅色，和迷你播放器共用一份偏好</span></div>' +
+      '<select class="select-input" id="select-theme"><option value="dark"' + (currentTheme() === "dark" ? " selected" : "") + '>深色</option><option value="light"' + (currentTheme() === "light" ? " selected" : "") + '>浅色</option></select></div>' +
+      '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">换皮</span>' +
+      '<span class="settings-row-desc">只换主色，不影响信息层级</span></div>' +
+      '<select class="select-input" id="select-skin">' + skinOptions() + "</select></div>" +
       '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">列表密度</span>' +
       '<span class="settings-row-desc">影响曲库列表的行高</span></div>' +
       '<select class="select-input" id="select-density"><option value="comfortable"' + (prefs.density === "comfortable" ? " selected" : "") + ">舒适</option><option value=\"compact\"" + (prefs.density === "compact" ? " selected" : "") + ">紧凑</option></select></div>" +
@@ -4571,6 +4594,20 @@
   }
 
   function bindSettings() {
+    var themeSel = $("#select-theme");
+    if (themeSel && window.XPlayerPrefs) {
+      themeSel.addEventListener("change", function () {
+        window.XPlayerPrefs.setTheme(themeSel.value);
+        toast(themeSel.value === "light" ? "已切到浅色主题" : "已切到深色主题", { type: "success" });
+      });
+    }
+    var skinSel = $("#select-skin");
+    if (skinSel && window.XPlayerPrefs) {
+      skinSel.addEventListener("change", function () {
+        window.XPlayerPrefs.setSkin(skinSel.value);
+      });
+    }
+
     viewHost.querySelectorAll(".toggle").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var key = btn.dataset.pref;

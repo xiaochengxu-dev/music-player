@@ -55,6 +55,7 @@ const CORE = [
   "./css/app.css",
   "./css/mini.css",
   "./js/mock.js",
+  "./js/prefs.js",
   "./js/ui.js",
   "./js/library.js",
   "./js/host.js",

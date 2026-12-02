@@ -54,6 +54,9 @@
   --cover-accent-4: #CF6674;
   --cover-accent-5: #7EA368;
   --cover-empty-bg: #1B1E24;
+  /* 封面上的字固定白色：封面渐变恒为深色棚拍色，白天主题也不许翻成黑字 */
+  --cover-fg: #FFFFFF;
+  --cover-fg-dim: rgba(255, 255, 255, 0.62);
 
   /* Desktop Lyrics Overlay Tokens */
   --overlay-pill-bg: rgba(11, 12, 14, 0.84);
@@ -255,7 +258,7 @@
 
   --text-1: #171A1F;
   --text-2: #59616F;
-  --text-3: #98A1AE;
+  --text-3: #66707F;
   --text-on-accent: #FFFFFF;
   --text-pure: #000000;
 
