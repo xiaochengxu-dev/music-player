@@ -234,6 +234,14 @@
   <script src="js/mock.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/host.js"></script>
+  <!-- 迷你播放器就是**应用主窗口本身**，播放引擎在它自己这一页里跑（不是遥控大界面）。
+       所以它必须装和大界面同一套在线运行时：少了这一层，`mock.js` 解析在线曲目时拿不到
+       `XPlayerSources`，点试听只会弹「当前环境没有在线音源运行时」；缓存层（cache.js）缺了，
+       已下载 / 已缓存的曲目也会被当成"没本地文件"重新联网。
+       顺序不能动：host.js → sources.js（加载即抓 XPlayerHost 快照）→ cache.js → plugins.js（要用 sources 的 ctx）。 -->
+  <script src="js/sources.js"></script>
+  <script src="js/cache.js"></script>
+  <script src="js/plugins.js"></script>
   <script src="js/library.js"></script>
   <script src="js/mini.js"></script>
   <!-- 迷你窗可能在壳里直接启动（启动偏好 = 迷你，或「记住上次」且上次停在迷你；

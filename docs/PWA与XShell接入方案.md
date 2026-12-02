@@ -269,7 +269,11 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 - 拖拽 / 边缘改尺寸 / 最小化直接走 `win.chrome`（`start_drag` / `start_resize` / `hide_to_tray`），
   和完整界面同一套原生手感；
 - 桌面歌词浮层现在由**主窗口**创建（迷你播放器就是主窗），`ev.publish` 的状态也由它推；
-  播放器只在存在浮层时广播（用 `win.list` 维护计数），避免空转撞壳的 30 次/秒限流。
+  播放器只在存在浮层时广播（用 `win.list` 维护计数），避免空转撞壳的 30 次/秒限流；
+- **运行时与大界面同一套**：`mini.html` 也引 `sources.js` / `cache.js` / `plugins.js`（顺序 host → sources → cache → plugins）。
+  迷你播放器就是主窗口，在线曲目的解析和 `<audio>` 播放都在这一页里跑，缺了这层 `mock.js` 的
+  `resolveOnline` 只能报「当前环境没有在线音源运行时」（试听点不动），入库/试听缓存也不会命中。
+  `tools/check-ui-hooks.js` 里有对应门禁：迷你页必须装配这三个脚本，且顺序不能乱。
 
 ### 3.11 桌面歌词浮层（win.create + ev.publish）
 
