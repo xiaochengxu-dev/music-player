@@ -227,12 +227,13 @@
 
   /**
    * 多源并发搜索。
-   * @returns {Promise<{tracks: Array, errors: Array}>} —— 单源失败只进 errors，不拖垮整体。
+   * 插件可以返回数组（只给歌曲，向后兼容）或对象 { tracks, albums, artists, playlists }。
+   * @returns {Promise<{tracks, albums, artists, playlists, errors}>} 单源失败只进 errors。
    */
   function search(query, opts) {
     opts = opts || {};
     var q = String(query || "").trim();
-    if (!q) return Promise.resolve({ tracks: [], errors: [] });
+    if (!q) return Promise.resolve({ tracks: [], albums: [], artists: [], playlists: [], errors: [] });
     if (!hasNet()) {
       return Promise.reject(makeError("EUNSUPPORTED", "当前宿主没有 net.fetch（需要 XShell v0.3 且已批准 net.fetch）"));
     }
@@ -240,11 +241,13 @@
     var perSource = opts.timeoutMs || 2500;
     var limit = opts.limit || 30;
 
+    var empty = function () { return { tracks: [], albums: [], artists: [], playlists: [] }; };
+
     var jobs = ids.map(function (id) {
       var e = entries[id];
       var adapter = adapterOf(id);
       if (!adapter || typeof adapter.search !== "function") {
-        return Promise.resolve({ tracks: [], error: null });
+        return Promise.resolve({ id: id, name: e ? e.name : id, data: empty(), error: null });
       }
       var run;
       try {
@@ -252,12 +255,24 @@
       } catch (err) {
         run = Promise.reject(err);
       }
-      return withTimeout(run, perSource, e.name).then(function (items) {
-        var out = (items || []).map(function (t) { return normalize(t, id, e.name); });
-        return { tracks: out, error: null };
+      return withTimeout(run, perSource, e.name).then(function (out) {
+        var obj = out && !Array.isArray(out) ? out : { tracks: out || [] };
+        return {
+          id: id,
+          name: e.name,
+          data: {
+            tracks: (obj.tracks || []).map(function (t) { return normalize(t, id, e.name); }),
+            albums: (obj.albums || []).map(function (a) { return asAlbum(a, id, e.name); }).filter(Boolean),
+            artists: (obj.artists || []).map(function (a) { return asArtist(a, id, e.name); }).filter(Boolean),
+            playlists: (obj.playlists || []).map(function (a) { return asPlaylist(a, id, e.name); }).filter(Boolean)
+          },
+          error: null
+        };
       }, function (err) {
         return {
-          tracks: [],
+          id: id,
+          name: e.name,
+          data: empty(),
           error: {
             source: id,
             name: e.name,
@@ -269,13 +284,15 @@
     });
 
     return Promise.all(jobs).then(function (results) {
-      var tracks = [];
-      var errors = [];
+      var out = { tracks: [], albums: [], artists: [], playlists: [], errors: [] };
       results.forEach(function (r) {
-        if (r.tracks && r.tracks.length) tracks = tracks.concat(r.tracks);
-        if (r.error) errors.push(r.error);
+        out.tracks = out.tracks.concat(r.data.tracks);
+        out.albums = out.albums.concat(r.data.albums);
+        out.artists = out.artists.concat(r.data.artists);
+        out.playlists = out.playlists.concat(r.data.playlists);
+        if (r.error) out.errors.push(r.error);
       });
-      return { tracks: tracks, errors: errors };
+      return out;
     });
   }
 

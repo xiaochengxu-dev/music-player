@@ -63,10 +63,45 @@ XPlayerPlugins.define({
         var limit = Math.min(Number(opts && opts.limit) || 30, 100);
         var data = await ctx.json(api("search3.view",
           "query=" + encodeURIComponent(q) +
-          "&songCount=" + limit + "&albumCount=0&artistCount=0&songOffset=0"));
+          "&songCount=" + limit + "&songOffset=0&albumCount=20&artistCount=10"));
         var res = unwrap(data);
-        var songs = (res.searchResult3 && res.searchResult3.song) || [];
-        return (Array.isArray(songs) ? songs : [songs]).map(toTrack);
+        var r3 = res.searchResult3 || {};
+        var arr = function (v) { return v ? (Array.isArray(v) ? v : [v]) : []; };
+
+        // Subsonic 没有"歌单搜索"，用 getPlaylists 按名字过滤（个人库通常不多）
+        var playlists = [];
+        try {
+          var pd = await ctx.json(api("getPlaylists.view", ""));
+          var pr = unwrap(pd);
+          var all = arr(pr.playlists && pr.playlists.playlist);
+          var needle = String(q).toLowerCase();
+          playlists = all.filter(function (p) {
+            return String(p.name || "").toLowerCase().indexOf(needle) !== -1;
+          }).slice(0, 10);
+        } catch (e) { playlists = []; }
+
+        return {
+          tracks: arr(r3.song).map(toTrack),
+          albums: arr(r3.album).map(function (a) {
+            return {
+              id: String(a.id), title: a.name || "", artist: a.artist || "",
+              year: Number(a.year) || 0, trackCount: Number(a.songCount) || 0,
+              coverUrl: a.coverArt
+                ? api("getCoverArt.view", "id=" + encodeURIComponent(a.coverArt) + "&size=300")
+                : ""
+            };
+          }),
+          artists: arr(r3.artist).map(function (a) {
+            return {
+              id: String(a.id), name: a.name || "",
+              albumCount: Number(a.albumCount) || 0,
+              coverUrl: a.artistImageUrl || ""
+            };
+          }),
+          playlists: playlists.map(function (p) {
+            return { id: String(p.id), name: p.name || "", trackCount: Number(p.songCount) || 0, coverUrl: "" };
+          })
+        };
       },
 
       async resolve(track) {

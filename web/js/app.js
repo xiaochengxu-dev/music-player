@@ -1562,7 +1562,12 @@
           box.innerHTML = '<div class="settings-row-desc">没有结果' + escapeHtml(why) + "</div>";
           return;
         }
-        box.innerHTML = r.tracks.map(function (t, i) {
+        function groupHead(label, n) {
+          return '<div class="online-group-head"><span>' + escapeHtml(label) + "</span>" +
+            '<span class="online-group-count">' + n + " 条</span></div>";
+        }
+
+        function rowHtml(t, i) {
           var badge = t.previewOnly ? '<span class="online-badge">试听</span>' : "";
           var cover = t.coverUrl
             ? '<img class="online-cover" src="' + escapeHtml(t.coverUrl) + '" alt="" loading="lazy" ' +
@@ -1584,7 +1589,28 @@
             '<button type="button" class="btn btn-sm" data-online-act="menu" title="更多">⋯</button>' +
             "</div>" +
             '<div class="online-dur">' + (t.durationMs ? formatDuration(t.durationMs) : "—") + "</div></div>";
-        }).join("");
+        }
+
+        var html = "";
+        if (r.tracks.length) {
+          html += groupHead("歌曲", r.tracks.length) + r.tracks.map(rowHtml).join("");
+        }
+        [["albums", "专辑"], ["artists", "艺术家"], ["playlists", "歌单"]].forEach(function (pair) {
+          var kind = pair[0];
+          var label = pair[1];
+          var items = r[kind] || [];
+          if (!items.length) return;
+          html += groupHead(label, items.length) +
+            '<div class="album-grid">' +
+            items.slice(0, 12).map(function (it) { return onlineCardHtml(it, kind); }).join("") +
+            "</div>";
+        });
+        if (!html) {
+          box.innerHTML = '<div class="settings-row-desc">没有结果</div>';
+          return;
+        }
+        box.innerHTML = html;
+
         Array.prototype.forEach.call(box.querySelectorAll(".online-row"), function (row) {
           var track = r.tracks[Number(row.getAttribute("data-i"))];
           row.addEventListener("click", function (e) {
@@ -1604,6 +1630,15 @@
             }
             var rect = btn.getBoundingClientRect();
             openOnlineMenu(track, rect.left, rect.bottom + 4);
+          });
+        });
+        // 专辑 / 艺术家 / 歌单：点卡片进「在线曲库」详情
+        Array.prototype.forEach.call(box.querySelectorAll("[data-online-id]"), function (card) {
+          card.addEventListener("click", function () {
+            app.online = app.online || {};
+            app.online.tab = card.getAttribute("data-online-kind");
+            app.online.detail = { kind: card.getAttribute("data-online-kind"), id: card.getAttribute("data-online-id") };
+            window.location.hash = "#/online";
           });
         });
       }).catch(function (err) {

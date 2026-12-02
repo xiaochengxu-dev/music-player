@@ -45,7 +45,11 @@ const server = http.createServer((req, res) => {
   if (route === "search3") {
     const q = u.searchParams.get("query") || "";
     const songs = SONGS.filter((s) => s.title.indexOf(q.split(" ")[0]) !== -1 || q === "晴天");
-    return json({ "subsonic-response": { status: "ok", searchResult3: { song: songs } } });
+    return json({ "subsonic-response": { status: "ok", searchResult3: {
+      song: songs,
+      album: [{ id: "al-1", name: "叶惠美", artist: "周杰伦", year: 2003, coverArt: "al-1", songCount: 2 }],
+      artist: [{ id: "ar-1", name: "周杰伦", albumCount: 2 }]
+    } } });
   }
   if (route === "stream") {
     res.writeHead(200, { "content-type": "audio/mpeg", "accept-ranges": "bytes" });
@@ -188,6 +192,13 @@ server.listen(0, "127.0.0.1", async () => {
 
     const res = await S.search("晴天", { limit: 10 });
     check("搜索返回 2 首", res.tracks.length === 2, JSON.stringify(res.errors));
+    check("搜索返回专辑分组", res.albums.length === 1 && res.albums[0].title === "叶惠美",
+      res.albums.map(function (a) { return a.title; }).join(","));
+    check("搜索返回艺术家分组", res.artists.length === 1 && res.artists[0].name === "周杰伦",
+      res.artists.map(function (a) { return a.name; }).join(","));
+    const resPl = await S.search("喜欢", { limit: 5 });
+    check("搜索返回歌单分组（按名字过滤）", resPl.playlists.length === 1,
+      resPl.playlists.map(function (p) { return p.name; }).join(","));
     if (res.tracks.length) {
       const tr = res.tracks[0];
       check("字段映射正确（时长/封面）",

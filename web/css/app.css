@@ -3039,3 +3039,17 @@ html[data-frameless="1"] .resize-frame {
 .plg-field-label { color: var(--text-3); line-height: 28px; }
 .plg-field-input { display: grid; gap: 2px; min-width: 0; }
 .plg-field-input .select-input { width: 100%; }
+
+/* 搜索结果分组标题（歌曲 / 专辑 / 艺术家 / 歌单） */
+.online-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin: var(--s-3) 0 var(--s-2);
+  padding-bottom: var(--s-1);
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: var(--t-h2-size);
+  font-weight: var(--t-h2-w);
+  color: var(--text-1);
+}
+.online-group-count { font-size: var(--t-caption-size); color: var(--text-3); font-weight: 400; }
