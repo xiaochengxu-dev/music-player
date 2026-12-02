@@ -2190,6 +2190,26 @@
     dlNotify();
   }
 
+  function dlDeleteFile(id) {
+    var L = window.XPlayerLibrary;
+    var it = null;
+    dlState.items.forEach(function (x) { if (x.id === id) it = x; });
+    if (!it) return;
+    confirmDialog({
+      title: "删除本地文件",
+      message: "将删除《" + (it.track.title || id) + "》的本地文件，并从曲库移除（歌单引用一起摘除）。",
+      confirmLabel: "删除",
+      danger: true,
+      onConfirm: function () {
+        if (L && L.isSaved(id)) L.removeSavedTrack(id);
+        dlState.items = dlState.items.filter(function (x) { return x.id !== id; });
+        dlSave();
+        dlNotify();
+        toast("已删除本地文件", { type: "success" });
+      }
+    });
+  }
+
   function renderDownloadsView() {
     setTopbarTitle("下载管理");
     var items = dlState.items.slice().reverse();
@@ -2203,11 +2223,16 @@
         var err = it.error ? '<div class="settings-row-desc" style="color:var(--danger)">' + escapeHtml(it.error) + "</div>" : "";
         var acts = "";
         if (it.status === "failed") acts += '<button type="button" class="btn btn-sm" data-dl-retry="' + escapeHtml(it.id) + '">重试</button>';
-        if (it.status !== "downloading") acts += '<button type="button" class="btn btn-sm" data-dl-remove="' + escapeHtml(it.id) + '">移除</button>';
+        if (it.status === "done") {
+          acts += '<button type="button" class="btn btn-sm" data-dl-delete="' + escapeHtml(it.id) + '">删除文件</button>';
+        } else if (it.status !== "downloading") {
+          acts += '<button type="button" class="btn btn-sm" data-dl-remove="' + escapeHtml(it.id) + '">移除记录</button>';
+        }
         return '<div class="settings-row' + cls + '"><div class="settings-row-info">' +
           '<span class="settings-row-title">' + escapeHtml(it.track.title || it.id) + "</span>" +
           '<span class="settings-row-desc">' + escapeHtml(it.track.artist || "") +
           (it.track.album ? " · " + escapeHtml(it.track.album) : "") +
+          (it.track.quality ? " · " + escapeHtml(it.track.quality) : "") +
           (it.size ? " · " + formatBytes(it.size) : "") + " · " + label + "</span>" + err +
           '</div><div class="settings-actions">' + acts + "</div></div>";
       }).join("")
@@ -2230,6 +2255,8 @@
       if (retry) { dlRetry(retry.getAttribute("data-dl-retry")); return; }
       var rm = e.target.closest("[data-dl-remove]");
       if (rm) { dlRemove(rm.getAttribute("data-dl-remove")); return; }
+      var del = e.target.closest("[data-dl-delete]");
+      if (del) { dlDeleteFile(del.getAttribute("data-dl-delete")); return; }
       if (e.target.closest("[data-dl-retry-all]")) { dlRetryFailed(); return; }
       if (e.target.closest("[data-dl-clear]")) { dlClearDone(); }
     });
