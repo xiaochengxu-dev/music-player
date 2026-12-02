@@ -7,6 +7,12 @@
   var repo = window.XPlayerRepo;
   var player = window.XPlayerPlayer;
 
+  /* 共享组件层（web/js/ui.js）：图标 / 封面 / 卡片 / 卡片事件委托 */
+  var UI = window.XPlayerUI;
+  var escapeHtml = UI.escape;
+  var svgIcon = UI.icon;
+  var coverBox = UI.cover;
+
   /* =======================================================
    * Utilities
    * ======================================================= */
@@ -19,40 +25,6 @@
     if (className) node.className = className;
     if (text != null) node.textContent = text;
     return node;
-  }
-
-  function svgIcon(name, size) {
-    var s = size || 18;
-    var paths = {
-      play: '<polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"></polygon>',
-      pause: '<rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"></rect><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"></rect>',
-      prev: '<polygon points="19 5 9 12 19 19 19 5" fill="currentColor" stroke="none"></polygon><rect x="4" y="5" width="2.4" height="14" rx="1" fill="currentColor" stroke="none"></rect>',
-      next: '<polygon points="5 5 15 12 5 19 5 5" fill="currentColor" stroke="none"></polygon><rect x="17.6" y="5" width="2.4" height="14" rx="1" fill="currentColor" stroke="none"></rect>',
-      shuffle: '<path d="M17 3h4v4"></path><path d="M21 3l-7 7"></path><path d="M17 21h4v-4"></path><path d="M21 21l-7-7"></path><path d="M3 3l6 6"></path><path d="M3 21l6-6"></path>',
-      repeatAll: '<path d="M17 2l4 4-4 4"></path><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><path d="M7 22l-4-4 4-4"></path><path d="M21 13v2a4 4 0 0 1-4 4H3"></path>',
-      repeatOne: '<path d="M17 2l4 4-4 4"></path><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><path d="M7 22l-4-4 4-4"></path><path d="M21 13v2a4 4 0 0 1-4 4H3"></path><text x="12" y="15" font-size="9" fill="currentColor" stroke="none" text-anchor="middle" font-weight="700">1</text>',
-      volume: '<polygon points="4 9 8 9 13 5 13 19 8 15 4 15 4 9" fill="currentColor" stroke="none"></polygon><path d="M17 9a4 4 0 0 1 0 6"></path>',
-      mute: '<polygon points="4 9 8 9 13 5 13 19 8 15 4 15 4 9" fill="currentColor" stroke="none"></polygon><line x1="16" y1="9" x2="21" y2="15"></line><line x1="21" y1="9" x2="16" y2="15"></line>',
-      queue: '<line x1="4" y1="7" x2="20" y2="7"></line><line x1="4" y1="12" x2="20" y2="12"></line><line x1="4" y1="17" x2="14" y2="17"></line>',
-      lyrics: '<path d="M4 5h16"></path><path d="M4 10h11"></path><path d="M4 15h16"></path><path d="M4 20h8"></path>',
-      more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"></circle><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"></circle><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"></circle>',
-      plus: '<line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>',
-      close: '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>',
-      folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path>',
-      warn: '<path d="M12 3l9 16H3z"></path><line x1="12" y1="9" x2="12" y2="14"></line><circle cx="12" cy="17" r="0.6" fill="currentColor" stroke="none"></circle>',
-      music: '<path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle>',
-      check: '<polyline points="4 12 9 17 20 6"></polyline>',
-      grip: '<circle cx="9" cy="6" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="15" cy="6" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="9" cy="12" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="15" cy="12" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="9" cy="18" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="15" cy="18" r="1.4" fill="currentColor" stroke="none"></circle>',
-      info: '<circle cx="12" cy="12" r="9"></circle><line x1="12" y1="11" x2="12" y2="16"></line><circle cx="12" cy="8" r="0.7" fill="currentColor" stroke="none"></circle>',
-      trash: '<polyline points="4 7 20 7"></polyline><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"></path>',
-      edit: '<path d="M4 20h4l10-10-4-4L4 16z"></path><line x1="14" y1="6" x2="18" y2="10"></line>'
-    };
-    return (
-      '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-      'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      (paths[name] || "") +
-      "</svg>"
-    );
   }
 
   function formatDuration(ms) {
@@ -75,76 +47,8 @@
     return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   }
 
-  function escapeHtml(str) {
-    return String(str == null ? "" : str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  function colorIdx(key) {
-    return repo.hashColorIndex(key);
-  }
-
   function escapeReg(str) {
     return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  }
-
-  /* =======================================================
-   * CoverImage Component (deterministic 6-gradient, CSS-only)
-   * ======================================================= */
-  function coverBox(opts) {
-    var o = opts || {};
-    var sizeClass = o.small ? " is-sm" : o.xs ? " is-xs" : "";
-    var round = o.round ? " is-round" : "";
-    var key = o.key || o.label || "x";
-    var g = colorIdx(key);
-    var classes = "cover-box cover-g-" + g + sizeClass + round;
-    if (o.loading) classes += " is-loading";
-
-    if (o.loading) {
-      return '<div class="' + classes + '" aria-hidden="true"></div>';
-    }
-
-    // 在线曲目的真实封面（http 已在 sources.js 里升级成 https；本地旧收藏再兜底一次）
-    if (o.url) {
-      var imgUrl = String(o.url).replace(/^http:\/\//i, "https://");
-      return '<div class="' + classes + ' cover-img-box">' +
-        '<img class="cover-img" src="' + escapeHtml(imgUrl) + '" alt="" loading="lazy" onerror="this.remove()">' +
-        "</div>";
-    }
-
-    if (o.mosaic && o.mosaic.length) {
-      var cells = "";
-      for (var i = 0; i < 4; i++) {
-        var cellKey = o.mosaic[i];
-        if (cellKey) {
-          cells +=
-            '<div class="cover-mosaic-cell cover-g-' + colorIdx(cellKey) + '">' +
-            escapeHtml(String(cellKey).charAt(0).toUpperCase()) +
-            "</div>";
-        } else {
-          cells += '<div class="cover-mosaic-cell" style="background: var(--bg-elev-2)"></div>';
-        }
-      }
-      return '<div class="' + classes + '"><div class="cover-mosaic">' + cells + "</div></div>";
-    }
-
-    var initial = escapeHtml(String(o.label || "?").trim().charAt(0).toUpperCase());
-    if (o.hasArt) {
-      return (
-        '<div class="' + classes + '">' +
-        '<div class="cover-sleeve">' +
-        '<span class="cover-sleeve-bar"></span>' +
-        '<span class="cover-sleeve-glyph">' + initial + "</span>" +
-        '<span class="cover-sleeve-ring"></span>' +
-        "</div></div>"
-      );
-    }
-
-    // Missing cover: deterministic gradient + centered initial
-    return '<div class="' + classes + '"><span class="cover-initial">' + initial + "</span></div>";
   }
 
   /* =======================================================
@@ -1344,44 +1248,27 @@
 
   function albumCardHtml(album, opts) {
     var o = opts || {};
-    var sub = album.artist + (album.year ? " · " + album.year : "");
-    var titleHtml = o.query ? highlightText(album.title, o.query) : escapeHtml(album.title);
-    return (
-      '<div class="album-card' + (o.small ? " is-sm" : "") + '" data-album="' + album.id + '" tabindex="0" data-testid="album-card">' +
-      '<div class="album-cover-wrap">' +
-      coverBox({
+    return UI.card({
+      kind: "album",
+      id: album.id,
+      small: Boolean(o.small),
+      attrs: { "data-album": album.id },
+      titleHtml: o.query ? highlightText(album.title, o.query) : escapeHtml(album.title),
+      subHtml: escapeHtml(album.artist + (album.year ? " · " + album.year : "")),
+      cover: {
         key: album.coverId || album.title,
         label: album.title,
         hasArt: Boolean(album.coverId || album.coverUrl),
         url: album.coverUrl || ""
-      }) +
-      '<button type="button" class="album-play-fab js-album-play" data-album="' + album.id + '" title="播放全部" aria-label="播放 ' + escapeHtml(album.title) + '">' + svgIcon("play", 16) + "</button>" +
-      "</div>" +
-      '<div class="album-meta">' +
-      '<span class="album-title">' + titleHtml + "</span>" +
-      '<span class="album-artist">' + escapeHtml(sub) + "</span>" +
-      "</div>" +
-      "</div>"
-    );
+      },
+      fab: { title: "播放全部", aria: "播放 " + album.title, attrs: { "data-album": album.id } }
+    });
   }
 
   function bindAlbumGrid(grid) {
-    if (!grid) return;
-    grid.addEventListener("click", function (e) {
-      var playBtn = e.target.closest(".js-album-play");
-      if (playBtn) {
-        e.stopPropagation();
-        playAlbum(playBtn.dataset.album);
-        return;
-      }
-      var card = e.target.closest(".album-card");
-      if (card) navigate("album", { id: card.dataset.album });
-    });
-    grid.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") {
-        var card = e.target.closest(".album-card");
-        if (card) navigate("album", { id: card.dataset.album });
-      }
+    UI.bindCards(grid, {
+      open: function (cardEl) { navigate("album", { id: cardEl.dataset.album }); },
+      play: function (cardEl) { playAlbum(cardEl.dataset.album); }
     });
   }
 
@@ -1513,25 +1400,25 @@
 
   function artistCardHtml(artist, opts) {
     var o = opts || {};
-    var nameHtml = o.query ? highlightText(artist.name, o.query) : escapeHtml(artist.name);
-    return (
-      '<div class="artist-card" data-artist="' + artist.id + '" tabindex="0" data-testid="artist-card">' +
-      '<div class="artist-avatar">' + coverBox({
+    return UI.card({
+      kind: "artist",
+      id: artist.id,
+      attrs: { "data-artist": artist.id },
+      titleHtml: o.query ? highlightText(artist.name, o.query) : escapeHtml(artist.name),
+      subHtml: escapeHtml(artist.albumCount + " 张专辑 · " + formatCount(artist.trackCount) + " 首歌曲"),
+      cover: {
         key: artist.coverId || artist.name,
         label: artist.name,
         round: true,
         hasArt: Boolean(artist.coverId || artist.coverUrl),
         url: artist.coverUrl || ""
-      }) +
-      '<button type="button" class="card-play-fab js-artist-play" data-artist="' + artist.id +
-      '" title="播放热门歌曲" aria-label="播放 ' + escapeHtml(artist.name) + ' 的热门歌曲">' + svgIcon("play", 14) + "</button>" +
-      "</div>" +
-      '<div class="artist-card-info">' +
-      '<span class="artist-name">' + nameHtml + "</span>" +
-      '<span class="artist-stats">' + artist.albumCount + " 张专辑 · " + formatCount(artist.trackCount) + " 首歌曲</span>" +
-      "</div>" +
-      "</div>"
-    );
+      },
+      fab: {
+        title: "播放热门歌曲",
+        aria: "播放 " + artist.name + " 的热门歌曲",
+        attrs: { "data-artist": artist.id }
+      }
+    });
   }
 
   function renderArtistDetail(id) {
@@ -1606,32 +1493,22 @@
 
   function playlistCardHtml(pl, opts) {
     var o = opts || {};
-    var nameHtml = o.query ? highlightText(pl.name, o.query) : escapeHtml(pl.name);
-    var coverKeys = pl.trackIds
-      .slice(0, 4)
-      .map(function (id) {
-        var t = repo.getTrack(id);
-        return t ? t.coverId || t.album : null;
-      });
-    var cover;
-    if (!pl.trackIds.length) {
-      cover = '<div class="cover-box cover-g-' + colorIdx(pl.name) + '"><span class="cover-empty-label">空歌单</span></div>';
-    } else {
-      cover = coverBox({ mosaic: coverKeys, key: pl.name });
-    }
+    var coverKeys = pl.trackIds.slice(0, 4).map(function (id) {
+      var t = repo.getTrack(id);
+      return t ? t.coverId || t.album : null;
+    });
     var available = pl.trackIds.filter(function (id) { return !!repo.getTrack(id); }).length;
-    return (
-      '<div class="album-card" data-playlist="' + pl.id + '" tabindex="0" data-testid="playlist-card">' +
-      '<div class="album-cover-wrap">' + cover +
-      '<button type="button" class="card-play-fab js-playlist-play" data-playlist="' + pl.id +
-      '" title="播放歌单" aria-label="播放歌单 ' + escapeHtml(pl.name) + '">' + svgIcon("play", 14) + "</button>" +
-      "</div>" +
-      '<div class="album-meta">' +
-      '<span class="album-title">' + nameHtml + "</span>" +
-      '<span class="album-artist">' + available + " 首歌曲</span>" +
-      "</div>" +
-      "</div>"
-    );
+    return UI.card({
+      kind: "playlist",
+      id: pl.id,
+      attrs: { "data-playlist": pl.id },
+      titleHtml: o.query ? highlightText(pl.name, o.query) : escapeHtml(pl.name),
+      subHtml: escapeHtml(available + " 首歌曲"),
+      cover: pl.trackIds.length
+        ? { mosaic: coverKeys, key: pl.name }
+        : { key: pl.name, emptyLabel: "空歌单" },
+      fab: { title: "播放歌单", aria: "播放歌单 " + pl.name, attrs: { "data-playlist": pl.id } }
+    });
   }
 
   function renderPlaylistDetail(id) {
@@ -1854,30 +1731,24 @@
 
   /** 把在线专辑/艺术家/歌单卡片绑到详情路由；卡片上的播放按钮直接播整张。 */
   function bindOnlineCards(box) {
-    if (!box) return;
-    Array.prototype.forEach.call(box.querySelectorAll(".js-online-play"), function (btn) {
-      btn.addEventListener("click", function (e) {
-        e.stopPropagation();
-        var card = btn.closest(".album-card");
-        var kind = btn.getAttribute("data-online-kind");
-        var title = btn.getAttribute("data-online-title");
-        if (card && card.hasAttribute("data-online-synthetic")) {
-          playOnlineGroup(kind, card.getAttribute("data-online-key"), title);
+    UI.bindCards(box, {
+      open: function (cardEl) {
+        var kind = cardEl.dataset.onlineKind;
+        if (cardEl.hasAttribute("data-online-synthetic")) {
+          showOnlineGroup(kind, cardEl.dataset.onlineKey);
           return;
         }
-        quickPlayOnline(kind, btn.getAttribute("data-online-id"), title);
-      });
-    });
-    Array.prototype.forEach.call(box.querySelectorAll("[data-online-id]"), function (card) {
-      card.addEventListener("click", function (e) {
-        if (e.target.closest(".js-online-play")) return;
-        var kind = card.getAttribute("data-online-kind");
-        if (card.hasAttribute("data-online-synthetic")) {
-          showOnlineGroup(kind, card.getAttribute("data-online-key"));
+        openOnlineDetail(kind, cardEl.dataset.onlineId);
+      },
+      play: function (cardEl) {
+        var kind = cardEl.dataset.onlineKind;
+        var title = cardEl.dataset.onlineTitle;
+        if (cardEl.hasAttribute("data-online-synthetic")) {
+          playOnlineGroup(kind, cardEl.dataset.onlineKey, title);
           return;
         }
-        openOnlineDetail(kind, card.getAttribute("data-online-id"));
-      });
+        quickPlayOnline(kind, cardEl.dataset.onlineId, title);
+      }
     });
   }
 
@@ -3211,40 +3082,16 @@
   }
 
   function bindArtistGrid(grid) {
-    if (!grid) return;
-    grid.addEventListener("click", function (e) {
-      var playBtn = e.target.closest(".js-artist-play");
-      if (playBtn) {
-        e.stopPropagation();
-        playArtist(playBtn.getAttribute("data-artist"));
-        return;
-      }
-      var card = e.target.closest("[data-artist]");
-      if (card) navigate("artist", { id: card.getAttribute("data-artist") });
-    });
-    grid.addEventListener("keydown", function (e) {
-      if (e.key !== "Enter") return;
-      var card = e.target.closest("[data-artist]");
-      if (card) navigate("artist", { id: card.getAttribute("data-artist") });
+    UI.bindCards(grid, {
+      open: function (cardEl) { navigate("artist", { id: cardEl.dataset.artist }); },
+      play: function (cardEl) { playArtist(cardEl.dataset.artist); }
     });
   }
 
   function bindPlaylistGrid(grid) {
-    if (!grid) return;
-    grid.addEventListener("click", function (e) {
-      var playBtn = e.target.closest(".js-playlist-play");
-      if (playBtn) {
-        e.stopPropagation();
-        playPlaylist(playBtn.getAttribute("data-playlist"));
-        return;
-      }
-      var card = e.target.closest("[data-playlist]");
-      if (card) navigate("playlist", { id: card.getAttribute("data-playlist") });
-    });
-    grid.addEventListener("keydown", function (e) {
-      if (e.key !== "Enter") return;
-      var card = e.target.closest("[data-playlist]");
-      if (card) navigate("playlist", { id: card.getAttribute("data-playlist") });
+    UI.bindCards(grid, {
+      open: function (cardEl) { navigate("playlist", { id: cardEl.dataset.playlist }); },
+      play: function (cardEl) { playPlaylist(cardEl.dataset.playlist); }
     });
   }
 
@@ -3262,19 +3109,25 @@
       if (sub && item.sourceName) sub += " · " + item.sourceName;
     }
     if (!sub) sub = item.sourceName || "";
-    var synth = item.synthetic
-      ? ' data-online-synthetic="1" data-online-key="' + escapeHtml(item.key || "") + '"'
-      : "";
-    var play = '<button type="button" class="card-play-fab js-online-play" data-online-kind="' + kind +
-      '" data-online-id="' + escapeHtml(item.id) + '" data-online-title="' + escapeHtml(title) + '"' + synth +
-      ' title="播放全部" aria-label="播放 ' + escapeHtml(title) + '">' + svgIcon("play", 14) + "</button>";
-    return '<div class="album-card is-online" data-online-kind="' + kind + '" data-online-id="' + escapeHtml(item.id) + '"' + synth +
-      ' tabindex="0" data-testid="online-card">' +
-      '<div class="album-cover-wrap">' + coverBox({ key: item.id, label: title, hasArt: true, url: item.coverUrl || "" }) + play + "</div>" +
-      '<div class="album-meta">' +
-      '<span class="album-title">' + escapeHtml(title) + "</span>" +
-      '<span class="album-artist">' + escapeHtml(sub) + "</span>" +
-      "</div></div>";
+    var attrs = {
+      "data-online-kind": kind,
+      "data-online-id": item.id,
+      "data-online-title": title
+    };
+    if (item.synthetic) {
+      attrs["data-online-synthetic"] = "1";
+      attrs["data-online-key"] = item.key || "";
+    }
+    return UI.card({
+      kind: "online",
+      id: item.id,
+      online: true,
+      attrs: attrs,
+      titleHtml: escapeHtml(title),
+      subHtml: escapeHtml(sub),
+      cover: { key: item.id, label: title, hasArt: true, url: item.coverUrl || "" },
+      fab: { title: "播放全部", aria: "播放 " + title, attrs: attrs }
+    });
   }
 
   function onlineTabsHtml(tabs, tab) {

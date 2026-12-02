@@ -23,6 +23,9 @@ function check(name, ok, extra) {
 }
 
 const app = read("js/app.js");
+const ui = read("js/ui.js");
+const appCss = read("css/app.css");
+const uiCss = read("css/ui.css");
 const library = read("js/library.js");
 const mock = read("js/mock.js");
 const cache = read("js/cache.js");
@@ -38,13 +41,9 @@ const APP_HOOKS = [
   ["歌单分组", 'search-group-playlists'],
   ["在线入口", 'data-testid="online-search"'],
   ["在线行", 'data-testid="online-row"'],
-  ["在线卡片", 'data-testid="online-card"'],
   ["在线详情", 'data-testid="online-detail"'],
   ["在线详情动作条", 'data-testid="online-detail-actions"'],
   ["曲目行", 'data-testid="track-row"'],
-  ["专辑卡", 'data-testid="album-card"'],
-  ["艺术家卡", 'data-testid="artist-card"'],
-  ["歌单卡", 'data-testid="playlist-card"'],
   ["队列行", 'data-testid="queue-item"'],
   ["查看全部（带 q）", 'data-back-search'],
   ["入库（在线详情）", 'data-online-detail-save'],
@@ -93,6 +92,18 @@ const APP_HOOKS = [
 ];
 
 APP_HOOKS.forEach(([name, needle]) => check(name, app.includes(needle)));
+
+/* 卡片 / 封面 / 图标 已迁到共享组件层（web/js/ui.js）：
+ * testid 目录在组件里，页面只传 kind；这里同时守住「唯一实现」，防止又被复制一份。 */
+check("组件层：封面唯一实现", ui.includes("function cover(") && !app.includes("function coverBox("));
+check("组件层：图标唯一实现", ui.includes("function icon(") && !app.includes("function svgIcon("));
+check("组件层：卡片唯一实现", ui.includes("function card(") && app.includes("UI.card("));
+check("组件层：卡片事件委托", ui.includes("function bindCards(") && app.includes("UI.bindCards("));
+check("组件层：四类卡片 testid", ["album-card", "artist-card", "playlist-card", "online-card"].every((t) => ui.includes(t)));
+check("组件层：卡片样式只在 ui.css", uiCss.includes(".album-card {") && !appCss.includes(".album-card {"));
+check("组件层：封面样式只在 ui.css", /^\.cover-box \{/m.test(uiCss) && !/^\.cover-box \{/m.test(appCss));
+check("组件层：FAB 只有一套", uiCss.includes(".card-play-fab") && !uiCss.includes(".album-play-fab") && !appCss.includes(".album-play-fab"));
+check("组件层：页面不再自带卡片样式", !appCss.includes(".artist-card {") && !appCss.includes(".album-cover-wrap {"));
 
 check("不再有 app.online.detail 内存态", !app.includes("app.online.detail"));
 

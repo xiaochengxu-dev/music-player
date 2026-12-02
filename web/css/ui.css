@@ -1,0 +1,359 @@
+/* ==========================================================================
+ * XPlayer UI 组件层 — v1.0
+ * 跨页面唯一实现：封面（CoverImage）、卡片（Card：专辑/艺术家/歌单/在线）、
+ * 卡片网格（CardGrid）、卡片悬浮播放钮（card-play-fab）。
+ *
+ * 约定（新增组件前先读这里）：
+ *   1) 组件只吃 tokens.css 的变量，不写裸色值（1px 边框除外）；
+ *   2) 渲染入口只有一个：web/js/ui.js 的 window.XPlayerUI
+ *      （icon / cover / card / bindCards），页面里不许再拼同一套卡片 HTML；
+ *   3) 页面级样式留在 app.css / mini.css，这里只放「换页面也长一样」的东西。
+ * ========================================================================== */
+
+/* ==========================================================================
+ * CoverImage（封面）
+ * 1:1 盒 + 6 组确定性棚拍渐变；同一张专辑在卡片、详情、播放条、迷你窗必须同色。
+ * ========================================================================== */
+/* loading 态用的骨架脉冲（app.css 的行骨架也复用同一个 keyframes） */
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+
+.cover-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--cover-empty-bg);
+  border: 1px solid var(--line-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cover-box.is-sm {
+  width: var(--cover-sm);
+  height: var(--cover-sm);
+  border-radius: var(--r-sm);
+}
+
+.cover-box.is-xs {
+  width: var(--cover-xs);
+  height: var(--cover-xs);
+  border-radius: var(--r-xs);
+}
+
+.cover-box.is-round {
+  border-radius: var(--r-pill);
+}
+
+.cover-box.is-loading {
+  background: var(--skeleton-a);
+  animation: skeleton-pulse var(--d-skeleton) var(--ease) infinite;
+}
+
+.cover-g-0 { background: var(--cover-grad-0); --cover-tone: var(--cover-accent-0); }
+.cover-g-1 { background: var(--cover-grad-1); --cover-tone: var(--cover-accent-1); }
+.cover-g-2 { background: var(--cover-grad-2); --cover-tone: var(--cover-accent-2); }
+.cover-g-3 { background: var(--cover-grad-3); --cover-tone: var(--cover-accent-3); }
+.cover-g-4 { background: var(--cover-grad-4); --cover-tone: var(--cover-accent-4); }
+.cover-g-5 { background: var(--cover-grad-5); --cover-tone: var(--cover-accent-5); }
+
+/* Fallback missing cover: pure deterministic gradient + centered initial (white 600) */
+.cover-initial {
+  font-weight: var(--t-weight-semibold);
+  color: var(--text-pure);
+  font-size: var(--t-display-size);
+  line-height: 1;
+  letter-spacing: -0.02em;
+  z-index: 1;
+}
+
+.cover-box.is-sm .cover-initial {
+  font-size: var(--t-h2-size);
+}
+
+.cover-box.is-xs .cover-initial {
+  font-size: var(--t-small-size);
+}
+
+/* Curated geometric sleeve art for items that have coverId */
+.cover-sleeve {
+  position: absolute;
+  inset: var(--s-0);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 10%;
+  overflow: hidden;
+}
+
+.cover-sleeve-ring {
+  position: absolute;
+  width: 68%;
+  height: 68%;
+  right: -14%;
+  bottom: -14%;
+  border-radius: var(--r-pill);
+  border: var(--cover-ring-w) solid var(--cover-tone);
+  opacity: 0.24;
+  pointer-events: none;
+}
+
+.cover-sleeve-bar {
+  width: 28%;
+  height: var(--scan-bar-h);
+  background: var(--cover-tone);
+  border-radius: var(--r-pill);
+  opacity: 0.85;
+}
+
+.cover-sleeve-glyph {
+  font-size: var(--t-display-size);
+  font-weight: var(--t-weight-semibold);
+  color: var(--text-pure);
+  line-height: 1;
+  opacity: 0.94;
+  align-self: flex-start;
+}
+
+.cover-box.is-sm .cover-sleeve {
+  padding: 14%;
+}
+
+.cover-box.is-sm .cover-sleeve-glyph {
+  font-size: var(--t-body-size);
+}
+
+.cover-box.is-sm .cover-sleeve-ring {
+  border-width: var(--scan-bar-h);
+}
+
+.cover-box.is-xs .cover-sleeve {
+  padding: 12%;
+}
+
+.cover-box.is-xs .cover-sleeve-glyph {
+  font-size: var(--t-caption-size);
+}
+
+.cover-box.is-xs .cover-sleeve-bar,
+.cover-box.is-xs .cover-sleeve-ring {
+  display: none;
+}
+
+/* 歌单封面：四宫格拼贴 */
+.cover-mosaic {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: var(--mosaic-gap);
+  width: 100%;
+  height: 100%;
+  background: var(--bg-base);
+}
+
+.cover-mosaic-cell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-pure);
+  font-weight: var(--t-weight-semibold);
+  font-size: var(--t-h2-size);
+}
+
+.cover-empty-label {
+  color: var(--text-3);
+  font-size: var(--t-small-size);
+  font-weight: var(--t-weight-medium);
+}
+
+/* 在线曲目封面：cover 的 <img> 版本 */
+.cover-img-box { overflow: hidden; }
+.cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ==========================================================================
+ * CardGrid（卡片网格）
+ * ========================================================================== */
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--album-min), 1fr));
+  gap: var(--s-4-5);
+}
+
+.artist-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(var(--artist-grid-min), 1fr));
+  gap: var(--s-4);
+}
+
+@media (max-width: 1120px) {
+  .artist-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ==========================================================================
+ * Card：专辑 / 歌单 / 在线（.album-card）
+ * ========================================================================== */
+.album-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2-5);
+  padding: var(--s-2-5);
+  border-radius: var(--r-md);
+  background: var(--bg-elev-1);
+  border: 1px solid var(--line-subtle);
+  cursor: pointer;
+  transition: background var(--d-base) var(--ease), border-color var(--d-base) var(--ease);
+  min-width: var(--s-0);
+}
+
+.album-card:hover {
+  background: var(--bg-elev-2);
+  border-color: var(--line);
+}
+
+.album-card.is-sm {
+  width: var(--album-sm);
+  flex-shrink: 0;
+  padding: var(--s-2);
+  gap: var(--s-2);
+}
+
+.album-cover-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+
+.album-cover-wrap .cover-box {
+  border-radius: var(--r-sm);
+  transition: transform var(--d-base) var(--ease);
+}
+
+.album-card:hover .album-cover-wrap .cover-box {
+  transform: scale(1.02);
+}
+
+.album-meta {
+  min-width: var(--s-0);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-0-5);
+}
+
+.album-title {
+  font-size: var(--t-body-size);
+  font-weight: var(--t-weight-medium);
+  line-height: var(--t-small-lh);
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.album-artist {
+  font-size: var(--t-small-size);
+  line-height: var(--t-small-lh);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+ * Card：艺术家（.artist-card）
+ * ========================================================================== */
+.artist-card {
+  display: flex;
+  align-items: center;
+  gap: var(--s-4);
+  padding: var(--s-3-5);
+  border-radius: var(--r-md);
+  background: var(--bg-elev-1);
+  border: 1px solid var(--line-subtle);
+  cursor: pointer;
+  transition: background var(--d-base) var(--ease), border-color var(--d-base) var(--ease);
+}
+
+.artist-card:hover {
+  background: var(--bg-elev-2);
+  border-color: var(--line);
+}
+
+.artist-avatar {
+  position: relative;
+  width: var(--artist-avatar-sm);
+  height: var(--artist-avatar-sm);
+  flex-shrink: 0;
+}
+
+.artist-avatar-lg {
+  width: var(--artist-avatar-lg);
+  height: var(--artist-avatar-lg);
+  flex-shrink: 0;
+}
+
+.artist-card-info {
+  min-width: var(--s-0);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+}
+
+.artist-name {
+  font-size: var(--t-h2-size);
+  font-weight: var(--t-h2-w);
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.artist-stats {
+  font-size: var(--t-small-size);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+ * 卡片悬浮播放钮（唯一实现；专辑/艺术家/歌单/在线共用）
+ * ========================================================================== */
+.card-play-fab {
+  position: absolute;
+  right: var(--s-2);
+  bottom: var(--s-2);
+  width: var(--card-play-size);
+  height: var(--card-play-size);
+  border-radius: var(--r-pill);
+  border: var(--s-0);
+  background: var(--accent);
+  color: var(--text-on-accent);
+  box-shadow: var(--shadow-card-play);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(var(--s-1-5));
+  transition: opacity var(--d-base) var(--ease), transform var(--d-base) var(--ease), background var(--d-fast) var(--ease);
+}
+
+.album-card:hover .card-play-fab,
+.album-card:focus-within .card-play-fab,
+.artist-card:hover .card-play-fab,
+.artist-card:focus-within .card-play-fab {
+  opacity: 1;
+  transform: translateY(var(--s-0));
+}
+
+.card-play-fab:hover {
+  background: var(--accent-hover);
+}
