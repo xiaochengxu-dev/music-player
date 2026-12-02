@@ -174,6 +174,8 @@
 
         <!-- View Host -->
         <main class="view-host" id="view-host" tabindex="-1"></main>
+        <!-- Phase 3：Vue 接管的视图（与命令式 #view-host 互斥显示） -->
+        <main class="view-host" id="view-host-vue" hidden></main>
       </div>
     </div>
 
@@ -437,7 +439,7 @@
   <script src="js/lyric.js"></script>
   <script src="js/library.js"></script>
   <!-- Phase 1a：vendored 运行时（带版本文件名，见 web/vendor/README.md） -->
-  <script src="vendor/vue-3.5.13.runtime.global.prod.js"></script>
+  <script src="vendor/vue-3.5.13.global.prod.js"></script>
   <script src="vendor/pinia-3.0.3.iife.prod.js"></script>
   <script src="js/store/index.js"></script>
   <script src="js/store/library.js"></script>
@@ -452,8 +454,32 @@
   <script src="js/store/downloads.js"></script>
   <script src="js/store/online.js"></script>
   <script src="js/store/toast.js"></script>
+  <!-- Phase 3：Vue 视图模板（运行时编译；模板放 HTML 里，门禁仍可 grep testid） -->
+  <script type="text/x-template" id="tpl-songs-view">
+    <div class="songs-view" :class="{ 'track-list-compact': compact }" data-testid="songs-view-vue">
+      <div class="track-table-head" id="songs-head">
+        <button v-for="c in cols" :key="c.key" type="button"
+                class="th-btn" :class="[c.cls, { 'is-sorted': sorting.key === c.key }]"
+                :data-sort="c.key" @click="sortBy(c.key)">
+          {{ c.label }}<template v-if="sorting.key === c.key">{{ sorting.dir === 'asc' ? ' ▲' : ' ▼' }}</template>
+        </button>
+      </div>
+      <div class="vlist-viewport" ref="viewport" tabindex="0"
+           @scroll="onScroll" @dblclick="onDblClick" @click="onClick" @contextmenu="onContextMenu">
+        <div class="vlist-spacer" :style="{ height: total * rowH + 'px' }">
+          <div class="vlist-window" :style="{ transform: 'translateY(' + start * rowH + 'px)' }" v-html="rowsHtml"></div>
+        </div>
+      </div>
+      <div class="list-footer">
+        <span>共 {{ total }} 首 · {{ albumCount }} 张专辑</span>
+        <span>双击播放 · 右键更多操作</span>
+      </div>
+    </div>
+  </script>
+
   <script src="js/app.js"></script>
   <script src="js/store/bridge.js"></script>
+  <script src="js/vue-app.js"></script>
   <script src="js/mini.js"></script>
   <script src="js/pwa.js"></script>
 </body>

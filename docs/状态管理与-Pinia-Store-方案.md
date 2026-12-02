@@ -1,6 +1,6 @@
 # 状态管理与 Pinia Store 方案
 
-> 状态：**v5·Phase 1/2 已落地，12 个状态入口就位**（剩 #13 lyric 与 Phase 3-5 视图迁移） ｜ 快照提交：`ed01f1b`（行号以工作区为准；漂移用 `node tools/check-store-coverage.js --fix-anchors` 修） ｜ 关联：[单页化与多窗口同步方案](单页化与多窗口同步方案.md)、[插件系统设计方案](插件系统设计方案.md)、[AGENTS.md](../AGENTS.md) §1/§2
+> 状态：**v6·Phase 1/2/3（songs）已落地**（剩 #13 lyric 与 Phase 4-5 视图迁移） ｜ 快照提交：`ed01f1b`（行号以工作区为准；漂移用 `node tools/check-store-coverage.js --fix-anchors` 修） ｜ 关联：[单页化与多窗口同步方案](单页化与多窗口同步方案.md)、[插件系统设计方案](插件系统设计方案.md)、[AGENTS.md](../AGENTS.md) §1/§2
 >
 > 一句话：**不引构建、不动发布链路**，把当前散落在 10 个模块里的状态收成「1 层数据 + 12 个 Pinia store + 1 层实时通道」，并让「文档即契约」可以被脚本验证。
 
@@ -82,7 +82,7 @@
 
 | 约束 | 来源 | 对方案的压力 |
 |---|---|---|
-| 无构建、无 npm | [AGENTS.md](../AGENTS.md) §2 | 只能用 vendored 全局构建（runtime-only 先上，模板阶段再议），模板走 `template: '#id'` |
+| 无构建、无 npm | [AGENTS.md](../AGENTS.md) §2 | 只能用 vendored 全局构建；Phase 3 起改用**含编译器的完整构建**（157,924 B），模板走 `template: '#id'` |
 | 公开仓库、`push` 即发布 | [AGENTS.md](../AGENTS.md) §0/§2 | vendored 文件必须**带版本号**并进 [sw.js](../web/sw.js#L37) 的 `CORE`；禁止运行时 CDN；sha256 + LICENSE + `check-vendor.js`（§6.11） |
 | 现有门禁不递归 | [AGENTS.md:59](../AGENTS.md#L59)、[deploy-xiaozhai.ps1:164-169](../tools/deploy-xiaozhai.ps1#L164-L169) | `web/js/store/**` 默认不在语法门内 → Phase 1a 必须把语法门改递归 |
 | 文本门禁 | [check-ui-hooks.js](../tools/check-ui-hooks.js#L37-L124) | 迁移期必须"双轨扫描"，不得删断言 |
@@ -482,6 +482,7 @@ player.on("state", function (st) {
 | T13 | `mutedVolumeBackup` **不能删**：它保存"静音前音量"，`volume === 0` 无法还原 | [mock.js:683](../web/js/mock.js#L683)、[1711](../web/js/mock.js#L1711)、[1768](../web/js/mock.js#L1768)、[1771](../web/js/mock.js#L1771) | 留 L0；从 §6.10 删除项里移除 |
 | T14 | 插件配置新增 `defaultsOf`/`mergedConfig`（提交 ec7e238）：`configValues` 现在是"默认值 ⊕ 保存值"，凭据面扩大 | [plugins.js:67+](../web/js/plugins.js#L67)、[503-521](../web/js/plugins.js#L503-L521) | 门禁按别名匹配；store 只拿 `configKeys` |
 | T15 | `html[data-view]` 是跨模块真值（app 写、mini 读、index.html 引导写），却只活在 DOM 属性上 | [app.js:4901](../web/js/app.js#L4901)、[mini.js:51](../web/js/mini.js#L51)、[index.html:17](../web/index.html#L17) | Phase 1b 收进 `useUiStore.viewMode`，DOM 只做投影 |
+| T16 | 两个 `view-host` 容器：`mount()` 只能写 `#view-host`，Vue 只能挂 `#view-host-vue`；**禁止跨写**，否则两边互相清空 | [app.js](../web/js/app.js) `mount()`、[vue-app.js](../web/js/vue-app.js) | Phase 3 起把这条当硬规则；新增视图时必须先登记到 `OWNS` |
 
 ### 6.9 持久化归一与迁移
 
@@ -532,7 +533,7 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 | 离线 | vendor 必须进 [sw.js:37](../web/sw.js#L37) `CORE`；且**不能靠"单文件失败静默跳过"**（[sw.js:135-147](../web/sw.js#L135-L147)）——vendor 失败要 fail-fast，否则离线打开时 `Vue`/`Pinia` 未定义直接白屏 |
 | 启动断言 | 启动时校验 `Vue.version` 与期望一致；不一致提示"资源版本错配，需刷新"并硬刷一次 |
 | 升级流程 | 版本号 + sha256 + LICENSE + `CORE` + `VERSION` **同一提交**，走评审；禁止运行时 CDN、禁止 dev 构建、禁止清单外的 vendor 文件 |
-| 体积预算 | 首装 +约 100 KB（runtime-only，gzip 后约 40 KB 量级）；进 `STATIC_MAX_ENTRIES=160` 余量充足 |
+| 体积预算 | Phase 1-2 用 runtime-only（100,041 B）；Phase 3 起换完整构建（157,924 B，含模板编译器）→ 首装 +约 58 KB；进 `STATIC_MAX_ENTRIES=160` 余量充足 |
 
 ---
 
@@ -545,7 +546,7 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 | **1a** 数据层基座 ✅ 已落地 | vendored（runtime-only）+ Pinia 启动 + `useLibraryStore` + **L1 写钩子**（§5.2 的 A 方案）；把伪造 `hashchange` 换成 `emitChange("library")`；歌单加入去重；新增 `store/bridge.js`（不动 app.js） | `web/vendor/vue-3.5.13.runtime.global.prod.js`、`pinia-3.0.3.iife.prod.js`、`web/vendor/README.md`+两份 LICENSE、`web/js/store/{index,library}.js`、[index.html](../web/index.html) +2 行、[sw.js](../web/sw.js) `CORE`+`VERSION`、[check-ui-hooks.js:138](../tools/check-ui-hooks.js#L138) `RUNTIME_ORDER`、[library.js](../web/js/library.js) 写钩子+去重、[app.js](../web/js/app.js) 订阅桥、`tools/check-vendor.js`、`test/store-smoke.html` ≈ **10-12 文件 / 250-450 行** | **无用户可见变化**（行为等价）；扫描/清库后视图仍刷新；`node tools/check-vendor.js` 与 `check-store-coverage.js --require-store` 绿；`check-ui-hooks`/`check-plugins`/`node --check`（递归含 store）/`view-switch-smoke` 全绿；新增 1 条 E2E：加到当前歌单后详情首数同步 | 一次用户操作触发 **>1 次**整页重挂；任一 L1 写操作**不经过**钩子（grep 可证）；`?store=off` 与开启态行为不一致；prefs 字段在主题切换后丢失 |
 | **1b** 播放/UI ✅ 已落地 | `usePlayerStore`（含 `seekRelative`）、`live` 原子快照、`useUiStore`（`viewMode`/`sidebarCollapsed`/`queueOpen`/`miniOverlayOpen`，**不动 route**）；**toast 延后到 Phase 2**（理由见 §5.7） | 3 个 store + `live` ≈ 260 行 | 播放状态进 store 且 20Hz 零写入；`viewMode` 收敛到 store；`store-smoke` S11-S13 通过 | 一次 tick 两次渲染；live 首帧为 0；`player.version` 在播放中自增 |
 | **2** 设置域 ✅ 已落地 | `usePreferencesStore`（prefs v2 + 双写兼容）+ `useDownloadsStore`（镜像 + 注入命令）+ `useSourcesStore` / `useCacheStore` / `useHostStore` / `usePwaStore`（事件驱动投影）+ `useOnlineStore` + `useToastStore` | 8 个 store + `prefs.js` v2 + app.js 写入收口 | 偏好单键且旧键同步；插件启停后 store 即时；`store-smoke` S14-S19 通过；**全仓 12 个 store 全部就位** | 迁移幂等/偏好丢失即回滚（`?store=off`） |
-| **3** 视图 A | `#view-host` 交给 Vue + vue-router（hash）+ songs/playlist 视图；门禁双轨改造 | 组件 2 个 + `tools/check-ui-hooks` 双轨 + `test/store-smoke` 扩 | 滚动位置不丢；虚拟列表不退化；文本门禁双轨绿 | 旧 `mount()` 与 Vue 同写一个容器；模板 testid 门禁失效 |
+| **3** 视图 A ✅ 已落地（songs） | `#view-host` 与 Vue 容器**物理分离互斥**（`#view-host-vue`）；songs 视图迁 Vue（虚拟列表、排序、行交互复用 `XPlayerApp`）；**未引入 vue-router**（见下方偏离说明） | `web/js/vue-app.js` + `#tpl-songs-view` 模板 + app.js 路由拦截 + `XPlayerApp` 三个动作导出 | 命令式/Vue 容器互斥；行交互与排序不退化；`store-smoke` S20-S23 通过 | 两个渲染器同写一个容器；双击/右键失效；排序失效 |
 | **4** 视图 B | settings / search+online / now / downloads 迁 Vue | 组件 4 个 | 下载页局部刷新（不再整页重挂）；搜索页收藏后不滚回顶部 | 局部刷新退化为整页重挂 |
 | **5** 迷你视图 | mini.js 重写为组件，删 `view` 副本 + `applyState`；`xplayer.mini.prefs` 缩为 `{mode,pin,viz}` | `useLyricStore` + 组件 | 单 `<audio>`、切视图不断播；mini 与主窗状态一致 | mini 出现第二份 player 状态 |
 | **6** 收尾 | 删旧 CustomEvent / 旧渲染器；可选引入 Vite 仅做打包 | — | 门禁恢复单轨 | — |
@@ -573,6 +574,15 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 - 装配：`index.html` +8 行、`sw.js` `CORE` + `VERSION v18`、`check-ui-hooks` `RUNTIME_ORDER` 同步。
 - 自检：`test/store-smoke.html` **19/19 PASS**（S14 prefs v2 落盘 + 旧键同步、S15 sources 摘要无凭据、S16 cache 统计、S17 host 投影、S18 pwa 投影、S19 downloads/online/toast 就位）。
 - 至此 §5.1 的 **12 个状态入口已就位**（11 个 Pinia store + `live` 实时通道）；剩 #13 `useLyricStore`（Phase 5）与全部视图迁移（Phase 3-5）。
+
+**Phase 3 落地证据（2026-12-02，songs 视图）**
+
+- 容器归属：新增 `#view-host-vue`（与 `#view-host` 互斥，`display:none` 规则见 `app.css`），`renderCurrentView()` 在进入时问 `__XPLAYER_VUE__.owns(route.name)`：是则只渲染侧栏/导航并 `show()`，否则 `hide()` 后走原命令式分支。
+- `web/js/vue-app.js`：Vue app + `SongsView`（虚拟列表数学与原实现一致：44/36px 行高、overscan 10、`translateY` 位移；行 HTML 复用 `UI.trackRow`）；交互复用 `XPlayerApp.playFromList / openTrackMenu / setSelection`，**没有复制业务逻辑**。
+- 模板放 `index.html` 的 `<script type="text/x-template" id="tpl-songs-view">`，因此需要模板编译器 → vendor 换成完整构建（100,041 → 157,924 B）。
+- 自检：`store-smoke` **23/23**（新增 S20 容器互斥、S21 双击播放、S22 路由切回互斥、S23 视图内排序）。
+
+**偏离说明（为什么没有 vue-router）**：本轮只迁 1 个视图，`app.js` 已经拥有 hash 路由与返回栈；引入 vue-router 会产生两套 history 真值，还要再 vendored 一个 ~30KB 库。改为"路由归属查询 + 容器互斥"，等 Phase 4 迁多个视图时再一起评估 router（届时迁移面足够大，收益才成立）。
 
 > 与 §5.1 的 Phase 标记对应：**1a**=#1；**1b**=#2/#3/#6/#7；**2**=#4/#5/#8-#12；**5**=#13。
 >
@@ -624,9 +634,9 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 ### 8.5 运行记录（2026-12-02，两轮评审 + Phase 1a 落地后）
 
 ```
-扫描文件：30 个（含 store 递归）
-识别标识：354 个（模块声明 301 / 存储键·命令 32 / window 全局 20 / BroadcastChannel 1）
-锚点校验：58 行；CORE 校验：28 个脚本
+扫描文件：31 个（含 store 递归）
+识别标识：359 个（模块声明 305 / 存储键·命令 32 / window 全局 21 / BroadcastChannel 1）
+锚点校验：61 行；CORE 校验：29 个脚本
 状态契约检查通过 ✅   exit=0
 ```
 
@@ -640,6 +650,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | Phase 1a 落地（新增 vendor/store 层、删死变量、并发开发新增 `svcCache` 等） | **322** | `XPlayerStore`/`L`/`libState`/`unsubscribe`/`stopWatch`/`__XPLAYER_STORES__`/`changeListeners`/`svcCache` 等，全部补进 A.2/A.3/A.14/F；再次自动修正 8 处漂移 |
 | Phase 1b 落地（player/live/ui 三 store） | **327** | `live`/`doc`/`usePlayerStore`/`useUiStore` 补进 A.14；CORE 脚本数 17 → 20 |
 | Phase 2 落地（prefs v2 + 八个 store） | **354** | prefs.js 的 `SCHEMA`/`LEGACY_MAP`/枚举表/`storedBase` 等补进 A.7；八个 store 模块变量补进 A.14；CORE 20 → 28 |
+| Phase 3 落地（songs → Vue） | **359** | `vue-app.js` 的 `hostVue`/`hostImp`/`OWNS`/`SongsView`/`__XPLAYER_VUE__` 补进 A.15；CORE 28 → 29 |
 
 **适用范围声明（必须诚实）**：
 - 脚本覆盖"可机械识别"的标识；**不覆盖** DOM 承载状态（`data-*`/class/`aria-*`）、异步在途标志、闭包内定时器、深层对象字段、函数值状态 —— 这几类由 **附录 D.2 + §6.8 陷阱表**兜底。
@@ -669,7 +680,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 
 | 指标 | 阈值 | 测量方式 |
 |---|---|---|
-| 首屏新增传输 | ≤ 45 KB gzip（runtime-only） | DevTools Network |
+| 首屏新增传输 | ≤ 70 KB gzip（完整构建） | DevTools Network |
 | `?mock=1` 5000 首列表滚动 | 与当前相比帧率下降 ≤ 5% | Performance 面板 30s |
 | 20Hz tick 主线程 | 单 tick ≤ 2ms | Performance 面板 |
 | 一次用户操作的重挂次数 | ≤ 1 | 在 `mount()` 加计数（`?debug=1` 才输出） |
@@ -746,9 +757,9 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `PLUGIN_STATUS` | 4345 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
 | `LYRIC_HOTKEY` | 5261 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 5542 | L4 | 向导步骤 |
+| `wizardStep` | 5551 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 6204 | L4 | 500ms 防抖定时器 |
+| `mainSizeTimer` | 6223 | L4 | 500ms 防抖定时器 |
 | `svcCache` | 4400 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
 | `svcAutoTried` | 4502 | L4 | 同上：自动启动去重集合 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
@@ -908,6 +919,16 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `MAX_KEEP` / `handlers` | store/toast.js:16/18 | L2 | 提示栈保留上限 + `id→onAction` 回调表（不进 state） |
 | `usePreferencesStore` / `useSourcesStore` / `useCacheStore` / `useHostStore` / `usePwaStore` / `useDownloadsStore` / `useOnlineStore` / `useToastStore` | store/*.js | L2 | Phase 2 八个 store（细节见 §5.5-§5.12） |
 
+### A.15 `web/js/vue-app.js`（Phase 3 新增）
+
+| 标识 | 行 | 归属 | 说明 |
+|---|---|---|---|
+| `hostVue` / `hostImp` | 21/22 | L4 | 两个互斥容器：Vue 的 `#view-host-vue` 与命令式的 `#view-host` |
+| `OWNS` | 25 | L4 | Vue 接管的视图白名单（目前只有 `songs`） |
+| `route` | 26 | L4 | 镜像 `app.route`（只读；真值仍在 app.js） |
+| `SongsView` | 36 | L4 | 歌曲视图组件（虚拟列表 + 排序 + 行交互复用 `XPlayerApp`） |
+| app / show / hide | 190-205 | L4 | 挂载与显示切换；`__XPLAYER_VUE__` 供 app.js 反向调用 |
+
 ---
 
 ## 附录 B：持久化键表（全量 25 个）
@@ -1065,6 +1086,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `__xplayerRemoteWindows` | app.js（4 处写） | [mock.js:1461](../web/js/mock.js#L1461)（唯一的 if 门控广播） | L0 |
 | `__XPLAYER_NO_PLUGIN_AUTOINIT__` | [plugins.js:633](../web/js/plugins.js#L633) | 测试置位，关自动扫描 | 测试开关 |
 | `__XPLAYER_STORES__` | [store/index.js:43](../web/js/store/index.js#L43) | 自检页 / 桥 / 诊断 | L2（只读句柄） |
+| `__XPLAYER_VUE__` | [vue-app.js:205](../web/js/vue-app.js#L205) | app.js 的 `renderCurrentView` 反向查询"该路由归谁" | L4（视图归属） |
 
 ---
 

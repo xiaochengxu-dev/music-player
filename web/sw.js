@@ -17,7 +17,7 @@
  */
 "use strict";
 
-const VERSION = "v18";
+const VERSION = "v19";
 const CACHE_PREFIX = "xplayer";
 const SHELL_CACHE = CACHE_PREFIX + "-shell-" + VERSION;
 const STATIC_CACHE = CACHE_PREFIX + "-static-" + VERSION;
@@ -64,7 +64,7 @@ const CORE = [
   "./js/plugins.js",
   "./js/lyric.js",
   /* Phase 1a：vendored 运行时 + store 层（带版本文件名，升级时与 vendor/README.md 同改） */
-  "./vendor/vue-3.5.13.runtime.global.prod.js",
+  "./vendor/vue-3.5.13.global.prod.js",
   "./vendor/pinia-3.0.3.iife.prod.js",
   "./js/store/index.js",
   "./js/store/library.js",
@@ -80,6 +80,7 @@ const CORE = [
   "./js/store/online.js",
   "./js/store/toast.js",
   "./js/store/bridge.js",
+  "./js/vue-app.js",
   "./plugins/index.json",
   "./plugins/subsonic/plugin.json",
   "./plugins/subsonic/main.js",

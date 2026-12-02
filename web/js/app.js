@@ -5339,6 +5339,15 @@
     isMiniView: isMiniView,
     openMini: openMiniWindow,
     go: navigate,
+    /* Phase 3：给 Vue 视图复用的内部动作（避免 Vue 复制一份业务逻辑） */
+    playFromList: playFromList,
+    openTrackMenu: openTrackMenu,
+    setSelection: function (ids) {
+      app.selectedTrackIds = Array.isArray(ids) ? ids.slice() : [];
+      refreshRows();
+    },
+    sorting: app.sorting,
+    route: function () { return app.route; },
     lyricWindow: {
       open: openLyricWindow,
       close: closeLyricWindow,
@@ -5976,6 +5985,16 @@
     if (!force && isMiniView()) return;
     app.route = parseHash();
     closeMenu();
+    /* Phase 3：Vue 接管的视图（目前只有 songs）与命令式渲染互斥。
+     * 注意：侧栏/导航仍由命令式维护，所以这里照样渲染，只是不 mount 视图内容。 */
+    var vue = window.__XPLAYER_VUE__;
+    if (vue && vue.owns(app.route.name)) {
+      vue.show(app.route);
+      renderSidebar();
+      updateTopbarActiveNav();
+      return;
+    }
+    if (vue) vue.hide();
     switch (app.route.name) {
       case "albums": renderAlbumsView(); break;
       case "album": renderAlbumDetail(app.route.params.id); break;

@@ -7,7 +7,7 @@
 
 | 文件 | 版本 | 来源 | 大小 | sha256 |
 |---|---|---|---|---|
-| `vue-3.5.13.runtime.global.prod.js` | Vue 3.5.13（runtime-only，**不含模板编译器**） | `https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.runtime.global.prod.js` | 100,041 B | `C30803C46B41D8BBD0FF02E4A790A06A5E3D7A39F72DF3CF380389926044CBD4` |
+| `vue-3.5.13.global.prod.js` | Vue 3.5.13（**完整构建，含模板编译器**） | `https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js` | 157,924 B | `C459BA7CC8DB65C982589FA5D64C7FF478877E8E5B0FD75683207CEC6A4E89E8` |
 | `pinia-3.0.3.iife.prod.js` | Pinia 3.0.3（IIFE prod，全局名 `Pinia`） | `https://cdn.jsdelivr.net/npm/pinia@3.0.3/dist/pinia.iife.prod.js` | 5,307 B | `87917FBFFD9E6E8C590ACAA4240103FC3D59497A51B92925A6DC0D0BBC2854DA` |
 | `LICENSE.vue` | Vue MIT | 同上包 | 1,091 B | — |
 | `LICENSE.pinia` | Pinia MIT | 同上包 | 1,100 B | — |

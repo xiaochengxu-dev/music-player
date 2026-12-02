@@ -635,6 +635,11 @@ a {
   overflow: hidden;
 }
 
+/* 两个 view-host（命令式 / Vue）互斥显示：hidden 必须盖过 display:flex */
+.view-host[hidden] {
+  display: none;
+}
+
 .page-scroll {
   flex: 1;
   min-height: var(--s-0);

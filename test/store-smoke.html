@@ -158,6 +158,67 @@
     }
     row("S10", "歌单详情自更新（回归）", verdict10, detail10);
 
+    /* S20 Vue 接管 songs 视图：容器可见且渲染出虚拟列表行 */
+    var v20 = "SKIP", d20 = "";
+    try {
+      win.location.hash = "#/songs";
+      await sleep(400);
+      var vh = win.document.getElementById("view-host-vue");
+      var ih = win.document.getElementById("view-host");
+      var rowCount = vh ? vh.querySelectorAll(".track-row").length : -1;
+      v20 = vh && !vh.hidden && ih && ih.hidden && rowCount > 0 ? "PASS" : "FAIL";
+      d20 = "vue.hidden=" + (vh && vh.hidden) + " 命令式.hidden=" + (ih && ih.hidden) + " rows=" + rowCount;
+    } catch (e) { v20 = "FAIL"; d20 = "异常：" + ((e && e.message) || e); }
+    row("S20", "Vue 接管 songs 视图", v20, d20);
+
+    /* S21 行交互仍复用 app.js：双击行 → 播放器切换曲目 */
+    var v21 = "SKIP", d21 = "";
+    try {
+      var vh2 = win.document.getElementById("view-host-vue");
+      var firstRow = vh2.querySelector(".track-row");
+      var wantId = firstRow ? firstRow.dataset.id : "";
+      firstRow.dispatchEvent(new win.MouseEvent("dblclick", { bubbles: true }));
+      await sleep(300);
+      var pid = win.__XPLAYER_STORES__.stores.player.trackId;
+      v21 = wantId && pid === wantId ? "PASS" : "FAIL";
+      d21 = "row=" + wantId + " player.trackId=" + pid;
+    } catch (e) { v21 = "FAIL"; d21 = "异常：" + ((e && e.message) || e); }
+    row("S21", "Vue 行交互复用 app.js", v21, d21);
+
+    /* S22 路由互斥：切到 settings 走命令式，切回 songs 走 Vue */
+    var v22 = "SKIP", d22 = "";
+    try {
+      win.location.hash = "#/settings";
+      await sleep(400);
+      var a = win.document.getElementById("view-host-vue").hidden === true &&
+        win.document.getElementById("view-host").hidden === false;
+      win.location.hash = "#/songs";
+      await sleep(400);
+      var b = win.document.getElementById("view-host-vue").hidden === false &&
+        win.document.getElementById("view-host").hidden === true;
+      v22 = a && b ? "PASS" : "FAIL";
+      d22 = "settings→命令式=" + a + " songs→Vue=" + b;
+    } catch (e) { v22 = "FAIL"; d22 = "异常：" + ((e && e.message) || e); }
+    row("S22", "路由互斥（命令式/Vue）", v22, d22);
+
+    /* S23 Vue 视图内排序仍生效 */
+    var v23 = "SKIP", d23 = "";
+    try {
+      var vh3 = win.document.getElementById("view-host-vue");
+      var titleOf = function () {
+        var t = vh3.querySelector(".track-row .tr-title");
+        return t ? t.textContent.trim() : "";
+      };
+      var t0 = titleOf();
+      var btn = vh3.querySelector('[data-sort="title"]');
+      if (btn) btn.click();
+      await sleep(250);
+      var t1 = titleOf();
+      v23 = t0 && t1 && t0 !== t1 ? "PASS" : "FAIL";
+      d23 = "首行「" + t0 + "」→「" + t1 + "」";
+    } catch (e) { v23 = "FAIL"; d23 = "异常：" + ((e && e.message) || e); }
+    row("S23", "Vue 视图内排序", v23, d23);
+
     /* S11 播放状态进 player store（低频镜像） */
     var p = win.XPlayerPlayer;
     var firstTrack = lib.tracks[0];
