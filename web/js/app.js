@@ -12,6 +12,7 @@
   var escapeHtml = UI.escape;
   var svgIcon = UI.icon;
   var coverBox = UI.cover;
+  var emptyState = UI.emptyState;
 
   /* =======================================================
    * Utilities
@@ -395,32 +396,6 @@
         viewport.innerHTML = "";
       }
     };
-  }
-
-  function skeletonTrackRows(count) {
-    var html = "";
-    for (var i = 0; i < count; i++) {
-      html +=
-        '<div class="skeleton-track-row">' +
-        '<span class="skeleton-line" style="width:24px"></span>' +
-        '<span class="skeleton-line" style="width:58%"></span>' +
-        '<span class="skeleton-line" style="width:44%"></span>' +
-        '<span class="skeleton-line" style="width:38px;justify-self:end"></span>' +
-        '<span class="skeleton-line" style="width:52px;justify-self:end"></span>' +
-        "</div>";
-    }
-    return html;
-  }
-
-  function emptyState(cfg) {
-    return (
-      '<div class="state-center">' +
-      '<span class="state-icon' + (cfg.tone === "danger" ? " is-danger" : "") + '">' + svgIcon(cfg.icon || "music", 24) + "</span>" +
-      '<h2 class="state-title">' + escapeHtml(cfg.title) + "</h2>" +
-      '<p class="state-desc">' + escapeHtml(cfg.desc || "") + "</p>" +
-      (cfg.actionId ? '<button type="button" class="btn btn-primary js-state-action" id="' + cfg.actionId + '">' + escapeHtml(cfg.actionLabel) + "</button>" : "") +
-      "</div>"
-    );
   }
 
   /* =======================================================
@@ -3785,6 +3760,20 @@
     var libSupported = !!(window.XPlayerLibrary && window.XPlayerLibrary.supported);
     var dirs = repo.getDirectories();
     var prefs = app.preferences;
+    // 「音量归一化」的真实状态在播放器里（会读已测响度缓存），设置页只做镜像
+    if (player && typeof player.getNormalize === "function") prefs.normalize = player.getNormalize();
+    // 把测得的结果明写出来：开关生效了多少、为什么没生效，用户不用猜
+    var normInfo = (player && typeof player.getNormalizeInfo === "function") ? player.getNormalizeInfo() : null;
+    var normDesc = "统一不同曲目的响度（目标 -14 LUFS，带峰值保护）";
+    if (normInfo && normInfo.enabled) {
+      if (normInfo.measured) {
+        normDesc += " · 本曲 " + normInfo.lufs.toFixed(1) + " LUFS → " +
+          (20 * Math.log10(normInfo.gain) >= 0 ? "+" : "") +
+          (20 * Math.log10(normInfo.gain)).toFixed(1) + " dB";
+      } else {
+        normDesc += " · 本曲响度还没测出（跨域不可读 / 还没播放过）";
+      }
+    }
 
     function toggleRow(title, desc, key) {
       return (
@@ -3843,7 +3832,7 @@
       '<option value="mini">迷你播放器</option>' +
       "</select></div>" +
       toggleRow("无缝播放", "在曲目之间消除间隙", "gapless") +
-      toggleRow("音量归一化", "统一不同曲目的响度", "normalize") +
+      toggleRow("音量归一化", normDesc, "normalize") +
       toggleRow("淡入淡出", "切歌时平滑过渡", "fade") +
       "</section>" +
 
@@ -4613,6 +4602,9 @@
         var key = btn.dataset.pref;
         app.preferences[key] = !app.preferences[key];
         btn.setAttribute("aria-checked", app.preferences[key] ? "true" : "false");
+        if (key === "normalize" && player && typeof player.setNormalize === "function") {
+          player.setNormalize(app.preferences.normalize);
+        }
         if (key === "desktopLyric") {
           if (app.preferences.desktopLyric) {
             openLyricWindow().then(function (ok) {

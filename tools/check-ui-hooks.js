@@ -97,6 +97,8 @@ APP_HOOKS.forEach(([name, needle]) => check(name, app.includes(needle)));
 /* 卡片 / 封面 / 图标 已迁到共享组件层（web/js/ui.js）：
  * testid 目录在组件里，页面只传 kind；这里同时守住「唯一实现」，防止又被复制一份。 */
 check("组件层：封面唯一实现", ui.includes("function cover(") && !app.includes("function coverBox("));
+check("组件层：空态唯一实现", ui.includes("function emptyState(") && !app.includes("function emptyState("));
+check("组件层：空态样式只在 ui.css", uiCss.includes(".state-center {") && !appCss.includes(".state-center {"));
 check("组件层：图标唯一实现", ui.includes("function icon(") && !app.includes("function svgIcon("));
 check("组件层：卡片唯一实现", ui.includes("function card(") && app.includes("UI.card("));
 check("组件层：卡片事件委托", ui.includes("function bindCards(") && app.includes("UI.bindCards("));

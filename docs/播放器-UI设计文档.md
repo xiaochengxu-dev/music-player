@@ -314,9 +314,9 @@ web/
 | `Toast` | 成功 / 失败 / 带撤销 |
 | `EmptyState` | 图标 + 一句说明 + 一个主操作 |
 
-**实现落点（2026-12-02 起）**：`CoverImage` / `AlbumCard` / `ArtistCard` / 卡片网格 / 悬浮播放钮 已收进共享组件层
-`web/js/ui.js`（`window.XPlayerUI`：`icon / cover / card / bindCards`）+ `web/css/ui.css`；
-完整界面与迷你播放器共用同一份实现，页面里不许再拼卡片 HTML。
+**实现落点（2026-12-02 起）**：`CoverImage` / `AlbumCard` / `ArtistCard` / `EmptyState` / 卡片网格 / 悬浮播放钮 已收进共享组件层
+`web/js/ui.js`（`window.XPlayerUI`：`icon / cover / card / emptyState / bindCards`）+ `web/css/ui.css`；
+完整界面与迷你播放器共用同一份实现（迷你页队列空态用 `.state-center.is-compact`），页面里不许再拼卡片/空态 HTML。
 主题 / 换皮统一走 `web/js/prefs.js`（`window.XPlayerPrefs`，存储键 `xplayer.prefs`），三页共享、跨窗口同步。
 `node tools/check-ui-hooks.js` 会守住「唯一实现」这条线。
 

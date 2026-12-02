@@ -240,11 +240,34 @@
     });
   }
 
+  /* =======================================================
+   * EmptyState（空 / 错误 / 无结果）—— 完整界面与迷你页共用
+   *   cfg: { icon, title, desc, actionId, actionLabel, tone, compact }
+   * ======================================================= */
+  function emptyState(cfg) {
+    var c = cfg || {};
+    return (
+      '<div class="state-center' + (c.compact ? " is-compact" : "") + '">' +
+      '<span class="state-icon' + (c.tone === "danger" ? " is-danger" : "") + '">' +
+      icon(c.icon || "music", c.compact ? 20 : 24) +
+      "</span>" +
+      '<h2 class="state-title">' + escapeHtml(c.title || "") + "</h2>" +
+      '<p class="state-desc">' + escapeHtml(c.desc || "") + "</p>" +
+      (c.actionId
+        ? '<button type="button" class="btn btn-primary js-state-action" id="' + escapeHtml(c.actionId) + '">' +
+          escapeHtml(c.actionLabel || "") +
+          "</button>"
+        : "") +
+      "</div>"
+    );
+  }
+
   global.XPlayerUI = {
     escape: escapeHtml,
     icon: icon,
     cover: cover,
     card: card,
+    emptyState: emptyState,
     bindCards: bindCards
   };
 })(window);
