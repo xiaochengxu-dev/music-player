@@ -1,0 +1,8 @@
+{
+  "id": "broken",
+  "name": "坏插件夹具",
+  "version": "1.0.0",
+  "api": 99,
+  "main": "main.js",
+  "hosts": ["not a host!!"]
+}

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>插件加载器 · 集成测试（mock 宿主）</title>
+  <link rel="stylesheet" href="../web/css/tokens.css">
+  <style>
+    html { color-scheme: dark; }
+    body { margin: 0; background: var(--bg-base); color: var(--text-1); font-family: var(--font-ui);
+           font-size: var(--t-body-size); line-height: 1.5; }
+    .wrap { max-width: 920px; margin: 0 auto; padding: var(--s-6) var(--s-5); }
+    h1 { font-size: var(--t-h1-size); margin: 0 0 var(--s-1); }
+    .lead { color: var(--text-2); font-size: var(--t-small-size); margin: 0 0 var(--s-4); }
+    .banner { padding: var(--s-3) var(--s-4); border-radius: var(--r-sm); border: 1px solid var(--line);
+              background: var(--bg-elev-2); margin-bottom: var(--s-4); font-size: var(--t-small-size); }
+    .banner.ok { border-left: 4px solid var(--success); }
+    .banner.bad { border-left: 4px solid var(--danger); }
+    .banner.wait { border-left: 4px solid var(--warn); }
+    .row { display: grid; grid-template-columns: 26px 1fr; gap: var(--s-2); padding: 3px 0;
+           border-bottom: 1px solid var(--line-subtle); font-size: var(--t-small-size); }
+    .ok { color: var(--success); }
+    .bad { color: var(--danger); }
+    .dim { color: var(--text-3); font-size: var(--t-caption-size); }
+    code { font-family: var(--font-mono); font-size: var(--t-caption-size); color: var(--text-2); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>插件加载器 · 集成测试</h1>
+  <p class="lead">用 mock 宿主在真浏览器里跑：发现 → 校验 → 确认 → 执行 → 搜索 → 解析 → 停用。不联网（net.fetch 用固定应答）。</p>
+  <div id="banner" class="banner wait">正在准备 mock 宿主…</div>
+  <div id="out"></div>
+</div>
+
+<script>
+/* ============================================================
+ * mock 宿主：在 host.js 加载前注入 window.__XSHELL__
+ * - fs.list / fs.read → 真去取 ../test/fixtures/private-plugins/*
+ * - net.fetch → 固定应答（iTunes 搜索/查询），验证插件链路但不依赖外网
+ * ============================================================ */
+(function () {
+  "use strict";
+  var FIXTURE_BASE = "fixtures/private-plugins/";
+
+  var CAPS = [
+    "sys.info", "fs.own", "fs.list", "fs.read", "fs.write", "fs.stat", "fs.mkdir", "fs.remove",
+    "media.open", "net.fetch", "net.download", "net.hosts.request", "fs.dir.pick"
+  ].map(function (n) { return { name: n, since: "0.3" }; });
+
+  function bridgeError(code, message) {
+    var e = new Error(message || code);
+    e.code = code;
+    return e;
+  }
+
+  function readFixture(rel) {
+    // rel 形如 "plugins/hello/plugin.json"
+    var p = String(rel || "").replace(/^plugins\//, "");
+    return fetch(FIXTURE_BASE + p, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw bridgeError("ENOENT", "文件不存在：" + rel);
+      return r.text();
+    });
+  }
+
+  var ITUNES = {
+    search: {
+      resultCount: 2,
+      results: [
+        { trackId: 1, trackName: "Fixture Song", artistName: "Fixture Artist", collectionName: "Fixture Album",
+          trackTimeMillis: 210000, artworkUrl100: "https://example.com/a/100x100bb.jpg",
+          previewUrl: "https://example.com/audio/preview1.m4a" },
+        { trackId: 2, trackName: "No Preview Song", artistName: "X", collectionName: "Y",
+          trackTimeMillis: 180000, artworkUrl100: "https://example.com/b/100x100bb.jpg" }
+      ]
+    },
+    lookup: {
+      resultCount: 1,
+      results: [{ trackId: 1, previewUrl: "https://example.com/audio/preview1.m4a" }]
+    }
+  };
+
+  window.__XSHELL__ = {
+    version: "0.3.0-harness",
+    call: function (cap, args) {
+      args = args || {};
+      return Promise.resolve().then(function () {
+        switch (cap) {
+          case "sys.info":
+            return {
+              shell_version: "0.3.0-harness",
+              bridge_version: "0.3",
+              app_id: "harness",
+              origin: location.origin,
+              granted_perms: ["fs.own", "net.fetch", "net.download"],
+              baseline_perms: ["window.render", "fs.own", "kv"],
+              dirs: [{ grant_id: "g-own", label: "harness", mode: "rw", source: "own" }],
+              caps: CAPS,
+              net_hosts: []
+            };
+          case "fs.list": {
+            if (String(args.rel || "") !== "plugins") throw bridgeError("ENOENT", "只 mock 了 plugins/");
+            return fetch(FIXTURE_BASE + "index.json", { cache: "no-store" })
+              .then(function (r) { return r.ok ? r.json() : []; })
+              .then(function (ids) {
+                return { items: ids.map(function (id) { return { name: id, is_dir: true, size: 0 }; }) };
+              });
+          }
+          case "fs.read":
+            return readFixture(args.rel).then(function (text) {
+              return { encoding: "utf8", data: text, size: text.length };
+            });
+          case "fs.stat":
+            return { exists: false };
+          case "fs.mkdir":
+          case "fs.remove":
+            return { ok: true };
+          case "net.hosts.request":
+            return { approved: true };
+          case "net.fetch": {
+            var u = String(args.url || "");
+            var body;
+            if (u.indexOf("itunes.apple.com/search") !== -1) body = ITUNES.search;
+            else if (u.indexOf("itunes.apple.com/lookup") !== -1) body = ITUNES.lookup;
+            else throw bridgeError("EPERM", "harness 只 mock 了 itunes.apple.com");
+            return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(body), encoding: "utf8" };
+          }
+          case "media.open":
+            return { media_id: "m1", url: "", mime: "audio/mpeg", size: 0 };
+          default:
+            throw bridgeError("EUNSUPPORTED", "harness 未实现：" + cap);
+        }
+      });
+    }
+  };
+})();
+</script>
+
+<script>
+/* 测试页在 /test/ 下，而 plugins.js 用相对路径 plugins/xxx 假设自己在 web 根。
+ * 这里把以 "plugins/" 开头的 fetch 改写到 /web/ 下（只在 harness 里这么做）。 */
+(function () {
+  "use strict";
+  var orig = window.fetch.bind(window);
+  window.fetch = function (url, opts) {
+    var u = String(url);
+    if (u.indexOf("plugins/") === 0) return orig("../web/" + u, opts);
+    return orig(url, opts);
+  };
+})();
+</script>
+
+<script>
+/* 测试确定性的两件事：
+ *   1. 关掉 plugins.js 的自动扫描（否则和测试脚本抢时序）；
+ *   2. 清掉上一轮存在 localStorage 里的插件状态与配置。 */
+(function () {
+  "use strict";
+  window.__XPLAYER_NO_PLUGIN_AUTOINIT__ = true;
+  try {
+    var keys = [];
+    for (var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+    keys.forEach(function (k) {
+      if (!k) return;
+      if (k.indexOf("xplayer.plugins.") === 0 || k.indexOf("xplayer.plg.") === 0 || k.indexOf("xplayer.cache") === 0) {
+        localStorage.removeItem(k);
+      }
+    });
+  } catch (e) { /* 忽略 */ }
+})();
+</script>
+
+<script src="../web/js/host.js"></script>
+<script src="../web/js/sources.js"></script>
+<script src="../web/js/plugins.js"></script>
+
+<script>
+(function () {
+  "use strict";
+  var out = document.getElementById("out");
+  var banner = document.getElementById("banner");
+  var total = 0;
+  var failed = 0;
+
+  function line(ok, name, extra) {
+    total++;
+    if (!ok) failed++;
+    var row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = '<span class="' + (ok ? "ok" : "bad") + '">' + (ok ? "✓" : "✗") + "</span>";
+
+    var cell = document.createElement("div");
+    cell.appendChild(document.createTextNode(name));
+    if (extra) {
+      var em = document.createElement("div");
+      em.className = "dim";
+      em.textContent = String(extra);
+      cell.appendChild(em);
+    }
+    row.appendChild(cell);
+    out.appendChild(row);
+  }
+
+  function finish() {
+    banner.className = "banner " + (failed ? "bad" : "ok");
+    banner.textContent = failed
+      ? "❌ " + failed + " / " + total + " 项失败"
+      : "✅ 全部通过（" + total + " 项）—— 加载器在真实 Chromium 里工作正常";
+    document.title = (failed ? "FAIL " : "PASS ") + total + " 项 — 插件集成测试";
+  }
+
+  function fail(e) {
+    banner.className = "banner bad";
+    banner.textContent = "异常中断：" + (e && (e.stack || e.message) || e);
+    failed++;
+    finish();
+  }
+
+  (async function run() {
+    try {
+      var H = window.XPlayerHost;
+      var P = window.XPlayerPlugins;
+      var S = window.XPlayerSources;
+
+      await H.ready;
+      line(H.state.kind === "xshell", "宿主握手", "kind=" + H.state.kind + " shell=" + H.state.shellVersion);
+      line(H.has("net.fetch"), "能力探测 net.fetch", "caps=" + H.state.caps.length);
+
+      var list = await P.init();
+      var ids = list.map(function (p) { return p.id; }).sort();
+      line(list.length === 5, "扫描到 5 个插件", ids.join(", "));
+      line(ids.indexOf("subsonic") !== -1 && ids.indexOf("itunes") !== -1, "L1 内置被读到", "subsonic / itunes");
+      line(ids.indexOf("hello") !== -1 && ids.indexOf("unofficial") !== -1, "L2 私有目录被读到", "hello / unofficial");
+
+      var byId = function (id) { return P.list().filter(function (p) { return p.id === id; })[0]; };
+
+      var broken = byId("broken");
+      line(broken && broken.status === "invalid", "坏插件被整条拒绝", broken ? broken.error : "missing");
+
+      var unoff = byId("unofficial");
+      line(unoff && unoff.unofficial === true, "unofficial 标记被识别", unoff ? unoff.name : "missing");
+      line(unoff && unoff.origin === "private", "来源归类为私有目录", unoff ? unoff.origin : "missing");
+
+      // 未确认前不应执行（这里用"没注册进音源表"间接验证）
+      line(S.list().length === 0, "未确认的插件没有注册", "源数=" + S.list().length);
+
+      await P.confirm("hello");
+      var hello = byId("hello");
+      line(hello.status === "ready", "hello 确认后 ready", hello.status + (hello.error ? " / " + hello.error : ""));
+      line(S.list().length === 1, "hello 已注册进音源表", "源数=" + S.list().length);
+
+      var r1 = await S.search("测试", { limit: 5 });
+      line(r1.tracks.length === 1, "搜索路由到 hello", "命中 " + r1.tracks.length);
+      if (r1.tracks.length) {
+        var res1 = await S.resolve(r1.tracks[0]);
+        line(/\.mp3$/.test(res1.url), "hello resolve 可播", res1.url.slice(0, 48) + "…");
+      }
+
+      await P.confirm("itunes");
+      var it = byId("itunes");
+      line(it.status === "ready", "itunes(L1) 确认后 ready", it.status + (it.error ? " / " + it.error : ""));
+
+      var r2 = await S.search("fixture", { limit: 10 });
+      var it2 = r2.tracks.filter(function (t) { return t.source === "itunes"; });
+      line(it2.length === 1, "itunes 搜索只剩带试听的条目", "全部 " + r2.tracks.length + " 条 / itunes " + it2.length + " 条");
+      if (it2.length) {
+        line(it2[0].previewOnly === true, "试听曲目带 previewOnly 标记", it2[0].title);
+        line(/300x300bb/.test(it2[0].coverUrl), "封面尺寸被放大到 300", it2[0].coverUrl);
+        var res2 = await S.resolve(it2[0]);
+        line(/preview1\.m4a/.test(res2.url), "itunes resolve 走 lookup", res2.url);
+      }
+
+      // 换源：hello 的曲目在 itunes 里找不到同名 → 应被过滤成 0
+      if (r1.tracks.length) {
+        var alt = await S.findAlternatives(r1.tracks[0], { max: 5 });
+        line(alt.length === 0, "换源不会乱配（不同名被过滤）", "候选 " + alt.length);
+      }
+
+      await P.disable("hello");
+      line(S.list().length === 1, "停用 hello 后移出音源表", "源数=" + S.list().length);
+      var r3 = await S.search("测试", { limit: 5 });
+      line(r3.tracks.filter(function (t) { return t.source === "hello"; }).length === 0, "停用后不再参与搜索", "hello 命中 0");
+
+      finish();
+    } catch (e) {
+      fail(e);
+    }
+  })();
+})();
+</script>
+</body>
+</html>

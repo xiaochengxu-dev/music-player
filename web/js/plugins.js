@@ -618,9 +618,12 @@
   global.XPlayerPlugins = api;
 
   // 自启：等宿主握手完成后扫描（不阻塞首屏；失败只记警告）
-  global.setTimeout(function () {
-    api.init().catch(function (e) {
-      if (global.console) global.console.warn("[plugins] 初始化失败", e);
-    });
-  }, 800);
+  // 集成测试可置 window.__XPLAYER_NO_PLUGIN_AUTOINIT__ = true 关掉自动扫描，保证时序确定
+  if (!global.__XPLAYER_NO_PLUGIN_AUTOINIT__) {
+    global.setTimeout(function () {
+      api.init().catch(function (e) {
+        if (global.console) global.console.warn("[plugins] 初始化失败", e);
+      });
+    }, 800);
+  }
 })(window);

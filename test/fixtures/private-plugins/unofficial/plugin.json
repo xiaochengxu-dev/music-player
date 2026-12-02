@@ -1,0 +1,11 @@
+{
+  "id": "unofficial",
+  "name": "未授权夹具",
+  "version": "1.0.0",
+  "api": 1,
+  "main": "main.js",
+  "capabilities": ["search", "resolve"],
+  "hosts": ["example.com"],
+  "unofficial": true,
+  "notice": "这是测试夹具：验证 unofficial 标记与红色警告链路"
+}
