@@ -264,7 +264,13 @@
       if (!f || f.type !== "url") return;
       var v = cfg && cfg[f.key];
       if (!v) return;
-      try { out.push(new URL(String(v))); } catch (e) { /* 非法 URL 交给插件自己报错 */ }
+      try {
+        var u = new URL(String(v));
+        // 壳托管的扩展逻辑地址（`<id>.svc.localhost` / `svc.localhost/<id>`）不直连，
+        // 由壳内部转发，不需要用户再批准一次主机。
+        if (u.hostname === "svc.localhost" || /\.svc\.localhost$/.test(u.hostname)) return;
+        out.push(u);
+      } catch (e) { /* 非法 URL 交给插件自己报错 */ }
     });
     return out;
   }
@@ -517,6 +523,8 @@
           config: (e.meta && e.meta.config) || [],
           configValues: e.meta ? mergedConfig(e.meta) : {},
           autoDiscover: (e.meta && e.meta.autoDiscover) || null,
+          /** 可选：应用自带的本地扩展（壳只做开关 + 转发，v0.4 `svc.*`）。 */
+          service: (e.meta && e.meta.service) || null,
           missingConfig: e.meta ? missingConfig(e.meta).map(function (f) { return f.key; }) : [],
           fingerprint: e.fingerprint || "",
           fingerprintChanged: !!e.fingerprintChanged,

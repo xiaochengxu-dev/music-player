@@ -4315,6 +4315,219 @@
       }).join("") + "</div></div>";
   }
 
+  /* ---------- 应用自带的本地扩展（v0.4：壳只做开关 + 转发） ---------- */
+
+  var svcCache = {}; // service.id -> { installed, running }
+
+  function serviceSupported() {
+    var H = window.XPlayerHost;
+    return !!(H && H.has && H.has("svc.install") && H.has("svc.start"));
+  }
+
+  function serviceSpec(p) {
+    if (!p || !p.service || !p.service.id) return null;
+    if (!serviceSupported()) return null;
+    return p.service;
+  }
+
+  /** 同一 App 内 service.id 必须唯一（壳按 (app, service.id) 记录，重复会互相覆盖）。 */
+  function serviceCounts() {
+    var out = {};
+    var P = window.XPlayerPlugins;
+    if (!P) return out;
+    P.list().forEach(function (p) {
+      if (!p || !p.enabled) return; // 只有启用中的插件才会真的跑服务
+      var s = p.service;
+      if (s && s.id) out[s.id] = (out[s.id] || 0) + 1;
+    });
+    return out;
+  }
+
+  function serviceConflict(p) {
+    var s = p && p.service;
+    if (!s || !s.id) return false;
+    return (serviceCounts()[s.id] || 0) > 1;
+  }
+
+  function serviceStateText(st) {
+    if (st && st.running) return "● 运行中";
+    if (st && st.installed) return "○ 已安装，未启动";
+    return "○ 未安装";
+  }
+
+  function serviceHtml(p) {
+    var s = serviceSpec(p);
+    if (!s) return "";
+    if (serviceConflict(p)) {
+      return '<div class="plg-svc" data-plg-svc="' + escapeHtml(p.id) + '">' +
+        '<div class="plg-config-head">本地引擎 <span class="settings-row-desc" style="color:var(--danger)">✕ service.id 冲突</span></div>' +
+        '<span class="settings-row-desc">多个插件都声明了 service.id「' + escapeHtml(s.id) +
+        "」。壳按 (app, id) 记录，重复会互相覆盖；请把其中一个改成 `<插件id>` 或 `<插件id>-<名字>`。</span>" +
+        "</div>";
+    }
+    var cfg = p.configValues || {};
+    var installed = !!cfg.serviceExe;
+    var st = svcCache[s.id] || {};
+    return '<div class="plg-svc" data-plg-svc="' + escapeHtml(p.id) + '">' +
+      '<div class="plg-config-head">本地引擎 <span class="settings-row-desc" data-svc-state="' + escapeHtml(s.id) + '">' +
+      serviceStateText(st) + "</span></div>" +
+      (installed ? '<div class="settings-row-desc" style="word-break:break-all">' + escapeHtml(cfg.serviceExe) + "</div>" : "") +
+      '<div class="settings-actions" style="justify-content:flex-start;flex-wrap:wrap">' +
+      '<button type="button" class="btn btn-sm" data-svc-act="install" data-svc-pid="' + escapeHtml(p.id) + '">' +
+      (installed ? "更新/重新选择" : "安装") + "</button>" +
+      '<button type="button" class="btn btn-sm" data-svc-act="start" data-svc-pid="' + escapeHtml(p.id) + '"' +
+      (installed ? "" : " disabled") + ">启动</button>" +
+      '<button type="button" class="btn btn-sm" data-svc-act="stop" data-svc-pid="' + escapeHtml(p.id) + '"' +
+      (st.running ? "" : " disabled") + ">停止</button>" +
+      '<button type="button" class="btn btn-sm" data-svc-act="uninstall" data-svc-pid="' + escapeHtml(p.id) + '"' +
+      (installed ? "" : " disabled") + ">卸载</button>" +
+      "</div>" +
+      '<span class="settings-row-desc">扩展由应用自己管理；壳只负责启动/停止，并把它的地址转发成逻辑名（端口不出现）。</span>' +
+      "</div>";
+  }
+
+  function pluginById(id) {
+    var P = window.XPlayerPlugins;
+    if (!P) return null;
+    return P.list().filter(function (x) { return x.id === id; })[0] || null;
+  }
+
+  function startService(p) {
+    var s = serviceSpec(p);
+    if (!s) return Promise.resolve(false);
+    if (serviceConflict(p)) {
+      return Promise.reject(new Error("service.id 与其它插件冲突，先改名再启动"));
+    }
+    var cfg = p.configValues || {};
+    if (!cfg.serviceExe) return Promise.resolve(false);
+    var H = window.XPlayerHost;
+    var P = window.XPlayerPlugins;
+    return H.call("svc.start", { id: s.id, exe: cfg.serviceExe, args: s.args, health: s.health })
+      .then(function (r) {
+        var base = (r && r.baseUrl ? r.baseUrl : "") + (s.path || "");
+        return P.configure(p.id, Object.assign({}, cfg, { baseUrl: base })).then(function () { return true; });
+      });
+  }
+
+  function autoStartService(id) {
+    var p = pluginById(id);
+    if (!p) return;
+    startService(p).then(function (started) {
+      if (started) renderPluginsCard();
+    }, function (e) {
+      toast("引擎未启动：" + (e.message || e), { type: "warn" });
+    });
+  }
+
+  var svcAutoTried = {}; // service.id -> 1（一次启动尝试；避免详情页反复触发）
+
+  /** 应用启动/插件重新扫描后：已启用且装好的扩展自动拉起（壳里就是「开关」的 ON 语义）。 */
+  function maybeAutoStartServices() {
+    if (!serviceSupported()) return;
+    var P = window.XPlayerPlugins;
+    var H = window.XPlayerHost;
+    P.list().forEach(function (p) {
+      if (!p.enabled) return;
+      var s = serviceSpec(p);
+      if (!s || serviceConflict(p)) return;
+      var cfg = p.configValues || {};
+      if (!cfg.serviceExe || !cfg.baseUrl) return;
+      if (svcAutoTried[s.id]) return;
+      H.call("svc.status", { id: s.id }).then(function (r) {
+        if (r && r.running) return;
+        if (svcAutoTried[s.id]) return;
+        svcAutoTried[s.id] = 1;
+        return startService(p).then(function () { renderPluginsCard(); }, function () {});
+      }).catch(function () {});
+    });
+  }
+
+  function refreshServiceStates(box) {
+    if (!serviceSupported()) return;
+    var P = window.XPlayerPlugins;
+    var H = window.XPlayerHost;
+    P.list().forEach(function (p) {
+      var s = serviceSpec(p);
+      if (!s) return;
+      H.call("svc.status", { id: s.id }).then(function (r) {
+        svcCache[s.id] = r || {};
+        var row = box.querySelector('[data-plg-svc="' + p.id + '"]');
+        if (!row) return;
+        var state = row.querySelector("[data-svc-state]");
+        if (state) state.textContent = serviceStateText(r);
+        var stop = row.querySelector('[data-svc-act="stop"]');
+        if (stop) stop.disabled = !(r && r.running);
+        var start = row.querySelector('[data-svc-act="start"]');
+        if (start) start.disabled = !(r && r.installed);
+      }).catch(function () {});
+    });
+  }
+
+  function bindServiceRows(box) {
+    if (!serviceSupported()) return;
+    var P = window.XPlayerPlugins;
+    var H = window.XPlayerHost;
+    Array.prototype.forEach.call(box.querySelectorAll("[data-svc-act]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var pid = btn.getAttribute("data-svc-pid");
+        var act = btn.getAttribute("data-svc-act");
+        var p = pluginById(pid);
+        var s = serviceSpec(p);
+        if (!s) return;
+        var cfg = p.configValues || {};
+        if (act === "install") {
+          btn.disabled = true;
+          H.call("svc.install", { id: s.id, args: s.args, health: s.health }).then(function (r) {
+            btn.disabled = false;
+            if (!r || r.cancelled) return;
+            return P.configure(pid, Object.assign({}, cfg, { serviceExe: r.exe })).then(function () {
+              toast("已安装本地引擎：" + r.exe, { type: "success" });
+              renderPluginsCard();
+            });
+          }).catch(function (e) {
+            btn.disabled = false;
+            toast("安装失败：" + (e.message || e), { type: "error" });
+          });
+          return;
+        }
+        if (act === "start") {
+          if (!cfg.serviceExe) {
+            toast("先点「安装」选择引擎程序", { type: "warn" });
+            return;
+          }
+          btn.disabled = true;
+          startService(p).then(function () {
+            toast("引擎已启动", { type: "success" });
+            renderPluginsCard();
+          }, function (e) {
+            btn.disabled = false;
+            toast("启动失败：" + (e.message || e), { type: "error" });
+          });
+          return;
+        }
+        if (act === "stop") {
+          H.call("svc.stop", { id: s.id }).then(function () {
+            toast("引擎已停止", { type: "success" });
+            renderPluginsCard();
+          }, function (e) {
+            toast("停止失败：" + (e.message || e), { type: "error" });
+          });
+          return;
+        }
+        if (act === "uninstall") {
+          H.call("svc.forget", { id: s.id }).then(function () {
+            return P.configure(pid, Object.assign({}, cfg, { serviceExe: "", baseUrl: "" }));
+          }).then(function () {
+            toast("已卸载引擎登记（不会删除你的 exe）", { type: "success" });
+            renderPluginsCard();
+          }, function (e) {
+            toast("卸载失败：" + (e.message || e), { type: "error" });
+          });
+        }
+      });
+    });
+  }
+
   function pluginRowHtml(p) {
     var actions = [];
     if (p.status === "need-confirm") {
@@ -4351,7 +4564,8 @@
       '</div>' +
       '<div class="settings-actions">' + actions.join("") + "</div>" +
       "</div>" +
-      pluginConfigHtml(p);
+      pluginConfigHtml(p) +
+      serviceHtml(p);
   }
 
   function formatBytes(n) {
@@ -4431,6 +4645,8 @@
     }
     box.innerHTML = list.map(pluginRowHtml).join("") + cacheRowHtml();
     bindPluginRows(box);
+    bindServiceRows(box);
+    refreshServiceStates(box);
     bindCacheRow(box);
 
     var rescan = $("#btn-plugins-rescan");
@@ -4499,7 +4715,9 @@
                 });
               }
               vals.baseUrl = base;
-              return P.configure(id, vals).then(function () {
+              // 保留面板上看不到的键（如壳托管的 serviceExe）。
+              var merged = Object.assign({}, (p && p.configValues) || {}, vals);
+              return P.configure(id, merged).then(function () {
                 btn.disabled = false;
                 btn.textContent = "自动查找";
                 toast("找到引擎：" + base, { type: "success" });
@@ -4534,7 +4752,10 @@
           Array.prototype.forEach.call(row.querySelectorAll("[data-plg-field]"), function (inp) {
             vals[inp.getAttribute("data-plg-field")] = inp.type === "checkbox" ? inp.checked : inp.value;
           });
-          P.configure(id, vals).then(function () {
+          // 保留面板上看不到的键（如壳托管的 serviceExe），别被一次「保存」抹掉。
+          var cur = pluginById(id);
+          var merged = Object.assign({}, (cur && cur.configValues) || {}, vals);
+          P.configure(id, merged).then(function () {
             toast("已保存：" + id, { type: "success" });
             renderPluginsCard();
           }).catch(function (e) { toast("保存失败：" + (e.message || e), { type: "error" }); });
@@ -4559,15 +4780,24 @@
           if (p && p.unofficial) lines.push("⚠ 未授权音源：" + (p.notice || "仅供本人自用，不得分发"));
           lines.push("", "插件是代码，运行后可以读写本应用的数据。确认启用吗？");
           if (!window.confirm(lines.join("\n"))) return;
-          P.confirm(id).then(function () { renderPluginsCard(); });
+          P.confirm(id).then(function () { renderPluginsCard(); autoStartService(id); });
           return;
         }
         var fn = P[act];
         if (typeof fn !== "function") return;
+        var svcP = pluginById(id);
+        var svc = svcP ? serviceSpec(svcP) : null;
+        if (act === "disable" && svc) {
+          window.XPlayerHost.call("svc.stop", { id: svc.id }).catch(function () {});
+        }
         btn.disabled = true;
         fn.call(P, id).then(function () {
           btn.disabled = false;
           renderPluginsCard();
+          if (act === "enable") autoStartService(id);
+          if (act === "remove" && svc) {
+            window.XPlayerHost.call("svc.forget", { id: svc.id }).catch(function () {});
+          }
         }).catch(function (e) {
           btn.disabled = false;
           toast("操作失败：" + (e.message || e), { type: "error" });
@@ -4579,6 +4809,7 @@
 
   window.addEventListener("xplayer:plugins", function () {
     if (app.route && app.route.name === "settings") renderPluginsCard();
+    maybeAutoStartServices();
   });
 
   window.addEventListener("xplayer:cache", function () {
