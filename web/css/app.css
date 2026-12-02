@@ -2979,6 +2979,22 @@ html[data-frameless="1"] .resize-frame {
 .online-row.is-preview { opacity: .72; }
 .online-row.is-preview:hover { opacity: 1; }
 
+/* 在线歌单：关键词搜歌单 + 详情分页（加载更多 / 滚动自动加载） */
+.online-playlist-search {
+  display: flex;
+  gap: var(--s-2);
+  max-width: 560px;
+  margin-bottom: var(--s-4);
+}
+.online-playlist-search .text-input { flex: 1 1 auto; min-width: 0; }
+.online-load-more {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  flex-wrap: wrap;
+}
+
 /* 播放条 / 正在播放：来源徽标（在线曲目才有，点它 = 换源） */
 .pb-source {
   display: inline-flex;
@@ -3160,6 +3176,11 @@ html[data-frameless="1"] .resize-frame {
 .src-badge.is-saved {
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+.src-badge.is-preview {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
 }
 
 .online-badge.is-saved {

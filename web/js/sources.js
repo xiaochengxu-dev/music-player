@@ -441,6 +441,19 @@
     };
   }
 
+  /** 是否有任一已启用源实现了某个方法（例如 listPlaylists）。 */
+  function supports(method) {
+    return Object.keys(entries).some(function (id) {
+      var a = adapterOf(id);
+      return !!(a && typeof a[method] === "function");
+    });
+  }
+
+  /** 声明了某能力的源 id 列表（UI 用来“只搜支持的源”）。 */
+  function capSources(cap) {
+    return browseSources(cap);
+  }
+
   function httpsUrl(u) {
     return String(u || "").replace(/^http:\/\//i, "https://");
   }
@@ -529,7 +542,7 @@
     });
   }
 
-  /** 取一个源上的专辑/歌单/艺术家详情，统一返回 { info, tracks } */
+  /** 取一个源上的专辑/歌单/艺术家详情，统一返回 { info, tracks, page, total, hasMore } */
   function detailOf(kind, id, opts) {
     opts = opts || {};
     var p = splitId(id);
@@ -547,7 +560,13 @@
         var tracks = (res.tracks || []).map(function (t) {
           return normalize(t, source, entries[source] ? entries[source].name : source);
         });
-        return { info: res.info || res.album || res.playlist || res.artist || {}, tracks: tracks };
+        return {
+          info: res.info || res.album || res.playlist || res.artist || {},
+          tracks: tracks,
+          page: Number(res.page) || 1,
+          total: Number(res.total) || 0,
+          hasMore: !!res.hasMore
+        };
       });
   }
 
@@ -578,6 +597,8 @@
     findAlternatives: findAlternatives,
     browseAvailable: browseAvailable,
     browseCaps: browseCaps,
+    supports: supports,
+    capSources: capSources,
     listAlbums: listAlbums,
     listArtists: listArtists,
     listPlaylists: listPlaylists,

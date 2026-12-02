@@ -121,6 +121,19 @@
     lib.albums = [];
     lib.artists = [];
 
+    // 跨源同名艺术家（本地 + 在线收藏）会带不同的 artistId：按名字归并，
+    // 否则「全部歌曲 / 艺术家」里会出现两个同名 ZARD。
+    var artistCanon = Object.create(null);
+    tracks.forEach(function (tr) {
+      var nameKey = String(tr.artist || "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (!nameKey) return;
+      if (!artistCanon[nameKey]) {
+        artistCanon[nameKey] = tr.artistId || ("ar_" + slug(tr.artist));
+      } else {
+        tr.artistId = artistCanon[nameKey];
+      }
+    });
+
     tracks.forEach(function (tr) {
       lib.byId[tr.id] = tr;
 
@@ -128,21 +141,26 @@
       if (!al) {
         al = {
           id: tr.albumId, title: tr.album, artist: tr.artist, artistId: tr.artistId,
-          year: 0, coverId: null, trackCount: 0, durationMs: 0
+          year: 0, coverId: null, coverUrl: tr.coverUrl || "", trackCount: 0, durationMs: 0
         };
         lib.albumById[tr.albumId] = al;
         lib.albums.push(al);
       }
       al.trackCount += 1;
       al.durationMs += tr.durationMs || 0;
+      if (!al.coverUrl && tr.coverUrl) al.coverUrl = tr.coverUrl;
 
       var ar = lib.artistById[tr.artistId];
       if (!ar) {
-        ar = { id: tr.artistId, name: tr.artist, albumCount: 0, trackCount: 0, coverId: null };
+        ar = {
+          id: tr.artistId, name: tr.artist, albumCount: 0, trackCount: 0,
+          coverId: null, coverUrl: tr.coverUrl || ""
+        };
         lib.artistById[tr.artistId] = ar;
         lib.artists.push(ar);
       }
       ar.trackCount += 1;
+      if (!ar.coverUrl && tr.coverUrl) ar.coverUrl = tr.coverUrl;
     });
 
     lib.artists.forEach(function (ar) {

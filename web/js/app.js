@@ -107,10 +107,11 @@
       return '<div class="' + classes + '" aria-hidden="true"></div>';
     }
 
-    // 在线曲目的真实封面（http 已在 sources.js 里升级成 https）
+    // 在线曲目的真实封面（http 已在 sources.js 里升级成 https；本地旧收藏再兜底一次）
     if (o.url) {
+      var imgUrl = String(o.url).replace(/^http:\/\//i, "https://");
       return '<div class="' + classes + ' cover-img-box">' +
-        '<img class="cover-img" src="' + escapeHtml(o.url) + '" alt="" loading="lazy" onerror="this.remove()">' +
+        '<img class="cover-img" src="' + escapeHtml(imgUrl) + '" alt="" loading="lazy" onerror="this.remove()">' +
         "</div>";
     }
 
@@ -528,9 +529,15 @@
   }
 
   function trackSourceBadge(track) {
-    if (!track || !track.source || track.source === "local" || track.source === "demo") return "";
-    var label = track.saved ? (track.offline ? "已下载" : "已入库") : (track.sourceName || "在线");
-    return '<span class="src-badge' + (track.saved ? " is-saved" : "") + '">' + escapeHtml(label) + "</span>";
+    if (!track) return "";
+    var out = "";
+    if (track.previewOnly) out += '<span class="src-badge is-preview">试听</span>';
+    if (track.saved) {
+      out += '<span class="src-badge is-saved">' + (track.offline ? "已下载" : "仅收藏") + "</span>";
+    } else if (track.source && track.source !== "local" && track.source !== "demo") {
+      out += '<span class="src-badge">' + escapeHtml(track.sourceName || "在线") + "</span>";
+    }
+    return out;
   }
 
   function trackRowHtml(track, index, opts) {
@@ -1342,7 +1349,12 @@
     return (
       '<div class="album-card' + (o.small ? " is-sm" : "") + '" data-album="' + album.id + '" tabindex="0" data-testid="album-card">' +
       '<div class="album-cover-wrap">' +
-      coverBox({ key: album.coverId || album.title, label: album.title, hasArt: Boolean(album.coverId) }) +
+      coverBox({
+        key: album.coverId || album.title,
+        label: album.title,
+        hasArt: Boolean(album.coverId || album.coverUrl),
+        url: album.coverUrl || ""
+      }) +
       '<button type="button" class="album-play-fab js-album-play" data-album="' + album.id + '" title="播放全部" aria-label="播放 ' + escapeHtml(album.title) + '">' + svgIcon("play", 16) + "</button>" +
       "</div>" +
       '<div class="album-meta">' +
@@ -1396,7 +1408,12 @@
     var html =
       '<div class="page-scroll">' +
       '<div class="detail-hero">' +
-      '<div class="detail-cover">' + coverBox({ key: album.coverId || album.title, label: album.title, hasArt: Boolean(album.coverId) }) + "</div>" +
+      '<div class="detail-cover">' + coverBox({
+        key: album.coverId || album.title,
+        label: album.title,
+        hasArt: Boolean(album.coverId || album.coverUrl),
+        url: album.coverUrl || ""
+      }) + "</div>" +
       '<div class="detail-info">' +
       '<span class="detail-kicker">专辑</span>' +
       '<h1 class="detail-title">' + escapeHtml(album.title) + "</h1>" +
@@ -1463,7 +1480,13 @@
     var nameHtml = o.query ? highlightText(artist.name, o.query) : escapeHtml(artist.name);
     return (
       '<div class="artist-card" data-artist="' + artist.id + '" tabindex="0" data-testid="artist-card">' +
-      '<div class="artist-avatar">' + coverBox({ key: artist.coverId || artist.name, label: artist.name, round: true, hasArt: Boolean(artist.coverId) }) +
+      '<div class="artist-avatar">' + coverBox({
+        key: artist.coverId || artist.name,
+        label: artist.name,
+        round: true,
+        hasArt: Boolean(artist.coverId || artist.coverUrl),
+        url: artist.coverUrl || ""
+      }) +
       '<button type="button" class="card-play-fab js-artist-play" data-artist="' + artist.id +
       '" title="播放热门歌曲" aria-label="播放 ' + escapeHtml(artist.name) + ' 的热门歌曲">' + svgIcon("play", 14) + "</button>" +
       "</div>" +
@@ -1487,7 +1510,13 @@
     mount(
       '<div class="page-scroll">' +
       '<div class="detail-hero">' +
-      '<div class="artist-avatar-lg">' + coverBox({ key: artist.coverId || artist.name, label: artist.name, round: true, hasArt: Boolean(artist.coverId) }) + "</div>" +
+      '<div class="artist-avatar-lg">' + coverBox({
+        key: artist.coverId || artist.name,
+        label: artist.name,
+        round: true,
+        hasArt: Boolean(artist.coverId || artist.coverUrl),
+        url: artist.coverUrl || ""
+      }) + "</div>" +
       '<div class="detail-info">' +
       '<span class="detail-kicker">艺术家</span>' +
       '<h1 class="detail-title">' + escapeHtml(artist.name) + "</h1>" +
@@ -1735,7 +1764,7 @@
     var savedTrack = window.XPlayerLibrary && window.XPlayerLibrary.state && window.XPlayerLibrary.state.byId
       ? window.XPlayerLibrary.state.byId[t.id] : null;
     var saved = isSavedTrack(t)
-      ? '<span class="online-badge is-saved">' + (savedTrack && savedTrack.offline ? "已下载" : "已入库") + "</span>"
+      ? '<span class="online-badge is-saved">' + (savedTrack && savedTrack.offline ? "已下载" : "仅收藏") + "</span>"
       : "";
     var cover = t.coverUrl
       ? '<img class="online-cover" src="' + escapeHtml(t.coverUrl) + '" alt="" loading="lazy" ' +
@@ -1829,7 +1858,8 @@
   }
 
   function quickPlayOnline(kind, id, title) {
-    playOnlineCollection(detailKindOf(kind), id, title || "在线专辑");
+    var fallback = kind === "playlists" ? "在线歌单" : kind === "artists" ? "在线艺术家" : "在线专辑";
+    playOnlineCollection(detailKindOf(kind), id, title || fallback);
   }
 
   function playOnlineCollection(kind, id, label) {
@@ -2059,13 +2089,20 @@
     var L = window.XPlayerLibrary;
     if (!L || typeof L.saveTrack !== "function") return;
     var n = 0;
+    var previews = 0;
     (list || []).forEach(function (t) {
-      if (t && t.id && !L.isSaved(t.id) && saveOnlineTrackSilent(t)) n += 1;
+      if (!t || !t.id) return;
+      if (t.previewOnly) previews += 1;
+      if (!L.isSaved(t.id) && saveOnlineTrackSilent(t)) n += 1;
     });
+    var previewNote = previews
+      ? "；其中 " + previews + " 首只有 30 秒试听片段"
+      : "";
     toast(
       n
-        ? "已收藏 " + n + " 首到曲库" + (label ? "（" + label + "）" : "") + "；单曲可用「入库」下载到本地"
-        : "这些曲目已经在曲库里了",
+        ? "已收藏 " + n + " 首到曲库" + (label ? "（" + label + "）" : "") + previewNote +
+          "；单曲可用「入库」下载到本地"
+        : "这些曲目已经在曲库里了" + previewNote,
       { type: n ? "success" : "warn" }
     );
     refreshAfterLibraryChange();
@@ -2074,6 +2111,64 @@
   function saveOnlineTrackSilent(t) {
     var L = window.XPlayerLibrary;
     return L.saveTrack(savedMeta(t, { offline: false }));
+  }
+
+  /** 同名歌单自动加序号，避免把「ZARD」保存两次后变成两个一模一样名字。 */
+  function uniquePlaylistName(base) {
+    var name = String(base || "").trim() || "在线歌单";
+    var used = Object.create(null);
+    repo.getPlaylists().forEach(function (pl) { used[pl.name] = true; });
+    if (!used[name]) return name;
+    for (var i = 2; i < 1000; i += 1) {
+      var cand = name + "（" + i + "）";
+      if (!used[cand]) return cand;
+    }
+    return name + "（" + Date.now().toString(36) + "）";
+  }
+
+  /**
+   * 在线歌单 → 我的歌单：曲目先按「收藏（联网播放）」落进曲库，再建同名歌单。
+   * 这样就算不下载整张，歌单也能在侧栏里长期存在、点开就能播（播放时再解析）。
+   */
+  function saveOnlinePlaylist(tracks, fallbackName, opts) {
+    var L = window.XPlayerLibrary;
+    if (!L || typeof L.saveTrack !== "function") {
+      toast("当前环境不支持保存歌单", { type: "warn" });
+      return;
+    }
+    var items = [];
+    var seen = Object.create(null);
+    (tracks || []).forEach(function (t) {
+      if (!t || !t.id || seen[t.id]) return;
+      seen[t.id] = true;
+      items.push(t);
+    });
+    if (!items.length) {
+      toast("这个歌单没有可保存的曲目", { type: "warn" });
+      return;
+    }
+
+    items.forEach(function (t) {
+      if (!L.isSaved(t.id)) saveOnlineTrackSilent(t);
+    });
+    var pl = repo.createPlaylist(uniquePlaylistName(fallbackName));
+    if (!pl) {
+      toast("歌单名称不能为空", { type: "error" });
+      return;
+    }
+    var n = 0;
+    items.forEach(function (t) {
+      if (repo.addTrackToPlaylist(pl.id, t.id)) n += 1;
+    });
+    renderSidebar();
+    var total = Number(opts && opts.trackCount) || 0;
+    var tail = total > n ? "（只保存已载入的 " + n + " / 共 " + total + " 首，可继续滚动加载后再存）" : "";
+    toast('已保存「' + pl.name + "」到我的歌单" + tail, {
+      type: "success",
+      actionLabel: "查看",
+      onAction: function () { navigate("playlist", { id: pl.id }); }
+    });
+    refreshAfterLibraryChange();
   }
 
   function refreshAfterLibraryChange() {
@@ -2226,6 +2321,28 @@
     });
   }
 
+  function mergeOnlineArtists(list) {
+    var map = Object.create(null);
+    var out = [];
+    (list || []).forEach(function (ar) {
+      var key = String(ar.name || "").replace(/\s+/g, " ").trim().toLowerCase();
+      if (!key) return;
+      var one = map[key];
+      if (!one) {
+        one = Object.assign({}, ar);
+        one.albumCount = Number(ar.albumCount) || 0;
+        one.trackCount = Number(ar.trackCount) || 0;
+        map[key] = one;
+        out.push(one);
+        return;
+      }
+      one.albumCount = Math.max(one.albumCount, Number(ar.albumCount) || 0);
+      one.trackCount = Math.max(one.trackCount, Number(ar.trackCount) || 0);
+      one.coverUrl = one.coverUrl || ar.coverUrl;
+    });
+    return out;
+  }
+
   function onlineGroupTracks(kind, key) {
     var tracks = (app.online && app.online.lastResult && app.online.lastResult.tracks) || [];
     return tracks.filter(function (t) {
@@ -2293,6 +2410,7 @@
     // 卡片点进去看的是「本次搜索命中的这一组」，不假装是完整专辑/艺术家目录。
     if (!albums.length && tracks.length) albums = deriveOnlineAlbums(tracks);
     if (!artists.length && tracks.length) artists = deriveOnlineArtists(tracks);
+    artists = mergeOnlineArtists(artists);
     var expand = (app.online && app.online.expand) || {};
     [["albums", "专辑", albums], ["artists", "艺术家", artists], ["playlists", "歌单", playlists]].forEach(function (g) {
       var kind = g[0];
@@ -2313,8 +2431,11 @@
         "</div>";
     });
     html += onlineErrorsHtml(r && r.errors);
-    if (!playlists.length && tracks.length) {
-      html += '<div class="settings-row-desc">这个音源没有提供歌单搜索（歌单需要 Subsonic 这类声明 playlists 能力的源）。</div>';
+    var playlistCapable = window.XPlayerSources && window.XPlayerSources.list
+      ? window.XPlayerSources.list().some(function (s) { return (s.capabilities || []).indexOf("playlists") !== -1; })
+      : false;
+    if (!playlists.length && tracks.length && playlistCapable) {
+      html += '<div class="settings-row-desc">这次没有搜到歌单（源端歌单结果为空），换个关键词试试。</div>';
     }
     if (!html) {
       html = '<div class="settings-row-desc">没有结果' +
@@ -2498,6 +2619,18 @@
     });
   }
 
+  /** 在线曲目加入歌单：歌单里的曲目要能从曲库按 id 找到，所以先「收藏（联网播放）」。 */
+  function addOnlineTrackToPlaylist(t, plId) {
+    if (!t || !t.id) return false;
+    var pl = repo.getPlaylist(plId);
+    if (!pl || pl.trackIds.indexOf(t.id) !== -1) return false;
+    if (!isSavedTrack(t)) {
+      saveOnlineTrackSilent(t);
+      if (!isSavedTrack(t)) return false;
+    }
+    return repo.addTrackToPlaylist(plId, t.id);
+  }
+
   /** 在线结果行的「⋯」菜单：比本地面板菜单多「换源」「入库」。 */
   function openOnlineMenu(t, x, y) {
     var L = window.XPlayerLibrary;
@@ -2508,8 +2641,37 @@
       { label: "播放", onSelect: function () { playOnlineTrack(t); } },
       { label: "加入队列", onSelect: function () { enqueueOnlineTrack(t); } },
       { label: "换源播放", onSelect: function () { switchSourcePlay(t); } },
-      { separator: true }
+      { separator: true },
+      { sublabel: "添加到歌单" }
     ];
+    repo.getPlaylists().forEach(function (pl) {
+      items.push({
+        label: pl.name,
+        hint: String(pl.trackIds.length),
+        onSelect: function () {
+          var cur = repo.getPlaylist(pl.id);
+          if (cur && cur.trackIds.indexOf(t.id) !== -1) {
+            toast("这首已经在「" + pl.name + "」里了", { type: "warn" });
+            return;
+          }
+          if (addOnlineTrackToPlaylist(t, pl.id)) {
+            renderSidebar();
+            toast('已添加到「' + pl.name + '」（联网播放）', { type: "success" });
+          } else {
+            toast("添加失败：曲目没能收进曲库", { type: "error" });
+          }
+        }
+      });
+    });
+    items.push({
+      label: "新建歌单…",
+      onSelect: function () {
+        // 歌单里只存曲目 id：先把在线曲目落成曲库条目，新建时才能挂进去
+        if (!isSavedTrack(t)) saveOnlineTrackSilent(t);
+        promptCreatePlaylist(t.id);
+      }
+    });
+    items.push({ separator: true });
     if (!saved) {
       items.push({
         label: canDownload ? "入库（下载到本地）" : "收藏到我的曲库（不能下载）",
@@ -2941,6 +3103,7 @@
       sub = item.albumCount ? item.albumCount + " 张专辑" : "";
     } else {
       sub = item.trackCount ? item.trackCount + " 首" : "";
+      if (sub && item.sourceName) sub += " · " + item.sourceName;
     }
     if (!sub) sub = item.sourceName || "";
     var synth = item.synthetic
@@ -2956,6 +3119,13 @@
       '<span class="album-title">' + escapeHtml(title) + "</span>" +
       '<span class="album-artist">' + escapeHtml(sub) + "</span>" +
       "</div></div>";
+  }
+
+  function onlineTabsHtml(tabs, tab) {
+    return '<div style="display:flex;gap:var(--s-2)">' + tabs.map(function (t) {
+      return '<button type="button" class="btn btn-sm' + (tab === t[0] ? " btn-primary" : "") +
+        '" data-online-tab="' + t[0] + '">' + t[1] + "</button>";
+    }).join("") + "</div>";
   }
 
   function renderOnlineView() {
@@ -2991,16 +3161,62 @@
     }
     var tab = app.online.tab;
 
+    // 源声明了 playlists 但没有列表接口：给「搜歌单」，不要显示一个永远空的列表
+    if (tab === "playlists" && !S.supports("listPlaylists")) {
+      var plSources = S.capSources("playlists");
+      mount(
+        '<div class="page-scroll">' +
+        '<div class="page-header"><div><h1 class="page-title">在线</h1>' +
+        '<p class="page-subtitle">在支持歌单的源里按关键词搜歌单 · 也可以直接在搜索页搜</p></div>' +
+        onlineTabsHtml(tabs, tab) + "</div>" +
+        '<div class="online-playlist-search">' +
+        '<input type="text" class="text-input" id="online-playlist-q" data-testid="online-playlist-search" ' +
+        'placeholder="搜歌单，例如：ZARD / 摇滚 / 深夜" autocomplete="off" aria-label="搜在线歌单" />' +
+        '<button type="button" class="btn btn-primary" id="online-playlist-search-btn">搜歌单</button>' +
+        "</div>" +
+        '<div id="online-grid" class="album-grid"><div class="settings-row-desc">输入关键词后搜歌单；结果点卡片进在线歌单详情。</div></div>' +
+        "</div>"
+      );
+      var plGrid = $("#online-grid");
+      var plInput = $("#online-playlist-q");
+      function runPlaylistSearch() {
+        var q = String(plInput.value || "").trim();
+        if (!q) {
+          plGrid.innerHTML = '<div class="settings-row-desc">先输入关键词</div>';
+          return;
+        }
+        plGrid.innerHTML = '<div class="settings-row-desc">正在搜「' + escapeHtml(q) + "」…</div>";
+        window.XPlayerSources.search(q, { sources: plSources, limit: 200, timeoutMs: 12000 }).then(function (r) {
+          var list = (r && r.playlists) || [];
+          if (!list.length) {
+            plGrid.innerHTML = '<div class="settings-row-desc">没有搜到歌单' +
+              (r && r.errors && r.errors.length ? "（部分源失败）" : "") + "，换个关键词试试。</div>";
+            return;
+          }
+          plGrid.innerHTML = list.map(function (it) { return onlineCardHtml(it, "playlists"); }).join("");
+          bindOnlineCards(plGrid);
+        }).catch(function (e) {
+          plGrid.innerHTML = '<div class="settings-row-desc">搜索失败：' + escapeHtml((e && e.message) || e) + "</div>";
+        });
+      }
+      $("#online-playlist-search-btn").addEventListener("click", runPlaylistSearch);
+      plInput.addEventListener("keydown", function (e) { if (e.key === "Enter") runPlaylistSearch(); });
+      onView(function (e) {
+        var t = e.target.closest("[data-online-tab]");
+        if (t) {
+          app.online.tab = t.getAttribute("data-online-tab");
+          renderOnlineView();
+        }
+      });
+      return;
+    }
+
     mount(
       '<div class="page-scroll">' +
       '<div class="page-header"><div><h1 class="page-title">在线</h1>' +
       '<p class="page-subtitle">来自已启用的在线音源 · 支持直接搜索（搜索页「在线」分组）</p></div>' +
-      '<div style="display:flex;gap:var(--s-2)">' +
-      tabs.map(function (t) {
-        return '<button type="button" class="btn btn-sm' + (tab === t[0] ? " btn-primary" : "") +
-          '" data-online-tab="' + t[0] + '">' + t[1] + "</button>";
-      }).join("") +
-      "</div></div>" +
+      onlineTabsHtml(tabs, tab) +
+      "</div>" +
       '<div id="online-grid" class="album-grid"><div class="settings-row-desc">加载中…</div></div>' +
       "</div>"
     );
@@ -3039,10 +3255,33 @@
 
   function renderOnlineDetail(kind, id) {
     var S = window.XPlayerSources;
-    setTopbarTitle("在线");
+    var isPlaylist = kind === "playlist" || kind === "playlists";
+    var sourceId = String(id || "").split(":")[0];
+    var sourceName = sourceNameOf(sourceId);
+    setTopbarTitle(isPlaylist ? "在线歌单" : "在线");
     var fn = kind === "artists" || kind === "artist" ? S.getArtist
-      : kind === "playlists" || kind === "playlist" ? S.getPlaylist
+      : isPlaylist ? S.getPlaylist
         : S.getAlbum;
+
+    var state = {
+      info: {},
+      tracks: [],
+      seen: Object.create(null),
+      page: 1,
+      total: 0,
+      hasMore: false,
+      loading: false,
+      paged: false,
+      fillBudget: 0,
+      mounted: false
+    };
+
+    function currentTitle() {
+      return state.info.title || state.info.name || "详情";
+    }
+    function isActiveView() {
+      return app.route.name === "online" && app.route.params.id === id;
+    }
 
     function paintError(msg) {
       mount('<div class="page-scroll" data-testid="online-detail-error">' +
@@ -3058,60 +3297,254 @@
       });
     }
 
+    function fetchPage(page) {
+      return Promise.resolve(fn.call(S, id, page > 1 ? { page: page } : undefined));
+    }
+
+    /** 头部元信息：歌单显示「已载入 X / 共 N 首」，专辑/艺术家保持原有信息。 */
+    function metaPieces() {
+      var tracks = state.tracks;
+      var pieces = [];
+      if (isPlaylist) {
+        var total = state.total || tracks.length;
+        pieces.push(tracks.length < total ? "已载入 " + tracks.length + " / 共 " + total + " 首" : total + " 首");
+      } else {
+        if (state.info.artist) pieces.push(state.info.artist);
+        if (state.info.year) pieces.push(String(state.info.year));
+        pieces.push(tracks.length + " 首");
+      }
+      if (sourceName) pieces.push(sourceName);
+      return pieces;
+    }
+
+    function updateMeta() {
+      var node = $("#online-detail-meta");
+      if (!node) return;
+      node.innerHTML = metaPieces().map(function (x) {
+        return "<span>" + escapeHtml(x) + "</span>";
+      }).join("<span>·</span>");
+    }
+
+    function appendTracks(list) {
+      var rowsBox = $("#online-detail-rows");
+      if (!rowsBox) return 0;
+      var html = "";
+      var added = 0;
+      (list || []).forEach(function (t) {
+        if (!t || !t.id || state.seen[t.id]) return;
+        state.seen[t.id] = true;
+        html += onlineRowHtml(t, state.tracks.length, { detail: true });
+        state.tracks.push(t);
+        added += 1;
+      });
+      if (!added) return 0;
+      if (state.tracks.length === added) rowsBox.innerHTML = ""; // 去掉「没有曲目」占位
+      var wrap = document.createElement("div");
+      wrap.innerHTML = html;
+      bindOnlineRows(wrap, state.tracks);
+      while (wrap.firstChild) rowsBox.appendChild(wrap.firstChild);
+      return added;
+    }
+
+    function updateActionsDisabled() {
+      Array.prototype.forEach.call(
+        viewHost.querySelectorAll("[data-online-detail-play],[data-online-detail-queue],[data-online-detail-saveplaylist],[data-online-detail-download],[data-online-detail-save]"),
+        function (btn) { btn.disabled = !state.tracks.length; }
+      );
+    }
+
+    function updateFoot() {
+      var foot = $("#online-detail-foot");
+      if (!foot) return;
+      if (state.hasMore) {
+        state.paged = true;
+        foot.setAttribute("data-online-load-more", "1");
+        foot.innerHTML = '<div class="online-load-more">' +
+          '<button type="button" class="btn btn-sm" data-online-load-more-btn' + (state.loading ? " disabled" : "") + ">" +
+          (state.loading ? "加载中…" : "加载更多") + "</button>" +
+          '<span class="settings-row-desc" data-testid="online-playlist-truncated">已载入 ' + state.tracks.length +
+          " / 共 " + (state.total || "?") + " 首 · 滚动到底会自动加载</span></div>";
+      } else {
+        foot.removeAttribute("data-online-load-more");
+        foot.innerHTML = state.paged
+          ? '<div class="settings-row-desc">已全部载入（' + state.tracks.length + " 首）</div>"
+          : "";
+      }
+    }
+
+    /** 「加载更多」是否已经滚到视口附近（含 300px 预取）。 */
+    function footNearViewport() {
+      var foot = $("#online-detail-foot");
+      if (!foot || typeof foot.getBoundingClientRect !== "function") return false;
+      var r = foot.getBoundingClientRect();
+      return r.top < (window.innerHeight || 0) + 300;
+    }
+
+    /** 首屏/翻页后如果「加载更多」已经在眼前，自动补几页（短列表不必等用户滚动）。 */
+    function autoFill() {
+      if (!state.hasMore || state.loading || !isActiveView()) return;
+      if (state.fillBudget >= 5) return;
+      if (!footNearViewport()) return;
+      state.fillBudget = (state.fillBudget || 0) + 1;
+      setTimeout(function () {
+        if (!isActiveView() || !state.hasMore || state.loading) return;
+        if (!footNearViewport()) return;
+        loadMore();
+      }, 60);
+    }
+
+    function loadMore() {
+      if (state.loading || !state.hasMore || !state.mounted) return;
+      if (!isActiveView()) return;
+      state.loading = true;
+      updateFoot();
+      var next = state.page + 1;
+      fetchPage(next).then(function (res) {
+        if (!isActiveView() || !$("#online-detail-rows")) return;
+        state.page = Number(res && res.page) || next;
+        state.total = Number(res && res.total) || state.total;
+        var added = appendTracks((res && res.tracks) || []);
+        // 源不认 page 或重复返回同一页时，别死循环
+        state.hasMore = !!(res && res.hasMore) && added > 0;
+        state.loading = false;
+        updateMeta();
+        updateActionsDisabled();
+        updateFoot();
+        autoFill();
+      }).catch(function (e) {
+        if (!isActiveView()) return;
+        state.loading = false;
+        updateFoot();
+        toast("加载下一页失败：" + ((e && e.message) || e), { type: "error" });
+      });
+    }
+
+    function playLoadedTracks() {
+      if (!state.tracks.length) {
+        toast("这个在线条目里没有可播放的曲目", { type: "warn" });
+        return;
+      }
+      window.XPlayerLibrary.addTracks(state.tracks);
+      playOnlineTrack(state.tracks[0], {
+        queue: state.tracks.map(function (t) { return t.id; }),
+        label: currentTitle()
+      });
+    }
+
+    function queueLoadedTracks() {
+      if (!state.tracks.length) {
+        toast("这个在线条目里没有可播放的曲目", { type: "warn" });
+        return;
+      }
+      window.XPlayerLibrary.addTracks(state.tracks);
+      var n = player.appendQueue(state.tracks.map(function (t) { return t.id; }));
+      toast(n ? "已加入 " + n + " 首到队列" : "已经在队列里了", { type: n ? "success" : "warn" });
+    }
+
+    function onDetailClick(e) {
+      if (e.target.closest("[data-online-back]")) { onlineBack(); return; }
+      if (e.target.closest("[data-online-load-more-btn]")) { state.fillBudget = 0; loadMore(); return; }
+      if (e.target.closest("[data-online-detail-play]")) { playLoadedTracks(); return; }
+      if (e.target.closest("[data-online-detail-queue]")) { queueLoadedTracks(); return; }
+      if (e.target.closest("[data-online-detail-saveplaylist]")) {
+        saveOnlinePlaylist(state.tracks, currentTitle(), { trackCount: state.total });
+        return;
+      }
+      if (e.target.closest("[data-online-detail-download]")) {
+        downloadOnlineTracks(state.tracks, currentTitle());
+        return;
+      }
+      if (e.target.closest("[data-online-detail-save]")) {
+        saveOnlineTracks(state.tracks, currentTitle());
+      }
+    }
+
+    function mountShell() {
+      var info = state.info;
+      var title = currentTitle();
+      var back = '<button type="button" class="btn btn-sm" data-online-back data-testid="online-back">‹ 返回</button>';
+      var actions = '<div class="detail-actions" data-testid="online-detail-actions">' +
+        '<button type="button" class="btn btn-primary" data-online-detail-play disabled>' + svgIcon("play", 16) + "播放全部</button>" +
+        '<button type="button" class="btn" data-online-detail-queue disabled>加入队列</button>';
+      if (isPlaylist) {
+        actions += '<button type="button" class="btn btn-primary" data-online-detail-saveplaylist disabled' +
+          ' title="把整个歌单存进「我的歌单」，之后不用再找它">' + svgIcon("plus", 16) + "保存为我的歌单</button>" +
+          '<button type="button" class="btn" data-online-detail-download disabled title="逐首下载到本地（会先确认）">下载整个歌单</button>' +
+          '<button type="button" class="btn" data-online-detail-save disabled title="只收藏到曲库，不下载；单曲可在 ⋯ 菜单里入库下载">收藏到曲库</button>';
+      } else {
+        actions += '<button type="button" class="btn" data-online-detail-download disabled title="逐首下载到本地（会先确认）">下载整张</button>' +
+          '<button type="button" class="btn" data-online-detail-save disabled title="只收藏到曲库，不下载整张；单曲可在 ⋯ 菜单里入库下载">收藏整张</button>';
+      }
+      actions += "</div>";
+
+      var header;
+      if (isPlaylist) {
+        header = '<div style="margin-bottom:var(--s-3)">' + back + "</div>" +
+          '<div class="detail-hero">' +
+          '<div class="detail-cover" data-testid="online-detail-cover">' +
+          coverBox({ key: id, label: title, hasArt: !!info.coverUrl, url: info.coverUrl || "" }) + "</div>" +
+          '<div class="detail-info">' +
+          '<span class="detail-kicker">在线歌单</span>' +
+          '<h1 class="detail-title">' + escapeHtml(title) + "</h1>" +
+          '<div class="detail-meta" id="online-detail-meta"></div>' +
+          actions +
+          "</div></div>";
+      } else {
+        header = '<div class="page-header"><div>' + back +
+          '<h1 class="page-title" style="margin-top:var(--s-3)">' + escapeHtml(title) + "</h1>" +
+          '<p class="page-subtitle" id="online-detail-meta"></p></div>' + actions + "</div>";
+      }
+
+      mount('<div class="page-scroll" data-testid="online-detail"' + (isPlaylist ? ' data-online-kind="playlist"' : "") + ">" +
+        header +
+        '<div id="online-detail-rows"></div>' +
+        '<div id="online-detail-foot"></div>' +
+        '<div class="settings-row-desc" style="margin-top:var(--s-4)">在线条目只提供试听或你自己的服务器流；播放失败时可在播放条点来源换源。' +
+        (isPlaylist ? "「保存为我的歌单」不下载文件，只保存已载入的曲目，播放时按需解析。" : "") + "</div>" +
+        "</div>");
+      state.mounted = true;
+      onView(onDetailClick);
+      // 滚动到底自动加载下一页（page-scroll 自己滚动，不依赖 window 滚动）
+      var scroller = viewHost.querySelector(".page-scroll");
+      if (scroller) {
+        scroller.addEventListener("scroll", function () {
+          if (!isActiveView() || state.loading || !state.hasMore) return;
+          state.fillBudget = 0;
+          if (!footNearViewport()) return;
+          loadMore();
+        }, { passive: true });
+      }
+    }
+
     mount('<div class="page-scroll"><div class="settings-row-desc">加载中…</div></div>');
 
     function loadDetail(attempt) {
-      Promise.resolve(fn.call(S, id)).then(function (res) {
-      var info = (res && res.info) || {};
-      var tracks = (res && res.tracks) || [];
-      var title = info.title || info.name || "详情";
-      var sub = [info.artist, info.year || ""].filter(Boolean).join(" · ");
-      var disabled = tracks.length ? "" : " disabled";
-      var rows = tracks.map(function (t, i) { return onlineRowHtml(t, i, { detail: true }); }).join("");
-
-      mount('<div class="page-scroll" data-testid="online-detail">' +
-        '<div class="page-header"><div>' +
-        '<button type="button" class="btn btn-sm" data-online-back data-testid="online-back">‹ 返回</button>' +
-        '<h1 class="page-title" style="margin-top:var(--s-3)">' + escapeHtml(title) + "</h1>" +
-        '<p class="page-subtitle">' + escapeHtml(sub || (tracks.length + " 首")) + "</p></div></div>" +
-        '<div class="detail-actions" data-testid="online-detail-actions">' +
-        '<button type="button" class="btn btn-primary" data-online-detail-play' + disabled + '>' + svgIcon("play", 16) + "播放全部</button>" +
-        '<button type="button" class="btn" data-online-detail-queue' + disabled + ">加入队列</button>" +
-        '<button type="button" class="btn" data-online-detail-download' + disabled + ' title="逐首下载到本地（会先确认）">下载整张</button>' +
-        '<button type="button" class="btn" data-online-detail-save' + disabled + ' title="只收藏到曲库，不下载整张；单曲可在 ⋯ 菜单里入库下载">收藏整张</button>' +
-        "</div>" +
-        (rows || '<div class="settings-row-desc">没有曲目</div>') +
-        '<div class="settings-row-desc" style="margin-top:var(--s-4)">在线条目只提供试听或你自己的服务器流；播放失败时可在播放条点来源换源。</div>' +
-        "</div>");
-
-      bindOnlineRows(viewHost, tracks);
-      onView(function (e) {
-        if (e.target.closest("[data-online-back]")) { onlineBack(); return; }
-        if (e.target.closest("[data-online-detail-play]")) { playOnlineCollection(kind, id, title); return; }
-        if (e.target.closest("[data-online-detail-queue]")) {
-          window.XPlayerLibrary.addTracks(tracks);
-          var n = player.appendQueue(tracks.map(function (t) { return t.id; }));
-          toast(n ? "已加入 " + n + " 首到队列" : "已经在队列里了", { type: n ? "success" : "warn" });
+      fetchPage(1).then(function (res) {
+        if (!isActiveView()) return;
+        state.info = (res && res.info) || {};
+        state.page = Number(res && res.page) || 1;
+        state.total = Number(res && res.total) || Number(state.info.trackCount) || 0;
+        state.hasMore = !!(res && res.hasMore);
+        mountShell();
+        appendTracks((res && res.tracks) || []);
+        var rowsBox = $("#online-detail-rows");
+        if (rowsBox && !state.tracks.length) {
+          rowsBox.innerHTML = '<div class="settings-row-desc">没有曲目</div>';
+        }
+        updateMeta();
+        updateActionsDisabled();
+        updateFoot();
+        autoFill();
+      }).catch(function (e) {
+        var msg = (e && e.message) || String(e);
+        // 冷启动直接打开分享链接时，插件注册可能还没完成：短暂重试，别把用户丢到错误页
+        if (attempt < 12 && /没启用|ENOENT|EUNSUPPORTED/.test(msg) &&
+            app.route.name === "online" && app.route.params.id === id) {
+          setTimeout(function () { loadDetail(attempt + 1); }, 300);
           return;
         }
-        if (e.target.closest("[data-online-detail-download]")) {
-          downloadOnlineTracks(tracks, title);
-          return;
-        }
-        if (e.target.closest("[data-online-detail-save]")) {
-          saveOnlineTracks(tracks, title);
-        }
+        paintError(msg);
       });
-    }).catch(function (e) {
-      var msg = (e && e.message) || String(e);
-      // 冷启动直接打开分享链接时，插件注册可能还没完成：短暂重试，别把用户丢到错误页
-      if (attempt < 12 && /没启用|ENOENT|EUNSUPPORTED/.test(msg) &&
-          app.route.name === "online" && app.route.params.id === id) {
-        setTimeout(function () { loadDetail(attempt + 1); }, 300);
-        return;
-      }
-      paintError(msg);
-    });
     }
     loadDetail(0);
   }

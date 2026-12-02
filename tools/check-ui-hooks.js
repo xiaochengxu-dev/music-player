@@ -54,8 +54,24 @@ const APP_HOOKS = [
   ["入库=下载", "function downloadOnlineTrack"],
   ["平台标记", "t.platform ?"],
   ["搜索上限 200", "limit: 200"],
+  ["在线艺术家归并", "function mergeOnlineArtists"],
+  ["试听徽标", "is-preview"],
+  ["仅收藏标识", "仅收藏"],
   ["下载到本地菜单", "入库（下载到本地）"],
   ["整张下载", "data-online-detail-download"],
+  ["在线歌单保存为我的歌单", "data-online-detail-saveplaylist"],
+  ["在线歌单保存函数", "function saveOnlinePlaylist"],
+  ["在线歌单封面", "online-detail-cover"],
+  ["在线歌单截断提示", "online-playlist-truncated"],
+  ["在线歌单关键词搜索", 'data-testid="online-playlist-search"'],
+  ["在线页歌单搜索回退", '!S.supports("listPlaylists")'],
+  ["在线详情加载更多", "data-online-load-more"],
+  ["在线详情滚动自动加载", "footNearViewport"],
+  ["在线详情短列表自动补页", "function autoFill"],
+  ["在线页只搜支持歌单的源", 'capSources("playlists")'],
+  ["在线详情增量追加", "function appendTracks"],
+  ["在线曲目加入歌单", "function addOnlineTrackToPlaylist"],
+  ["同名歌单去重", "function uniquePlaylistName"],
   ["整张下载函数", "function downloadOnlineTracks"],
   ["在线分组展开", "data-online-more"],
   ["已下载徽标", 'track.offline ? "已下载"'],
@@ -84,6 +100,7 @@ check("数据层：已下载状态", library.includes("markSavedOffline"));
 check("数据层：移出 API", library.includes("removeSavedTrack: removeSavedTrack"));
 check("数据层：歌单搜索", library.includes("playlists: playlists.filter"));
 check("数据层：真实模式不再空歌单", library.includes("function ownRepo()"));
+check("数据层：同名艺术家归并", library.includes("artistCanon"));
 
 check("播放器：重启恢复", mock.includes("xplayer.playback.v1") && mock.includes("function restorePlayback"));
 check("播放器：在线曲目解析", mock.includes("function resolveOnline"));
@@ -101,6 +118,8 @@ check("下载层：文件名防撞", cache.includes("hashStr(track.sourceId)"));
 check("缓存层：本地文件优先", cache.includes("peekPinned(track) || peek(track)"));
 check("适配层：平台标记", sources.includes("platform: raw.platform"));
 check("适配层：解析码率/体积", sources.includes("bitrate: Number(r.bitrate)") && sources.includes("size: Number(r.size)"));
+check("适配层：详情分页透传", sources.includes("hasMore: !!res.hasMore"));
+check("适配层：能力/方法探测", sources.includes("function supports(method)") && sources.includes("function capSources"));
 
 check("iTunes：专辑搜索", itunes.includes('"album"'));
 check("iTunes：艺术家搜索", itunes.includes('"musicArtist"'));
