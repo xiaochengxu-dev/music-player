@@ -1849,30 +1849,36 @@
       .replace(/[~～〜\-—–_\s·・:：,，.。!！?？'"“”‘’()（）\[\]【】]/g, "");
   }
 
-  function pickOnlineAlbum(list, album) {
+  function albumMatchScore(a, album) {
     var want = normAlbumLabel(album.title);
+    var t = normAlbumLabel(a.title);
+    if (!t) return -1;
+    var score;
+    if (t === want) score = 100;
+    else if (t.indexOf(want) >= 0 || want.indexOf(t) >= 0) score = 60;
+    else return -1;
     var artist = normAlbumLabel(album.artist);
-    var best = null;
-    var bestScore = -1;
-    (list || []).forEach(function (a) {
-      var t = normAlbumLabel(a.title);
-      if (!t) return;
-      var score;
-      if (t === want) score = 100;
-      else if (t.indexOf(want) >= 0 || want.indexOf(t) >= 0) score = 60;
-      else return;
-      var ar = normAlbumLabel(a.artist);
-      if (artist && ar && ar !== artist) {
-        if (ar.indexOf(artist) >= 0 || artist.indexOf(ar) >= 0) score += 5;
-        else score -= 40;
-      }
-      score += Math.min(Number(a.trackCount) || 0, 60) / 100;
-      if (score > bestScore) {
-        bestScore = score;
-        best = a;
-      }
-    });
-    return bestScore >= 20 ? best : null;
+    var ar = normAlbumLabel(a.artist);
+    if (artist && ar && ar !== artist) {
+      if (ar.indexOf(artist) >= 0 || artist.indexOf(ar) >= 0) score += 5;
+      else score -= 40;
+    }
+    score += Math.min(Number(a.trackCount) || 0, 60) / 100;
+    return score;
+  }
+
+  function pickOnlineAlbums(list, album) {
+    return (list || []).map(function (a) {
+      return { album: a, score: albumMatchScore(a, album) };
+    }).filter(function (x) { return x.score >= 20; })
+      .sort(function (a, b) { return b.score - a.score; })
+      .slice(0, 3)
+      .map(function (x) { return x.album; });
+  }
+
+  function pickOnlineAlbum(list, album) {
+    var all = pickOnlineAlbums(list, album);
+    return all.length ? all[0] : null;
   }
 
   /** 本地专辑「直接下载整张」：自动在线搜同名专辑 → 详情 → 下载 → 替换旧收藏。 */
@@ -1883,23 +1889,62 @@
       toast("当前没有可用的在线音源", { type: "warn" });
       return;
     }
+    var enabledIds = [];
+    try { enabledIds = Object.keys(S._entries || {}); } catch (e) { enabledIds = []; }
+    if (enabledIds.length === 1 && enabledIds[0] === "itunes") {
+      toast("当前只启用了试听源，无法下载整曲；请到 设置 → 音源 确认并启用可下载的源", {
+        type: "warn",
+        actionLabel: "去设置",
+        onAction: function () { navigate("settings"); }
+      });
+      return;
+    }
     toast("正在查找可下载的整曲…");
     S.search(album.title + " " + album.artist, { limit: 200, timeoutMs: 12000 }).then(function (r) {
-      var pick = pickOnlineAlbum(r.albums, album);
-      var loaded = pick
-        ? Promise.resolve(S.getAlbum(pick.id)).then(function (d) {
-          return { title: pick.title, tracks: (d && d.tracks) || [] };
-        }).catch(function () { return null; })
-        : Promise.resolve(null);
-      return loaded.then(function (found) {
+      var picks = pickOnlineAlbums(r.albums, album);
+      var found = null;
+      var chain = Promise.resolve();
+      picks.forEach(function (p) {
+        chain = chain.then(function () {
+          if (found) return null;
+          return Promise.resolve(S.getAlbum(p.id)).then(function (d) {
+            var tracks = (d && d.tracks) || [];
+            if (tracks.some(function (t) { return !t.previewOnly; })) {
+              found = { title: p.title, tracks: tracks };
+            }
+          }).catch(function () { /* 试下一个候选 */ });
+        });
+      });
+      return chain.then(function () {
+        var want = normAlbumLabel(album.title);
         var tracks = found && found.tracks.length
           ? found.tracks
           : (r.tracks || []).filter(function (t) {
-            return normAlbumLabel(t.album) === normAlbumLabel(album.title);
+            var ta = normAlbumLabel(t.album);
+            return ta && want && (ta === want || ta.indexOf(want) >= 0 || want.indexOf(ta) >= 0);
           });
         var list = tracks.filter(function (t) { return !t.previewOnly; });
         if (!list.length) {
-          toast("没找到可下载的整曲：源可能只提供试听，或私有源还没启用", { type: "warn" });
+          var names = [];
+          try {
+            names = Object.keys(S._entries || {}).map(function (id) {
+              return S._entries[id] && S._entries[id].name;
+            }).filter(Boolean);
+          } catch (e) { /* 忽略 */ }
+          var hint = names.length <= 1
+            ? "当前在线只有「" + (names[0] || "试听源") + "」可用，它可能只提供试听；请先在 设置 → 音源 启用可下载的源"
+            : "找到同名专辑，但曲目都只有试听或取不到音频";
+          toast("没找到可下载的整曲：" + hint, {
+            type: "warn",
+            actionLabel: "去在线搜索",
+            onAction: function () {
+              navigate("search", { q: album.title + " " + album.artist });
+              setTimeout(function () {
+                var b = document.getElementById("btn-online-search");
+                if (b) b.click();
+              }, 500);
+            }
+          });
           return;
         }
         var oldIds = repo.getAlbumTracks(album.id).map(function (t) { return t.id; });
