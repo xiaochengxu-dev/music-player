@@ -833,6 +833,87 @@
     var seed = 1;
     for (var i = 0; i < BARS; i++) { levels[i] = 0.05; }
 
+    /* ---- 真实频谱采集 ----
+     * 用 HTMLMediaElement.captureStream() 把元素输出**旁路**给 AnalyserNode：
+     *   · 不调用 createMediaElementSource —— 那条路会永久接管元素音频，
+     *     mock.js 里的 attachSrc / resolveOnline / 出错重解析全要跟着改；
+     *   · 分析链刻意**不连 destination**，所以不会二次出声，元素照旧直出到声卡；
+     *   · 老浏览器（Safari 之类）没有 captureStream：自动退回原来的示意动画。
+     */
+    var ana = null;
+    var anaCtx = null;
+    var anaBuf = null;
+    var anaTrack = null;
+    var anaDead = false;
+    var specTargets = new Array(BARS);
+    for (var si = 0; si < BARS; si++) specTargets[si] = 0;
+
+    function markViz(kind) {
+      if (canvas) canvas.setAttribute("data-viz", kind);
+    }
+
+    /** 换曲/元素重建后旧音轨会 ended：丢掉分析链，下一帧重新 capture。 */
+    function resetAnalyser() {
+      try { if (anaCtx && anaCtx.close) anaCtx.close(); } catch (e) { /* 忽略 */ }
+      ana = null;
+      anaCtx = null;
+      anaBuf = null;
+      anaTrack = null;
+    }
+
+    function ensureAnalyser() {
+      if (ana || anaDead) return ana;
+      var el = document.getElementById("audio-slot");
+      if (!el || typeof el.captureStream !== "function") { anaDead = true; markViz("synth"); return null; }
+      if (!el.getAttribute("src")) return null; // 还没 src，拿不到音轨
+      try {
+        var stream = el.captureStream();
+        if (!stream || !stream.getAudioTracks().length) return null;
+        anaTrack = stream.getAudioTracks()[0];
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) { anaDead = true; markViz("synth"); return null; }
+        anaCtx = new Ctx();
+        if (anaCtx.state === "suspended" && anaCtx.resume) anaCtx.resume().catch(function () {});
+        var node = anaCtx.createMediaStreamSource(stream);
+        ana = anaCtx.createAnalyser();
+        ana.fftSize = 512;
+        ana.smoothingTimeConstant = 0.7;
+        node.connect(ana); // 只分析，不接 destination
+        anaBuf = new Uint8Array(ana.frequencyBinCount);
+        markViz("live");
+        return ana;
+      } catch (e) {
+        anaDead = true;
+        markViz("synth");
+        return null;
+      }
+    }
+
+    /** 频谱按指数分箱摊到 BARS 根柱子上；拿到真实数据返回 true。 */
+    function readSpectrum() {
+      if (!ana) return false;
+      if (anaTrack && anaTrack.readyState === "ended") { resetAnalyser(); return false; }
+      if (anaCtx && anaCtx.state === "suspended" && anaCtx.resume) anaCtx.resume().catch(function () {});
+      ana.getByteFrequencyData(anaBuf);
+      var n = anaBuf.length;
+      var total = 0;
+      for (var t = 0; t < n; t++) total += anaBuf[t];
+      // 全 0 = 音频还没真正开始出流（缓冲中）；这时退回示意动画，别画一条死线
+      if (total === 0) return false;
+      for (var i = 0; i < BARS; i++) {
+        var b0 = Math.floor(Math.pow(n, i / BARS));
+        var b1 = Math.floor(Math.pow(n, (i + 1) / BARS));
+        if (b1 <= b0) b1 = b0 + 1;
+        if (b0 >= n) b0 = n - 1;
+        if (b1 > n) b1 = n;
+        var sum = 0, cnt = 0;
+        for (var b = b0; b < b1; b++) { sum += anaBuf[b]; cnt++; }
+        var v = cnt ? sum / cnt / 255 : 0;
+        specTargets[i] = Math.max(0.02, Math.min(1, Math.pow(v, 0.75) * 1.25));
+      }
+      return true;
+    }
+
     function hexToRgb(hex) {
       var v = String(hex || "").trim().replace("#", "");
       if (v.length === 3) v = v[0] + v[0] + v[1] + v[1] + v[2] + v[2];
@@ -988,8 +1069,16 @@
       var pos = view.positionMs;
       seed = hashSeed(view.track ? view.track.id : "x");
 
+      var live = false;
+      if (playing) {
+        if (!ana) ensureAnalyser();
+        live = readSpectrum();
+      }
+
       for (var i = 0; i < BARS; i++) {
-        var tg = playing ? target(i, pos) : idleTarget(i);
+        var tg;
+        if (playing && live) tg = specTargets[i];
+        else tg = playing ? target(i, pos) : idleTarget(i);
         levels[i] += (tg - levels[i]) * (playing ? 0.34 : 0.12);
       }
 

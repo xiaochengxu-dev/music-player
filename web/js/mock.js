@@ -800,6 +800,265 @@
   /* ---------- 真实音频后端（曲目带 src 时启用；否则沿用假时钟） ---------- */
   var audioElCache = null;
 
+  /* =========================================================
+   * 响度归一化（「音量归一化」开关的真实实现）
+   *
+   * 为什么不接 AudioContext / GainNode：
+   *   一旦 createMediaElementSource，元素音频就只能走图、再也回不到直出，
+   *   attachSrc / resolveOnline / 出错重解析这些逻辑全要跟着改。归一化只需要
+   *   一个标量增益，写 el.volume 就够，风险低一个数量级。
+   *
+   * 口径：
+   *   - 响度：BS.1770-4 综合响度（K 加权 + 400ms 块 75% 重叠 + 绝对/相对双门限）
+   *   - 目标：-14 LUFS
+   *   - 天花板：峰值压到 -0.5 dBFS 以下（宁可达不到目标响度，也不削波）
+   *   - 测不出（跨域 CORS、超大文件、解码失败）就退回 1.0，绝不阻碍播放
+   *   - 缓存键用 normKey(track)（id + 相对路径 + 体积），**不存 URL**：私有源的 URL
+   *     带凭据，不能落 localStorage；而 id 是扫描序号，单独用它会在重扫后串味
+   * ========================================================= */
+  var NORM_SETTING_KEY = "xplayer.audio.normalize";
+  var NORM_CACHE_KEY = "xplayer.audio.normalize.cache";
+  var NORM_TARGET = -14;
+  var NORM_CEIL_DB = -0.5;
+  var NORM_MAX_BYTES = 20 * 1024 * 1024;
+  var NORM_MAX_SECONDS = 300;
+  var NORM_CACHE_MAX = 400;
+
+  var norm = { enabled: false, gain: 1, gainFor: null, cache: {}, tried: {} };
+  var normDecodeCtx = null;
+
+  (function loadNormSetting() {
+    try {
+      norm.enabled = global.localStorage.getItem(NORM_SETTING_KEY) === "1";
+      var raw = global.localStorage.getItem(NORM_CACHE_KEY);
+      if (raw) norm.cache = JSON.parse(raw) || {};
+    } catch (e) { /* 隐私模式 / file://：只影响本次会话 */ }
+  })();
+
+  function saveNormSetting() {
+    try { global.localStorage.setItem(NORM_SETTING_KEY, norm.enabled ? "1" : "0"); } catch (e) {}
+  }
+
+  function saveNormCache() {
+    try {
+      var ids = Object.keys(norm.cache);
+      if (ids.length > NORM_CACHE_MAX) {
+        ids.slice(0, ids.length - NORM_CACHE_MAX).forEach(function (id) { delete norm.cache[id]; });
+      }
+      global.localStorage.setItem(NORM_CACHE_KEY, JSON.stringify(norm.cache));
+    } catch (e) {}
+  }
+
+  /** BS.1770-4 的两级 K 加权系数（按实际采样率推导，别写死 48k 的常数）。 */
+  function kWeightCoefs(rate) {
+    var f1 = 1681.974450955533;
+    var G1 = 3.999843853973347;
+    var Q1 = 0.7071752369554196;
+    var K1 = Math.tan(Math.PI * f1 / rate);
+    var Vh = Math.pow(10, G1 / 20);
+    var Vb = Math.pow(Vh, 0.4996667741545416);
+    var a0 = 1 + K1 / Q1 + K1 * K1;
+    var shelf = {
+      b0: (Vh + Vb * K1 / Q1 + K1 * K1) / a0,
+      b1: 2 * (K1 * K1 - Vh) / a0,
+      b2: (Vh - Vb * K1 / Q1 + K1 * K1) / a0,
+      a1: 2 * (K1 * K1 - 1) / a0,
+      a2: (1 - K1 / Q1 + K1 * K1) / a0
+    };
+    var f2 = 38.13547087602444;
+    var Q2 = 0.5003270373238773;
+    var K2 = Math.tan(Math.PI * f2 / rate);
+    var den = 1 + K2 / Q2 + K2 * K2;
+    var hp = {
+      b0: 1 / den,
+      b1: -2 / den,
+      b2: 1 / den,
+      a1: 2 * (K2 * K2 - 1) / den,
+      a2: (1 - K2 / Q2 + K2 * K2) / den
+    };
+    return [shelf, hp];
+  }
+
+  function applyBiquad(d, c) {
+    var x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (var i = 0; i < d.length; i++) {
+      var x = d[i];
+      var y = c.b0 * x + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
+      x2 = x1; x1 = x;
+      y2 = y1; y1 = y;
+      d[i] = y;
+    }
+  }
+
+  /** 会把 chans 就地改写成 K 加权信号，调用方不要再复用。 */
+  function integratedLufs(chans, rate) {
+    var k = kWeightCoefs(rate);
+    for (var c = 0; c < chans.length; c++) {
+      applyBiquad(chans[c], k[0]);
+      applyBiquad(chans[c], k[1]);
+    }
+    var blockLen = Math.max(1, Math.round(0.4 * rate));
+    var step = Math.max(1, Math.round(0.1 * rate));
+    var n = chans[0].length;
+    if (n < blockLen) return -Infinity;
+
+    var zs = [];
+    var ls = [];
+    for (var st = 0; st + blockLen <= n; st += step) {
+      var sum = 0;
+      for (var ch = 0; ch < chans.length; ch++) {
+        var d = chans[ch];
+        var s = 0;
+        for (var i = st; i < st + blockLen; i++) s += d[i] * d[i];
+        sum += s / blockLen;
+      }
+      zs.push(sum);
+      ls.push(-0.691 + 10 * Math.log10(sum > 0 ? sum : 1e-12));
+    }
+
+    var acc = 0, cnt = 0, j;
+    for (j = 0; j < zs.length; j++) if (ls[j] > -70) { acc += zs[j]; cnt++; }
+    if (!cnt) return -Infinity;
+    var rel = -0.691 + 10 * Math.log10(acc / cnt) - 10;
+
+    var acc2 = 0, cnt2 = 0;
+    for (j = 0; j < zs.length; j++) {
+      if (ls[j] > -70 && ls[j] > rel) { acc2 += zs[j]; cnt2++; }
+    }
+    if (!cnt2) return -Infinity;
+    return -0.691 + 10 * Math.log10(acc2 / cnt2);
+  }
+
+  /** 返回 { lufs, peak }；超过 NORM_MAX_SECONDS 只测前段（避免主线程卡太久）。 */
+  function analyzeLoudness(buf) {
+    var rate = buf.sampleRate;
+    var maxLen = Math.round(NORM_MAX_SECONDS * rate);
+    var chans = [];
+    var peak = 0;
+    var c, i, d;
+    for (c = 0; c < buf.numberOfChannels; c++) {
+      d = buf.getChannelData(c);
+      var len = Math.min(d.length, maxLen);
+      for (i = 0; i < len; i++) {
+        var v = d[i] < 0 ? -d[i] : d[i];
+        if (v > peak) peak = v;
+      }
+      chans.push(d.subarray(0, len));
+    }
+    return { lufs: integratedLufs(chans, rate), peak: peak };
+  }
+
+  /** 只用来解码，不参与播放：OfflineAudioContext 不需要用户手势，也不碰硬件。 */
+  function normDecode() {
+    if (normDecodeCtx) return normDecodeCtx;
+    var Off = global.OfflineAudioContext || global.webkitOfflineAudioContext;
+    if (!Off) return null;
+    try { normDecodeCtx = new Off(2, 1, 48000); } catch (e) { normDecodeCtx = null; }
+    return normDecodeCtx;
+  }
+
+  /**
+   * 响度缓存的键：track.id 在本地库里是**扫描序号**（lib_t_<idx>），重扫一遍同 id
+   * 会指向别的文件，只按 id 缓存会把 A 的增益套到 B 上。加上相对路径与体积才稳定。
+   * 三者都不含凭据（在线曲目的 path 是 source:sourceId，不是直链）。
+   */
+  function normKey(tr) {
+    if (!tr) return "";
+    return [tr.id || "", tr.path || "", tr.size || 0].join("|");
+  }
+
+  function normGainFor(m) {
+    if (!m || !isFinite(m.lufs)) return 1;
+    var db = NORM_TARGET - m.lufs;
+    if (isFinite(m.peak) && m.peak > 0) {
+      var ceil = NORM_CEIL_DB - 20 * Math.log10(m.peak);
+      if (db > ceil) db = ceil;
+    }
+    db = Math.max(-18, Math.min(12, db));
+    return Math.pow(10, db / 20);
+  }
+
+  /** 当前曲目该乘多少增益；跨曲目时自动回到 1.0，避免把上一首的增益带过来。 */
+  function normGainNow() {
+    if (!norm.enabled) return 1;
+    var tr = currentTrack();
+    if (!tr || norm.gainFor !== normKey(tr)) return 1;
+    return norm.gain;
+  }
+
+  function applyVolume(el) {
+    if (!el) return;
+    var v = state.volume * normGainNow();
+    if (!(v >= 0)) v = 0;
+    // el.volume 的上限就是 1：用户音量高时归一化会被这个上限吃掉一部分
+    if (v > 1) v = 1;
+    el.volume = v;
+    el.muted = state.volume === 0;
+  }
+
+  /** 拿不到音频字节（跨域 / 私有源）时静默放弃，只记一次，别每次播放都重试。 */
+  function measureLoudness(url, tr) {
+    var id = normKey(tr);
+    if (!id || norm.tried[id]) return Promise.resolve(null);
+    if (norm.cache[id]) return Promise.resolve(norm.cache[id]);
+    var ctx = normDecode();
+    if (!ctx || typeof global.fetch !== "function" || !/^https?:|^blob:|^file:/i.test(url)) {
+      norm.tried[id] = 1;
+      return Promise.resolve(null);
+    }
+    return global.fetch(url).then(function (res) {
+      if (!res || !res.ok) throw new Error("HTTP " + (res ? res.status : "?"));
+      var len = Number(res.headers.get("content-length") || 0);
+      if (len > NORM_MAX_BYTES) throw new Error("体积 " + Math.round(len / 1048576) + " MB");
+      return res.arrayBuffer();
+    }).then(function (ab) {
+      if (ab.byteLength > NORM_MAX_BYTES) throw new Error("体积超标");
+      return ctx.decodeAudioData(ab);
+    }).then(function (buf) {
+      var m = analyzeLoudness(buf);
+      if (!m || !isFinite(m.lufs)) throw new Error("响度不可用");
+      norm.cache[id] = m;
+      saveNormCache();
+      return m;
+    }).catch(function (err) {
+      norm.tried[id] = 1;
+      // 只报类别，绝不打印 URL（私有源地址带凭据）
+      var why = (err && /^HTTP \d+$/.test(err.message)) ? err.message : "音频不可读";
+      if (global.console && typeof global.console.debug === "function") {
+        global.console.debug("[响度归一化] 跳过 " + id + "：" + why);
+      }
+      return null;
+    });
+  }
+
+  /** 当前可读的音频地址：优先曲目上记的 src，其次元素当前的 src（壳模式）。 */
+  function currentSrc() {
+    var tr = currentTrack();
+    if (tr && tr.src) return tr.src;
+    var el = audioElCache;
+    var s = el && el.getAttribute("src");
+    return s || "";
+  }
+
+  function startNormalization(tr, url) {
+    if (!norm.enabled || !tr || !url) return;
+    var hit = norm.cache[normKey(tr)];
+    if (hit) {
+      norm.gain = normGainFor(hit);
+      norm.gainFor = normKey(tr);
+      applyVolume(audio());
+      return;
+    }
+    measureLoudness(url, tr).then(function (m) {
+      if (!m) return;
+      if (state.trackId !== tr.id) return; // 测量期间已经切歌
+      norm.gain = normGainFor(m);
+      norm.gainFor = normKey(tr);
+      applyVolume(audio());
+      notifyState(false);
+    }).catch(function () { /* 已在上游吞掉 */ });
+  }
+
   function audio() {
     if (audioElCache) return audioElCache;
     var el = document.getElementById("audio-slot");
@@ -866,6 +1125,8 @@
           if (!r || !r.url) throw new Error("no url");
           tr.src = r.url;
           el.src = r.url;
+          applyVolume(el);
+          startNormalization(tr, r.url);
           state.status = "playing";
           notifyState(true);
           return el.play();
@@ -913,7 +1174,8 @@
         el.dataset.retried = "";
         el.dataset.resolving = "";
         el.src = media.url;
-        el.volume = state.volume;
+        applyVolume(el);
+        startNormalization(tr, media.url);
         el.load();
         if (state.status === "playing") {
           el.play().catch(function () {});
@@ -958,7 +1220,8 @@
       }
       el.dataset.resolving = "";
       el.src = url;
-      el.volume = state.volume;
+      applyVolume(el);
+      startNormalization(tr, url);
       if (state.positionMs > 0) el.dataset.pendingSeek = String(state.positionMs);
       el.load();
       if (state.status === "playing") el.play().catch(function () { /* 自动播放被拒，保持 paused */ });
@@ -1013,7 +1276,8 @@
       el.dataset.onlineRetried = "";
       if (state.positionMs > 0) el.dataset.pendingSeek = String(state.positionMs);
       el.src = tr.src;
-      el.volume = state.volume;
+      applyVolume(el);
+      startNormalization(tr, tr.src);
       el.load();
       return;
     }
@@ -1052,7 +1316,7 @@
       attachSrc(tr);
       return;
     }
-    el.volume = state.volume;
+    applyVolume(el);
     el.play().catch(function () {
       /* 自动播放被浏览器拒绝：保持 paused 语义，用户点播放即可 */
     });
@@ -1306,11 +1570,37 @@
       var clamped = Math.max(0, Math.min(1, Math.round(vol * 100) / 100));
       state.volume = clamped;
       if (clamped > 0) mutedVolumeBackup = clamped;
-      if (trackHasSrc()) {
-        audio().volume = clamped;
-        audio().muted = clamped === 0;
-      }
+      if (trackHasSrc()) applyVolume(audio());
       notifyState(false);
+    },
+    /** 音量归一化开关（真实实现；测不出响度的曲目按 1.0 直通）。 */
+    setNormalize: function (on) {
+      var next = !!on;
+      if (next === norm.enabled) {
+        // 仍要同步一次：可能换了曲目
+        if (next) startNormalization(currentTrack(), currentSrc());
+        return;
+      }
+      norm.enabled = next;
+      saveNormSetting();
+      norm.gain = 1;
+      norm.gainFor = null;
+      if (next) startNormalization(currentTrack(), currentSrc());
+      else if (trackHasSrc()) applyVolume(audio());
+      notifyState(false);
+    },
+    getNormalize: function () { return norm.enabled; },
+    /** 自检用：当前曲目施加了多少倍增益、它的响度缓存命中情况。 */
+    getNormalizeInfo: function () {
+      var tr = currentTrack();
+      var m = tr ? norm.cache[normKey(tr)] : null;
+      return {
+        enabled: norm.enabled,
+        gain: normGainNow(),
+        lufs: m ? m.lufs : null,
+        peak: m ? m.peak : null,
+        measured: !!m
+      };
     },
     toggleMute: function () {
       if (state.volume > 0) {
@@ -1319,10 +1609,7 @@
       } else {
         state.volume = mutedVolumeBackup > 0 ? mutedVolumeBackup : 0.6;
       }
-      if (trackHasSrc()) {
-        audio().volume = state.volume;
-        audio().muted = state.volume === 0;
-      }
+      if (trackHasSrc()) applyVolume(audio());
       notifyState(false);
     },
     cycleRepeat: function () {

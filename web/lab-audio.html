@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="build-id" content="__BUILD_ID__">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>听感对照实验台 — 音匣</title>
+  <meta name="theme-color" content="#0B0C0E">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="stylesheet" href="css/tokens.css">
+  <style>
+    html { color-scheme: dark; }
+    body {
+      margin: 0; min-height: 100%;
+      background: var(--bg-base); color: var(--text-1);
+      font-family: var(--font-ui); font-size: var(--t-body-size); line-height: var(--t-body-lh);
+      user-select: text;
+    }
+    .wrap { max-width: 920px; margin: 0 auto; padding: var(--s-6) var(--s-5) var(--s-8); display: grid; gap: var(--s-4); }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+    .back { color: var(--text-2); text-decoration: none; font-size: var(--t-small-size); }
+    .back:hover { color: var(--accent); }
+    h1 { margin: 0; font-size: var(--t-h1-size); font-weight: var(--t-h1-w); }
+    .lead { margin: var(--s-1) 0 0; color: var(--text-2); font-size: var(--t-small-size); }
+    .card { background: var(--bg-elev-1); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+    .card-head { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+    .card-title { font-size: var(--t-h2-size); font-weight: var(--t-h2-w); margin: 0; }
+    .card-body { padding: var(--s-4); display: grid; gap: var(--s-3); }
+    .pill { display: inline-flex; align-items: center; padding: 1px var(--s-2); border-radius: 999px; border: 1px solid var(--line); font-size: var(--t-micro-size); color: var(--text-3); white-space: nowrap; }
+    .pill.ok { color: var(--success); border-color: rgba(61, 220, 151, 0.35); background: var(--success-soft); }
+    .pill.warn { color: var(--warn); border-color: rgba(255, 176, 32, 0.35); }
+    .row { display: flex; gap: var(--s-2); align-items: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; height: 34px; padding: 0 var(--s-4);
+      border-radius: var(--r-sm); border: 1px solid var(--line);
+      background: var(--bg-elev-2); color: var(--text-1); font: inherit; font-size: var(--t-small-size); cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { background: var(--bg-elev-3); }
+    .btn:disabled { opacity: .38; cursor: not-allowed; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); font-weight: var(--t-weight-semibold); }
+    .btn-sm { height: 30px; padding: 0 var(--s-3); }
+    .select { height: 32px; padding: 0 var(--s-2); background: var(--bg-elev-2); color: var(--text-1); border: 1px solid var(--line); border-radius: var(--r-sm); font: inherit; font-size: var(--t-small-size); }
+    .banner { padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: var(--r-sm); background: var(--bg-elev-2); font-size: var(--t-small-size); color: var(--text-2); }
+    .banner.warn { border-left-color: var(--warn); }
+    .item-sub { color: var(--text-3); font-size: var(--t-caption-size); }
+    .item-meta { color: var(--text-2); font-size: var(--t-caption-size); font-variant-numeric: tabular-nums; }
+    .results { display: grid; gap: 1px; }
+    .item { display: grid; grid-template-columns: 132px 1fr; gap: var(--s-1) var(--s-3); padding: var(--s-2) var(--s-1); border-bottom: 1px solid var(--line-subtle); cursor: pointer; align-items: center; font-size: var(--t-small-size); }
+    .item:hover { background: var(--bg-elev-2); }
+    .item.is-on { background: var(--bg-elev-2); }
+    .item-title { color: var(--text-1); }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+    .seg button { border: 0; background: transparent; color: var(--text-2); font: inherit; font-size: var(--t-small-size); padding: 0 var(--s-3); height: 32px; cursor: pointer; white-space: nowrap; }
+    .seg button + button { border-left: 1px solid var(--line); }
+    .seg button.is-on { background: var(--accent); color: var(--text-on-accent); font-weight: var(--t-weight-semibold); }
+    .rows { display: grid; gap: 6px; }
+    .arow { display: grid; grid-template-columns: 150px 92px 96px 1fr; gap: var(--s-3); align-items: center; font-size: var(--t-small-size); padding: var(--s-2); border: 1px solid var(--line-subtle); border-radius: var(--r-sm); }
+    .arow.is-on { border-color: var(--accent); background: var(--bg-elev-2); }
+    .arow .num { font-variant-numeric: tabular-nums; color: var(--text-2); font-size: var(--t-caption-size); }
+    .meter { height: 6px; border-radius: 999px; background: var(--bg-elev-3); overflow: hidden; }
+    .meter > i { display: block; height: 100%; width: 0%; background: var(--accent); }
+    .meter.is-clip > i { background: var(--danger); }
+    .log { font-family: var(--font-mono); font-size: var(--t-caption-size); max-height: 200px; overflow: auto; display: grid; gap: 2px; background: var(--bg-base); border: 1px solid var(--line-subtle); border-radius: var(--r-sm); padding: var(--s-3); }
+    .log-line { display: grid; grid-template-columns: 60px 48px 1fr; gap: var(--s-2); white-space: pre-wrap; word-break: break-word; }
+    .log-time { color: var(--text-3); }
+    .log-tag { font-weight: 700; }
+    .log-tag.ok { color: var(--success); }
+    .log-tag.err { color: var(--danger); }
+    .log-tag.warn { color: var(--warn); }
+    .log-tag.info { color: var(--text-2); }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>听感对照实验台</h1>
+      <p class="lead">同一首、同时播放、只切输出。A 原声直出 / B 响度归一化 / C 轻度增强 + 归一化。</p>
+    </div>
+    <a class="back" href="index.html">‹ 返回播放器</a>
+  </div>
+
+  <div class="banner" id="banner">
+    B 档全自动：载入曲目即在后台测响度，结果写入 localStorage，同一首第二次起零等待。
+  </div>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">素材</h2><span class="pill" id="track-pill">未选择</span></div>
+    <div class="card-body">
+      <div class="results" id="track-list"></div>
+      <div class="row">
+        <label class="btn btn-sm" for="file">选择本地文件…</label>
+        <input id="file" type="file" accept="audio/*" style="display:none">
+        <span class="item-sub">本地文件用 blob URL，不入缓存（每次重测）</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">输出档位</h2>
+      <span class="row">
+        <label class="item-sub"><input type="checkbox" id="blind"> 盲听</label>
+        <button type="button" class="btn btn-sm" id="btn-reveal" disabled>揭晓</button>
+      </span>
+    </div>
+    <div class="card-body">
+      <div class="seg" id="seg"></div>
+      <div class="rows" id="rows"></div>
+      <div class="row">
+        <button type="button" class="btn primary" id="btn-play">播放</button>
+        <input type="range" id="seek" min="0" max="1000" value="0" style="flex:1 1 240px">
+        <span class="item-meta" id="time">0:00 / 0:00</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">参数</h2><span class="pill" id="meas-pill">未测量</span></div>
+    <div class="card-body">
+      <div class="row">
+        <label class="item-sub" for="target">目标响度</label>
+        <select class="select" id="target">
+          <option value="-14">-14 LUFS（流媒体）</option>
+          <option value="-16">-16 LUFS（保守）</option>
+          <option value="-23">-23 LUFS（广播）</option>
+        </select>
+        <label class="item-sub" for="preset">增强预设</label>
+        <select class="select" id="preset">
+          <option value="soft">温和</option>
+          <option value="std" selected>标准</option>
+          <option value="bass">重低音</option>
+        </select>
+        <button type="button" class="btn btn-sm" id="btn-reset">清 SW 缓存并刷新</button>
+      </div>
+      <p class="item-sub" id="preset-desc"></p>
+      <p class="item-sub">
+        说明：A 档是唯一不经过 Web Audio 的通路（浏览器直出）。B/C 都走 AudioContext，
+        所以两者都受「元素 → 图」的单次重采样影响；这正好用来判断重采样本身是不是元凶。
+      </p>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2 class="card-title">日志</h2></div>
+    <div class="card-body"><div class="log" id="log"></div></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var logEl = $("log");
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+    });
+  }
+
+  function log(kind, text) {
+    var d = new Date();
+    var hh = String(d.getHours()).padStart(2, "0");
+    var mm = String(d.getMinutes()).padStart(2, "0");
+    var ss = String(d.getSeconds()).padStart(2, "0");
+    var line = document.createElement("div");
+    line.className = "log-line";
+    line.innerHTML =
+      '<span class="log-time">' + hh + ":" + mm + ":" + ss + "</span>" +
+      '<span class="log-tag ' + kind + '">' + kind.toUpperCase() + "</span>" +
+      "<span>" + esc(text) + "</span>";
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  /* ---------------- 常量 ---------------- */
+
+  var TRACKS = [
+    { id: "g1", name: "Gymnopédie No.1", sub: "Satie / 钢琴", url: "demo/01-gymnopedie-1.mp3" },
+    { id: "g2", name: "Gymnopédie No.2", sub: "Satie / 钢琴", url: "demo/02-gymnopedie-2.mp3" },
+    { id: "g3", name: "Gymnopédie No.3", sub: "Satie / 钢琴", url: "demo/03-gymnopedie-3.mp3" },
+    { id: "c6", name: "Clair de Lune", sub: "Debussy / 铜管改编", url: "demo/06-clair-de-lune.mp3" }
+  ];
+
+  // 增强预设：低架 / 高架（Hz, dB）。与实时图里的 BiquadFilter 参数完全一致。
+  var PRESETS = {
+    soft: { name: "温和", low: [120, 1.5], high: [10000, 1.0] },
+    std: { name: "标准", low: [120, 2.5], high: [8000, 1.5] },
+    bass: { name: "重低音", low: [100, 4.0], high: [6000, 0.5] }
+  };
+
+  // C 档的软压缩（近似限幅）
+  var COMP = { threshold: -8, knee: 9, ratio: 3, attack: 0.005, release: 0.25 };
+
+  var PEAK_CEIL_DB = -0.5;   // 峰值上限，B/C 的增益都不越过它
+  var MAX_MEASURE_SEC = 300; // 超长曲目只测前 5 分钟
+
+  /* ---------------- 状态 ---------------- */
+
+  var AC = null;
+  var els = { A: null, B: null, C: null };
+  var G = null;
+
+  var S = {
+    playing: false,
+    active: "A",
+    blind: false,
+    reveal: false,
+    map: ["A", "B", "C"],
+    track: null,
+    target: -14,
+    preset: "std",
+    data: null,        // { lufs, peak, eq: {preset: {lufs, peak}} }
+    gainB: 0,
+    gainC: 0,
+    measuring: false
+  };
+
+  var refs = null;
+  var meterBuf = {};
+  var rafId = 0;
+  var watchTimer = 0;
+
+  /* ---------------- 引擎 ---------------- */
+
+  function ensureEngine() {
+    if (AC) return;
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    AC = new Ctx();
+
+    ["A", "B", "C"].forEach(function (k) {
+      var el = document.createElement("audio");
+      el.preload = "none";
+      el.hidden = true;
+      el.setAttribute("playsinline", "");
+      document.body.appendChild(el);
+      els[k] = el;
+    });
+
+    els.A.addEventListener("ended", onEnded);
+    els.A.addEventListener("timeupdate", function () {
+      if (!S.playing) return;
+      updateProgress(els.A.currentTime || 0, els.A.duration || 0);
+    });
+
+    // B：直通 + 归一化增益
+    var srcB = AC.createMediaElementSource(els.B);
+    var soloB = AC.createGain(); soloB.gain.value = 0;
+    var normB = AC.createGain(); normB.gain.value = 1;
+    var anaB = AC.createAnalyser(); anaB.fftSize = 2048;
+    srcB.connect(soloB); soloB.connect(normB); normB.connect(anaB); anaB.connect(AC.destination);
+
+    // C：低架 → 高架 → 软压缩 → 归一化
+    var srcC = AC.createMediaElementSource(els.C);
+    var soloC = AC.createGain(); soloC.gain.value = 0;
+    var lowC = AC.createBiquadFilter(); lowC.type = "lowshelf";
+    var highC = AC.createBiquadFilter(); highC.type = "highshelf";
+    var comp = AC.createDynamicsCompressor();
+    comp.threshold.value = COMP.threshold;
+    comp.knee.value = COMP.knee;
+    comp.ratio.value = COMP.ratio;
+    comp.attack.value = COMP.attack;
+    comp.release.value = COMP.release;
+    var normC = AC.createGain(); normC.gain.value = 1;
+    var anaC = AC.createAnalyser(); anaC.fftSize = 2048;
+    srcC.connect(soloC); soloC.connect(lowC); lowC.connect(highC);
+    highC.connect(comp); comp.connect(normC); normC.connect(anaC); anaC.connect(AC.destination);
+
+    G = {
+      soloB: soloB, normB: normB, anaB: anaB,
+      soloC: soloC, lowC: lowC, highC: highC, comp: comp, normC: normC, anaC: anaC
+    };
+
+    applyPreset();
+    log("info", "AudioContext 就绪 · 采样率 " + AC.sampleRate + " Hz");
+  }
+
+  function applyPreset() {
+    if (!G) return;
+    var p = PRESETS[S.preset];
+    var t = AC.currentTime;
+    G.lowC.frequency.setTargetAtTime(p.low[0], t, 0.005);
+    G.lowC.gain.setTargetAtTime(p.low[1], t, 0.005);
+    G.highC.frequency.setTargetAtTime(p.high[0], t, 0.005);
+    G.highC.gain.setTargetAtTime(p.high[1], t, 0.005);
+    $("preset-desc").textContent = "当前预设 " + p.name + "：" +
+      "低架 " + p.low[1] + " dB @ " + p.low[0] + " Hz，" +
+      "高架 " + p.high[1] + " dB @ " + p.high[0] + " Hz，" +
+      "软压缩 threshold " + COMP.threshold + " dB / ratio " + COMP.ratio + "。";
+  }
+
+  function applySolo() {
+    if (!G) return;
+    var t = AC.currentTime;
+    G.soloB.gain.setTargetAtTime(S.active === "B" ? 1 : 0, t, 0.008);
+    G.soloC.gain.setTargetAtTime(S.active === "C" ? 1 : 0, t, 0.008);
+    els.A.muted = S.active !== "A";
+  }
+
+  function gainDbFor(lufs, peak) {
+    if (!isFinite(lufs)) return 0;
+    var g = S.target - lufs;
+    if (isFinite(peak) && peak > 0) {
+      var ceil = PEAK_CEIL_DB - 20 * Math.log10(peak);
+      if (g > ceil) g = ceil;
+    }
+    return Math.max(-18, Math.min(12, g));
+  }
+
+  function applyGains() {
+    if (!G) return;
+    var d = S.data || {};
+    S.gainB = d.lufs ? gainDbFor(d.lufs, d.peak) : 0;
+    var eq = d.eq && d.eq[S.preset];
+    S.gainC = eq ? gainDbFor(eq.lufs, eq.peak) : 0;
+    var t = AC.currentTime;
+    G.normB.gain.setTargetAtTime(Math.pow(10, S.gainB / 20), t, 0.03);
+    G.normC.gain.setTargetAtTime(Math.pow(10, S.gainC / 20), t, 0.03);
+    renderRows();
+  }
+
+  /* ---------------- 响度测量（BS.1770-4 K 加权 + 门限） ---------------- */
+
+  function kWeightCoefs(rate) {
+    // 第 1 级：高架（+4 dB @ 1681.97 Hz）
+    var f1 = 1681.974450955533;
+    var Gg = 3.999843853973347;
+    var Q1 = 0.7071752369554196;
+    var K = Math.tan(Math.PI * f1 / rate);
+    var Vh = Math.pow(10, Gg / 20);
+    var Vb = Math.pow(Vh, 0.4996667741545416);
+    var a0 = 1 + K / Q1 + K * K;
+    var s1 = {
+      b0: (Vh + Vb * K / Q1 + K * K) / a0,
+      b1: 2 * (K * K - Vh) / a0,
+      b2: (Vh - Vb * K / Q1 + K * K) / a0,
+      a1: 2 * (K * K - 1) / a0,
+      a2: (1 - K / Q1 + K * K) / a0
+    };
+    // 第 2 级：高通（38.14 Hz）
+    var f2 = 38.13547087602444;
+    var Q2 = 0.5003270373238773;
+    var K2 = Math.tan(Math.PI * f2 / rate);
+    var den = 1 + K2 / Q2 + K2 * K2;
+    var s2 = {
+      b0: 1 / den,
+      b1: -2 / den,
+      b2: 1 / den,
+      a1: 2 * (K2 * K2 - 1) / den,
+      a2: (1 - K2 / Q2 + K2 * K2) / den
+    };
+    return [s1, s2];
+  }
+
+  function applyBiquad(d, c) {
+    var x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (var i = 0; i < d.length; i++) {
+      var x = d[i];
+      var y = c.b0 * x + c.b1 * x1 + c.b2 * x2 - c.a1 * y1 - c.a2 * y2;
+      x2 = x1; x1 = x;
+      y2 = y1; y1 = y;
+      d[i] = y;
+    }
+  }
+
+  /** 注意：会就地把 chans 改写成 K 加权后的信号。 */
+  function integratedLufs(chans, rate) {
+    var k = kWeightCoefs(rate);
+    for (var c = 0; c < chans.length; c++) {
+      applyBiquad(chans[c], k[0]);
+      applyBiquad(chans[c], k[1]);
+    }
+    var blockLen = Math.max(1, Math.round(0.4 * rate));
+    var step = Math.max(1, Math.round(0.1 * rate));
+    var n = chans[0].length;
+    if (n < blockLen) return -Infinity;
+
+    var zs = [];
+    var ls = [];
+    for (var st = 0; st + blockLen <= n; st += step) {
+      var sum = 0;
+      for (var ch = 0; ch < chans.length; ch++) {
+        var d = chans[ch];
+        var s = 0;
+        for (var i = st; i < st + blockLen; i++) s += d[i] * d[i];
+        sum += s / blockLen;
+      }
+      zs.push(sum);
+      ls.push(-0.691 + 10 * Math.log10(sum > 0 ? sum : 1e-12));
+    }
+
+    var acc = 0, cnt = 0, j;
+    for (j = 0; j < zs.length; j++) if (ls[j] > -70) { acc += zs[j]; cnt++; }
+    if (!cnt) return -Infinity;
+    var rel = -0.691 + 10 * Math.log10(acc / cnt) - 10;
+
+    var acc2 = 0, cnt2 = 0;
+    for (j = 0; j < zs.length; j++) {
+      if (ls[j] > -70 && ls[j] > rel) { acc2 += zs[j]; cnt2++; }
+    }
+    if (!cnt2) return -Infinity;
+    return -0.691 + 10 * Math.log10(acc2 / cnt2);
+  }
+
+  function analyze(buffer) {
+    var chans = [];
+    var peak = 0;
+    for (var c = 0; c < buffer.numberOfChannels; c++) {
+      chans.push(buffer.getChannelData(c));
+    }
+    for (c = 0; c < chans.length; c++) {
+      var d = chans[c];
+      for (var i = 0; i < d.length; i++) {
+        var v = d[i] < 0 ? -d[i] : d[i];
+        if (v > peak) peak = v;
+      }
+    }
+    return { lufs: integratedLufs(chans, buffer.sampleRate), peak: peak };
+  }
+
+  function trimBuffer(buffer, maxSec) {
+    if (buffer.duration <= maxSec) return buffer;
+    var len = Math.round(maxSec * buffer.sampleRate);
+    var out = AC.createBuffer(buffer.numberOfChannels, len, buffer.sampleRate);
+    for (var c = 0; c < buffer.numberOfChannels; c++) {
+      out.copyToChannel(buffer.getChannelData(c).subarray(0, len), c);
+    }
+    log("warn", "曲目超过 " + maxSec + "s，只测前 " + maxSec + "s");
+    return out;
+  }
+
+  /** 用与实时图**完全相同**的节点离线跑一遍 C 档，得到处理后的响度与峰值。 */
+  async function renderEnhanced(buffer) {
+    var ch = Math.min(2, buffer.numberOfChannels);
+    var off = new OfflineAudioContext(ch, buffer.length, buffer.sampleRate);
+    var src = off.createBufferSource();
+    src.buffer = buffer;
+    var p = PRESETS[S.preset];
+    var low = off.createBiquadFilter();
+    low.type = "lowshelf"; low.frequency.value = p.low[0]; low.gain.value = p.low[1];
+    var high = off.createBiquadFilter();
+    high.type = "highshelf"; high.frequency.value = p.high[0]; high.gain.value = p.high[1];
+    var comp = off.createDynamicsCompressor();
+    comp.threshold.value = COMP.threshold;
+    comp.knee.value = COMP.knee;
+    comp.ratio.value = COMP.ratio;
+    comp.attack.value = COMP.attack;
+    comp.release.value = COMP.release;
+    src.connect(low); low.connect(high); high.connect(comp); comp.connect(off.destination);
+    src.start(0);
+    var rendered = await off.startRendering();
+    return analyze(rendered);
+  }
+
+  /* ---------------- 测量缓存 ---------------- */
+
+  var CACHE_KEY = "xplayer:lab:lufs:v1";
+
+  function readCache() {
+    try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "{}"); } catch (e) { return {}; }
+  }
+  function writeCache(all) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(all)); } catch (e) { /* 配额满就跳过 */ }
+  }
+
+  function setMeasured(on, text) {
+    var pill = $("meas-pill");
+    pill.className = "pill" + (on ? " ok" : "");
+    pill.textContent = text || (on ? "已测量" : "未测量");
+  }
+
+  async function measure() {
+    var t = S.track;
+    if (!t) return;
+    if (S.measuring) return;
+    S.measuring = true;
+    S.data = null;
+    setMeasured(false, "测量中…");
+    applyGains();
+
+    var all = readCache();
+    var hit = all[t.url];
+    if (hit && isFinite(hit.lufs)) {
+      S.data = hit;
+      S.measuring = false;
+      setMeasured(true, "缓存命中");
+      log("ok", "命中缓存：原始 " + hit.lufs.toFixed(1) + " LUFS");
+      applyGains();
+      return;
+    }
+
+    try {
+      log("info", "读取 " + t.url + " …");
+      var res = await fetch(t.url);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      var ab = await res.arrayBuffer();
+      log("info", "解码中（" + Math.round(ab.byteLength / 1024) + " KB）…");
+      var buf = await AC.decodeAudioData(ab);
+      log("info", "解码完成 · " + buf.numberOfChannels + "ch · " +
+        Math.round(buf.sampleRate) + " Hz · " + buf.duration.toFixed(1) + "s");
+
+      var trimmed = trimBuffer(buf, MAX_MEASURE_SEC);
+      // 顺序不能反：C 的离线渲染要原始数据，B 的测量会就地覆盖它。
+      var eq = await renderEnhanced(trimmed);
+      var raw = analyze(trimmed);
+
+      S.data = { lufs: raw.lufs, peak: raw.peak, at: Date.now(), eq: {} };
+      S.data.eq[S.preset] = { lufs: eq.lufs, peak: eq.peak };
+      all[t.url] = S.data;
+      writeCache(all);
+
+      log("ok", "测量完成：原始 " + raw.lufs.toFixed(1) + " LUFS / 峰值 " +
+        (20 * Math.log10(raw.peak || 1e-9)).toFixed(1) + " dBFS");
+      log("ok", "C 档离线渲染：增强后 " + eq.lufs.toFixed(1) + " LUFS / 峰值 " +
+        (20 * Math.log10(eq.peak || 1e-9)).toFixed(1) + " dBFS");
+      setMeasured(true, "已测量");
+    } catch (e) {
+      log("err", "测量失败：" + ((e && e.message) || e) + " —— B/C 退回 0 dB 直通");
+      S.data = null;
+      setMeasured(false, "测量失败");
+    }
+
+    S.measuring = false;
+    applyGains();
+  }
+
+  /** 换预设后若要重测 C，重新取一次文件（内存不保留原始 PCM）。 */
+  async function ensureEqForPreset() {
+    if (!S.data || !S.track) return;
+    if (S.data.eq && S.data.eq[S.preset]) return;
+    log("info", "预设变更，重算 C 档响度…");
+    try {
+      var res = await fetch(S.track.url);
+      var buf = await AC.decodeAudioData(await res.arrayBuffer());
+      var eq = await renderEnhanced(trimBuffer(buf, MAX_MEASURE_SEC));
+      S.data.eq[S.preset] = { lufs: eq.lufs, peak: eq.peak };
+      var all = readCache();
+      all[S.track.url] = S.data;
+      writeCache(all);
+      log("ok", "C 档（" + PRESETS[S.preset].name + "）" + eq.lufs.toFixed(1) + " LUFS");
+    } catch (e) {
+      log("err", "重算失败：" + ((e && e.message) || e));
+    }
+    applyGains();
+  }
+
+  /* ---------------- 播放 ---------------- */
+
+  function loadTrack(t) {
+    S.track = t;
+    ensureEngine();
+    pauseAll();
+    ["A", "B", "C"].forEach(function (k) {
+      els[k].src = t.url;
+      els[k].load();
+    });
+    $("track-pill").className = "pill ok";
+    $("track-pill").textContent = t.name;
+    renderTracks();
+    updateProgress(0, 0);
+    log("info", "载入 " + t.name);
+    measure();
+  }
+
+  function pauseAll() {
+    ["A", "B", "C"].forEach(function (k) { try { els[k].pause(); } catch (e) {} });
+    S.playing = false;
+    $("btn-play").textContent = "播放";
+  }
+
+  function play() {
+    if (!S.track) { log("warn", "先选一首"); return; }
+    ensureEngine();
+    if (AC.state === "suspended") AC.resume();
+    var at = els.A.currentTime || 0;
+    ["A", "B", "C"].forEach(function (k) {
+      try { els[k].currentTime = at; } catch (e) {}
+      els[k].play().catch(function (e) { log("warn", k + " 播放被拒：" + e.message); });
+    });
+    S.playing = true;
+    $("btn-play").textContent = "暂停";
+    applySolo();
+    applyGains();
+    startWatch();
+    log("info", "播放开始");
+  }
+
+  function onEnded() {
+    if (!S.playing) return;
+    pauseAll();
+    log("info", "播放结束");
+  }
+
+  /** 三个元素同时放，定期校正漂移，保证切档时进度一致。 */
+  function startWatch() {
+    if (watchTimer) return;
+    watchTimer = setInterval(function () {
+      if (!S.playing) return;
+      var ref = els.A.currentTime || 0;
+      ["B", "C"].forEach(function (k) {
+        var diff = (els[k].currentTime || 0) - ref;
+        if (Math.abs(diff) > 0.12) {
+          try { els[k].currentTime = ref; } catch (e) {}
+        }
+      });
+    }, 1000);
+  }
+
+  /* ---------------- 界面 ---------------- */
+
+  function fmtTime(sec) {
+    if (!isFinite(sec) || sec < 0) sec = 0;
+    var m = Math.floor(sec / 60);
+    var s = Math.floor(sec % 60);
+    return m + ":" + String(s).padStart(2, "0");
+  }
+
+  function updateProgress(cur, dur) {
+    $("time").textContent = fmtTime(cur) + " / " + fmtTime(dur);
+    var seek = $("seek");
+    if (dur > 0) seek.value = String(Math.round((cur / dur) * 1000));
+  }
+
+  function renderTracks() {
+    var box = $("track-list");
+    box.innerHTML = "";
+    TRACKS.forEach(function (t) {
+      var row = document.createElement("div");
+      row.className = "item" + (S.track && S.track.id === t.id ? " is-on" : "");
+      row.innerHTML = '<span class="item-title">' + esc(t.name) + "</span>" +
+        '<span class="item-sub">' + esc(t.sub) + "</span>";
+      row.addEventListener("click", function () { loadTrack(t); renderSeg(); });
+      box.appendChild(row);
+    });
+  }
+
+  function slotKey(i) {
+    return S.blind ? S.map[i] : ["A", "B", "C"][i];
+  }
+
+  function slotText(i) {
+    if (!S.blind) return ["A 原声直出", "B 响度归一化", "C 增强 + 归一化"][i];
+    if (S.reveal) return "档位 " + (i + 1) + " → " + slotKey(i);
+    return "档位 " + (i + 1);
+  }
+
+  function renderSeg() {
+    var seg = $("seg");
+    seg.innerHTML = "";
+    for (var i = 0; i < 3; i++) {
+      (function (idx) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = slotText(idx);
+        if (slotKey(idx) === S.active) b.className = "is-on";
+        b.addEventListener("click", function () {
+          S.active = slotKey(idx);
+          applySolo();
+          renderSeg();
+          renderRows();
+        });
+        seg.appendChild(b);
+      })(i);
+    }
+  }
+
+  function rowDesc(key) {
+    if (key === "A") return "直出，无任何处理";
+    if (key === "B") return "仅响度归一化";
+    return "低架 + 高架 + 软压缩 + 归一化";
+  }
+
+  function renderRows() {
+    var box = $("rows");
+    box.innerHTML = "";
+    refs = {};
+    var d = S.data || {};
+    // 盲听未揭晓时，行标签与数字都要藏起来，否则增益一栏直接把答案说了
+    var masked = S.blind && !S.reveal;
+
+    for (var i = 0; i < 3; i++) {
+      var key = slotKey(i);
+      var lufs;
+      if (key === "C") {
+        lufs = d.eq && d.eq[S.preset] && isFinite(d.eq[S.preset].lufs) ? d.eq[S.preset].lufs : null;
+      } else {
+        lufs = isFinite(d.lufs) ? d.lufs : null;
+      }
+      var gain = key === "A" ? 0 : key === "B" ? S.gainB : S.gainC;
+      var label = masked
+        ? "档位 " + (i + 1)
+        : "<b>" + key + "</b> · " + esc(rowDesc(key));
+      var lufsTxt = masked || lufs === null ? "—" : lufs.toFixed(1) + " LUFS";
+      var gainTxt = masked ? "—"
+        : key === "A" ? "0.0 dB" : (gain >= 0 ? "+" : "") + gain.toFixed(1) + " dB";
+
+      var row = document.createElement("div");
+      row.className = "arow" + (S.active === key ? " is-on" : "");
+      row.innerHTML =
+        "<span>" + label + "</span>" +
+        '<span class="num">' + lufsTxt + "</span>" +
+        '<span class="num">' + gainTxt + "</span>" +
+        '<span class="row"><span class="meter" id="m-' + key + '"><i></i></span>' +
+        '<span class="num" id="p-' + key + '">' +
+        (key === "A" && !masked ? "未入图" : "—") + "</span></span>";
+      box.appendChild(row);
+
+      refs[key] = { meter: row.querySelector("#m-" + key), peak: row.querySelector("#p-" + key) };
+    }
+  }
+
+  function peakOf(ana) {
+    if (!ana) return -1;
+    if (!meterBuf[ana.fftSize]) meterBuf[ana.fftSize] = new Float32Array(ana.fftSize);
+    var buf = meterBuf[ana.fftSize];
+    ana.getFloatTimeDomainData(buf);
+    var p = 0;
+    for (var i = 0; i < buf.length; i++) {
+      var v = buf[i] < 0 ? -buf[i] : buf[i];
+      if (v > p) p = v;
+    }
+    return p;
+  }
+
+  function updateMeters() {
+    if (!refs) return;
+    var pairs = [
+      ["B", G ? G.anaB : null],
+      ["C", G ? G.anaC : null]
+    ];
+    for (var i = 0; i < pairs.length; i++) {
+      var key = pairs[i][0];
+      var r = refs[key];
+      if (!r || !r.meter) continue;
+      var peak = peakOf(pairs[i][1]);
+      if (peak < 0) continue;
+      var bar = r.meter.querySelector("i");
+      if (bar) bar.style.width = Math.min(100, peak * 100).toFixed(1) + "%";
+      var clip = peak > 0.999;
+      r.meter.className = "meter" + (clip ? " is-clip" : "");
+      r.peak.textContent = (peak > 0.0001 ? (20 * Math.log10(peak)).toFixed(1) + " dBFS" : "静音") +
+        (clip ? " 削波" : "");
+    }
+  }
+
+  function tick() {
+    rafId = requestAnimationFrame(tick);
+    if (!S.track) return;
+    if (S.playing) updateProgress(els.A.currentTime || 0, els.A.duration || 0);
+    updateMeters();
+  }
+
+  /* ---------------- 事件 ---------------- */
+
+  $("btn-play").addEventListener("click", function () {
+    if (S.playing) { pauseAll(); return; }
+    play();
+  });
+
+  $("seek").addEventListener("input", function () {
+    if (!S.track || !AC) return;
+    var dur = els.A.duration || 0;
+    if (!dur) return;
+    var t = (Number(this.value) / 1000) * dur;
+    ["A", "B", "C"].forEach(function (k) {
+      try { els[k].currentTime = t; } catch (e) {}
+    });
+    updateProgress(t, dur);
+  });
+
+  $("blind").addEventListener("change", function () {
+    S.blind = this.checked;
+    S.reveal = false;
+    $("btn-reveal").disabled = !S.blind;
+    if (S.blind) {
+      S.map = ["A", "B", "C"].sort(function () { return Math.random() - 0.5; });
+      log("info", "盲听开启：档位顺序已打乱");
+    }
+    renderSeg();
+    renderRows();
+  });
+
+  $("btn-reveal").addEventListener("click", function () {
+    S.reveal = true;
+    renderSeg();
+    renderRows();
+    log("info", "揭晓：" + S.map.join(" / "));
+  });
+
+  $("target").addEventListener("change", function () {
+    S.target = Number(this.value);
+    log("info", "目标响度改为 " + S.target + " LUFS");
+    applyGains();
+  });
+
+  $("preset").addEventListener("change", function () {
+    S.preset = this.value;
+    applyPreset();
+    log("info", "增强预设 → " + PRESETS[S.preset].name);
+    ensureEqForPreset();
+  });
+
+  $("file").addEventListener("change", function () {
+    var f = this.files && this.files[0];
+    if (!f) return;
+    var url = URL.createObjectURL(f);
+    loadTrack({ id: "local", name: f.name, sub: "本地文件", url: url });
+    renderSeg();
+  });
+
+  $("btn-reset").addEventListener("click", function () {
+    log("info", "清理 SW 缓存与注册…");
+    var p = Promise.resolve();
+    if (typeof caches !== "undefined") {
+      p = caches.keys().then(function (keys) {
+        return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+      });
+    }
+    p.then(function () {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        return navigator.serviceWorker.getRegistrations().then(function (rs) {
+          return Promise.all(rs.map(function (r) { return r.unregister(); }));
+        });
+      }
+    }).then(function () {
+      try { localStorage.removeItem(CACHE_KEY); } catch (e) {}
+      location.reload();
+    }).catch(function () { location.reload(); });
+  });
+
+  document.addEventListener("keydown", function (ev) {
+    if (ev.target && /^(INPUT|SELECT|TEXTAREA)$/.test(ev.target.tagName)) return;
+    if (ev.key === "1" || ev.key === "2" || ev.key === "3") {
+      var i = Number(ev.key) - 1;
+      S.active = slotKey(i);
+      applySolo();
+      renderSeg();
+      renderRows();
+    } else if (ev.key === " ") {
+      ev.preventDefault();
+      if (S.playing) pauseAll(); else play();
+    } else if (ev.key === "r" || ev.key === "R") {
+      if (S.blind) { S.reveal = true; renderSeg(); }
+    }
+  });
+
+  /* ---------------- 启动 ---------------- */
+
+  renderTracks();
+  renderSeg();
+  renderRows();
+  applyPreset();
+  rafId = requestAnimationFrame(tick);
+  log("info", "实验台就绪：选一首 → 播放 → 用 1/2/3 切档（空格暂停，R 揭晓）");
+})();
+</script>
+</body>
+</html>
