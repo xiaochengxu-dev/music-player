@@ -24,14 +24,14 @@
 |---|---|
 | `web/manifest.webmanifest` | PWA 清单 + `x_shell` 权限声明（壳安装时读的就是它） |
 | `web/sw.js` | Service Worker：应用壳预缓存 + 导航缓存优先（4s 后台更新）+ 静态资源 SWR |
-| `web/js/pwa.js` | 注册 SW、build-id 轮询、安装提示、更新提示、离线角标（`index.html` 与 `mini.html` 都引） |
+| `web/js/pwa.js` | 注册 SW、build-id 轮询、安装提示、更新提示、离线角标（只有 `index.html` 一个文档；迷你视图同属它） |
 | `web/js/sw-register.js` | 只注册 SW（幂等、不轮询、不刷新）：给 `overlay.html` / `host-check.html` 这类伴生窗口用，谁先打开谁把 SW 装上 |
 | `web/js/host.js` | 宿主适配层：XShell 能力桥 / 浏览器 File System Access 双实现 |
 | `web/host-check.html` | XShell 接入自检页：环境、能力、目录、播放、通知、事件、错误码 |
 | `web/offline.html` | 离线兜底页（网络恢复自动重载） |
 | `web/icons/*` + `tools/gen_icons.py` | 192/512/maskable/apple-touch 图标，由同一份几何生成 |
 | `tools/serve.py` + `tools/serve.ps1` | 本地静态服务（正确 MIME、SW 不缓存） |
-| `web/index.html` / `mini.html` / `overlay.html` / `host-check.html` | 补 manifest / theme-color / apple 元信息；主页面与迷你窗接 `host.js` + `pwa.js`；浮层与自检页只接 `sw-register.js`（SW 按 origin 注册一次，所有同源页面共用） |
+| `web/index.html` / `overlay.html` / `host-check.html` | 补 manifest / theme-color / apple 元信息；主文档（含迷你视图）接 `host.js` + `pwa.js`；浮层与自检页只接 `sw-register.js`（SW 按 origin 注册一次，所有同源页面共用） |
 | `web/js/app.js` · `web/css/app.css` | 设置页新增「运行环境」卡片（宿主 / 能力 / 安装 / 自检入口） |
 
 ---
@@ -43,7 +43,7 @@
 - `start_url` / `scope` / `id` 都写成相对路径（`./index.html`、`./`、`./`）：
   既能部署在站点根，也能部署在任意子路径；XShell 按 manifest URL 解析 `start_url`，同源校验同样通过。
 - `display: standalone` + `theme_color/background_color = #0B0C0E`：安装后启动不白闪，和深色 UI 一致。
-- `shortcuts`：全部歌曲 / 迷你播放器 / 桌面歌词，长按图标可直达（对应 `index.html#/songs`、`mini.html`、`overlay.html`）。
+- `shortcuts`：全部歌曲 / 迷你播放器 / 桌面歌词，长按图标可直达（对应 `index.html#/songs`、`index.html?view=mini`、`overlay.html`）。
 - `icons`：192 PNG、512 PNG、512 maskable、SVG。PNG 由 `tools/gen_icons.py` 用 Pillow 从同一份 24 格几何生成，
   与 `index.html` 里的 favicon 完全同源——改设计只改脚本，不手修像素。
 - `x_shell`：`min_shell_version` + `permissions`（见 §3.2）。
@@ -82,7 +82,7 @@ marktext 的版本识别依赖 Next 构建号（Vercel 注释 / Cloudflare 资�
 - 注册日志可见 `GET /sw.js`，随后应用壳 21 个资源全部预缓存成功；
 - 杀掉本地服务后 `reload`：2.1s 内由 SW 返回完整界面（截图 `docs/images/pwa-offline.png`）；
 - `host-check.html` 显示「Service Worker 已接管（离线可用）」；
-- `mini.html` / `overlay.html` 原样渲染（只加了 head 元信息）；
+- `overlay.html` 原样渲染（只加了 head 元信息）；
 - manifest 是合法 JSON、4 个图标齐全（见 §4）。
 
 ### 2.6 真实播放：`js/library.js`（File API 版）
@@ -111,7 +111,7 @@ marktext 的版本识别依赖 Next 构建号（Vercel 注释 / Cloudflare 资�
 
 - `localStorage["xplayer.startupMode"]`：`last`（**默认**，壳与浏览器同一口径：上次停在哪个界面就开哪个）/ `mini` / `main`；
 - `localStorage["xplayer.lastMode"]`：由两个页面各自写入；
-- `index.html` 的 head 里有一小段内联脚本：命中「mini」就直接 `location.replace("mini.html?win=1")`。
+- `index.html` 的 head 里有一小段内联脚本：命中「mini」就只写 `html[data-view="mini"]`（不换页，`<audio>` 不会销毁）。
   **壳里也是同一个窗口换页面**（迷你播放器 = 应用窗口本身），不再另开小窗 + 最小化主窗；
 - 迷你界面里的「完整界面」按钮带 `?view=main`，防止被启动偏好再次弹回迷你。
 
@@ -254,26 +254,28 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 
 浏览器安装仍要求 HTTPS（localhost 例外）；离线能力由站内 SW 承担——壳不落地资源（XShell 已知限制）。
 
-### 3.10 迷你播放器（= 应用主窗口，不是第二个窗口）
+### 3.10 迷你播放器（单文档多视图，不是第二个页面）
 
-- 启动界面默认「记住上次」（壳与浏览器同一口径）：上次停在迷你时，主窗加载 `index.html` 就由 head 脚本直接 `location.replace("mini.html?win=1")`，
-  **一个窗口、一个 WebView**——不再用 `win.create` 开小窗再最小化主窗（那样会多一份渲染进程，
-  且浮层里既拖不动、也不能再建浮层窗口）；
-- 侧栏小窗图标 = 同一个窗口切回迷你档位：`win.chrome set_size(360×560)` → 跳 `mini.html?win=1`；
-  「完整界面」反向：`set_size(完整尺寸)` → 跳 `index.html?view=main`；
+- **迷你 = 同一个文档里的第二个视图**：`<html data-view="main|mini">` + `#mini-view`（DOM 常驻 `index.html`）。
+  以前是 `location.replace("mini.html")` 换页，换页会销毁 `<audio>` ⇒ 切档必断播；现在切视图只切显示，
+  同一个 `<audio>` 继续放，进度连续（`test/view-switch-smoke.html` 断言 `currentTime` 连续、元素同一性）；
+- 启动界面默认「记住上次」（壳与浏览器同一口径）：head 内联脚本只写 `data-view` 与 `xplayer.lastMode`，
+  **不发第二次导航**；深链用 `index.html?view=mini` / `?view=main`；
+  迷你 DOM 由 `mini.js` 首次进入时 `XPlayerMiniView.init()`（幂等），隐藏时停可视化 rAF；
+- 侧栏小窗图标 = `setView("mini")` + `win.chrome set_size(360×560)`；「完整界面」反向：
+  `setMainSize(完整尺寸)` + `setView("main")`；迷你标题栏的齿轮 = 直接回完整界面并进 `#/settings`；
 - **列表 = 整窗展开/收缩**：`win.chrome set_size { width, height, anchor:"east" }` 把窗口整体拉到
   800×560，再点收起回 360×560。宽高是逻辑像素；`anchor:"east"` 表示右边缘不动、窗口往左长——
   页面拿不到原生窗口边框宽度，自己算 x 会每切一次漂几个像素。壳改完还会把窗口夹进当前显示器，
   并把尺寸写回 `window_prefs`，下次开窗直接是上次的大小；
 - 老壳不认尺寸时空：`mini.css` 用 `@media (max-width: 799px)` 把列表改成覆盖式抽屉，仍然可用，不会「挤一块」；
 - 拖拽 / 边缘改尺寸 / 最小化直接走 `win.chrome`（`start_drag` / `start_resize` / `hide_to_tray`），
-  和完整界面同一套原生手感；
-- 桌面歌词浮层现在由**主窗口**创建（迷你播放器就是主窗），`ev.publish` 的状态也由它推；
+  和完整界面同一套原生手感（`#resize-frame` 两视图共用一份，绑定只有一处）；
+- 桌面歌词浮层仍由主窗口创建（迷你视图就是主窗），`ev.publish` 的状态也由它推；
   播放器只在存在浮层时广播（用 `win.list` 维护计数），避免空转撞壳的 30 次/秒限流；
-- **运行时与大界面同一套**：`mini.html` 也引 `sources.js` / `cache.js` / `plugins.js`（顺序 host → sources → cache → plugins）。
-  迷你播放器就是主窗口，在线曲目的解析和 `<audio>` 播放都在这一页里跑，缺了这层 `mock.js` 的
-  `resolveOnline` 只能报「当前环境没有在线音源运行时」（试听点不动），入库/试听缓存也不会命中。
-  `tools/check-ui-hooks.js` 里有对应门禁：迷你页必须装配这三个脚本，且顺序不能乱。
+- **运行时/引擎/快捷键都只有一份**：`index.html` 是唯一装配 `mock.js` 的文档；`sources.js` / `cache.js` /
+  `plugins.js` / `lyric.js` 天然同时服务两个视图，不再有「某页少装一个脚本就废一个功能」这类差异。
+  `tools/check-ui-hooks.js` 守着：只有一个播放引擎、运行时装配顺序、视图契约、`mini.css` 全局选择器必须作用域化。
 
 ### 3.11 桌面歌词浮层（win.create + ev.publish）
 
@@ -299,7 +301,7 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 
 - [x] `https://music-player.xiaozhai.dev/` → 200（`Cache-Control: no-cache`，单条 `X-Robots-Tag`）；
 - [x] `/manifest.webmanifest` → 200 + `application/manifest+json` + `no-cache`；`/sw.js` → 200 + `no-cache`；
-- [x] `/mini.html` / `/overlay.html` / `/host-check.html` / 图标 / CSS 全部 200；未知路径 404；
+- [x] `/overlay.html` / `/host-check.html` / 图标 / CSS 全部 200；未知路径 404；
 - [x] 线上 SW 预缓存实证：router access log 中 `/sw.js` 之后跟随 20 个应用壳资源（referer 为该站 sw.js），随后 304 复用；
 - [x] 真实浏览器打开线上站：`host-check.html` 显示「Service Worker 已接管（离线可用）」；
 - [ ] 真实 Chrome/Edge 点「安装」→ 开始菜单出现音匣（headless 无法验证安装弹条，需手工点一次）。
@@ -313,7 +315,7 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 
 - [x] `sw.js` 注册成功，应用壳 20 个资源预缓存；
 - [x] 断网 reload 仍完整渲染（2.1s 内，来自缓存）；
-- [x] `mini.html` / `overlay.html` / `host-check.html` 均正常打开与离线可用；
+- [x] `overlay.html` / `host-check.html` 均正常打开与离线可用；迷你视图（`index.html?view=mini`）同样离线可用；
 - [x] manifest 合法 JSON，192/512/maskable/SVG 四个图标可生成；
 - [x] 设置页「运行环境」正确识别浏览器环境并显示 5 项能力缺失；
 - [x] 本地曲库自检：合成 WAV → 载入 → 真实 `<audio>` 取得 duration 并驱动播放状态；

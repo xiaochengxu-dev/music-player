@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>视图切换自检 — 音匣</title>
+  <style>
+    body { font: 13px/1.7 ui-monospace, monospace; background: #101114; color: #ddd; padding: 16px; }
+    h1 { font: 600 15px/1.4 sans-serif; margin: 0 0 12px; }
+    button { font: inherit; padding: 6px 14px; margin: 0 0 12px; }
+    table { border-collapse: collapse; width: 100%; max-width: 980px; }
+    td { border-bottom: 1px solid #26282d; padding: 4px 8px; vertical-align: top; }
+    td.r { width: 54px; font-weight: 700; }
+    .ok { color: #57d38c; } .bad { color: #ff6b6b; } .skip { color: #d9b45c; }
+    iframe { width: 900px; height: 520px; border: 1px solid #2c2f36; margin-top: 12px; background: #000; }
+  </style>
+</head>
+<body>
+<h1>单文档多视图 · 自检（同源 iframe 驱动 web/index.html）</h1>
+<p>用法：仓库根目录起静态服务（<code>python -m http.server 8790</code>）→ 打开
+  <code>http://127.0.0.1:8790/test/view-switch-smoke.html</code> → 点「开始自检」。</p>
+<button id="run" type="button">开始自检</button>
+<table id="out"><tbody></tbody></table>
+<iframe id="app" src="../web/index.html?view=main"></iframe>
+
+<script>
+(function () {
+  "use strict";
+  var rows = [];
+  function row(id, name, verdict, detail) {
+    rows.push({ id: id, name: name, verdict: verdict, detail: detail || "" });
+    paint();
+  }
+  function paint() {
+    var tb = document.querySelector("#out tbody");
+    tb.innerHTML = rows.map(function (r) {
+      var cls = r.verdict === "PASS" ? "ok" : r.verdict === "SKIP" ? "skip" : "bad";
+      return '<tr><td class="' + cls + '">' + r.verdict + '</td><td class="r">' + r.id +
+        '</td><td>' + r.name + '<br><span style="color:#8b8f98">' + r.detail + "</span></td></tr>";
+    }).join("");
+    var fails = rows.filter(function (r) { return r.verdict === "FAIL"; }).length;
+    document.title = fails ? "done-FAIL" : "done-PASS";
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function until(fn, timeoutMs) {
+    var t0 = Date.now();
+    return new Promise(function (resolve, reject) {
+      (function tick() {
+        var v = null;
+        try { v = fn(); } catch (e) { v = null; }
+        if (v) return resolve(v);
+        if (Date.now() - t0 > timeoutMs) return reject(new Error("timeout"));
+        setTimeout(tick, 100);
+      })();
+    });
+  }
+
+  var PREVIEW = "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/4d/4c/51/4d4c5155-bd12-62f1-a61c-79078ae8f4e3/mzaf_7385021792653393314.plus.aac.p.m4a";
+  var TRACK = {
+    id: "itunes:1580906465", source: "itunes", sourceName: "iTunes 试听", sourceId: "1580906465",
+    title: "Good-bye My Loneliness", artist: "ZARD", album: "自检专辑", durationMs: 30000, previewOnly: true
+  };
+
+  var frame = document.getElementById("app");
+
+  function w() { return frame.contentWindow; }
+  function doc() { return frame.contentDocument; }
+
+  document.getElementById("run").addEventListener("click", function () {
+    rows = [];
+    paint();
+    var href0 = w().location.href;
+
+    until(function () { return w().XPlayerPlayer && w().XPlayerApp && doc().getElementById("audio-slot"); }, 8000)
+      .then(function () { return sleep(700); })
+      .then(function () {
+        // 注入一个只返回真实试听地址的音源（浏览器里插件拿不到主机授权）
+        w().XPlayerSources.define({
+          id: "itunes", name: "iTunes 试听", capabilities: ["search", "resolve"],
+          create: function () {
+            return { resolve: function () { return Promise.resolve({ url: PREVIEW, mime: "audio/mp4" }); } };
+          }
+        });
+        w().XPlayerLibrary.addTracks([TRACK]);
+        // 统计 start() 实际执行次数：重复初始化会让快捷键/监听器翻倍
+        var origInit = w().XPlayerMiniView.init;
+        var initCalls = 0;
+        var realStarts = 0;
+        w().XPlayerMiniView.init = function () {
+          var before = w().XPlayerMiniView.isReady();
+          initCalls++;
+          var out = origInit.apply(w().XPlayerMiniView, arguments);
+          if (!before && w().XPlayerMiniView.isReady()) realStarts++;
+          return out;
+        };
+        w().__xplayerInitStats = function () { return { initCalls: initCalls, realStarts: realStarts }; };
+
+        // S3 初始视图
+        row("S3", "启动视图 = main（app-shell 可见，迷你视图隐藏）",
+          doc().documentElement.getAttribute("data-view") === "main" &&
+          doc().querySelector(".app-shell").offsetParent !== null &&
+          doc().getElementById("mini-view").hidden ? "PASS" : "FAIL",
+          "data-view=" + doc().documentElement.getAttribute("data-view"));
+
+        w().XPlayerPlayer.playTrack(TRACK.id, [TRACK.id]);
+        return sleep(3000);
+      })
+      .then(function () {
+        var a = doc().getElementById("audio-slot");
+        var t1 = a.currentTime;
+        var ref1 = a;
+        var src1 = a.getAttribute("src") || "";
+
+        // S1/S2：切到迷你，audio 不许被重建
+        w().XPlayerApp.setView("mini");
+        return sleep(800).then(function () {
+          var a2 = doc().getElementById("audio-slot");
+          row("S1", "切到迷你视图：<audio> 元素没被重建", a2 === ref1 ? "PASS" : "FAIL",
+            "same=" + (a2 === ref1));
+          var t2 = a2.currentTime;
+          if (t1 > 0.2) {
+            row("S2", "切视图后播放继续（currentTime 单调不减）", t2 >= t1 ? "PASS" : "FAIL",
+              t1.toFixed(2) + "s → " + t2.toFixed(2) + "s");
+          } else {
+            var st = w().XPlayerPlayer.getState();
+            row("S2", "切视图后播放态保持（本环境无音频解码时退化为状态断言）",
+              st.status === "playing" && (a2.getAttribute("src") || "") === src1 ? "PASS" : "FAIL",
+              "currentTime " + t1.toFixed(2) + " → " + t2.toFixed(2) + " / status=" + st.status);
+          }
+          row("S3", "迷你视图可见、完整界面隐藏",
+            doc().documentElement.getAttribute("data-view") === "mini" &&
+            doc().querySelector(".app-shell").offsetParent === null &&
+            !doc().getElementById("mini-view").hidden ? "PASS" : "FAIL",
+            "data-view=" + doc().documentElement.getAttribute("data-view"));
+          row("S4", "迷你视图只真正初始化一次",
+            w().__xplayerInitStats().realStarts === 1 ? "PASS" : "FAIL",
+            "init 调用 " + w().__xplayerInitStats().initCalls + " 次 / start 实跑 " + w().__xplayerInitStats().realStarts + " 次");
+
+          // S5：迷你视图里按 L 只切列表；完整界面的 L（页内歌词预览）不许被触发
+          var modeBefore = doc().documentElement.getAttribute("data-mode");
+          doc().dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));
+          var modeAfter = doc().documentElement.getAttribute("data-mode");
+          row("S5", "迷你快捷键只作用于迷你（L 切列表）",
+            modeBefore !== modeAfter ? "PASS" : "FAIL",
+            "data-mode " + modeBefore + " → " + modeAfter);
+
+          // S9：队列行内动作（上移/下移/移出）与清空按钮都在
+          var acts = doc().querySelectorAll(".mlist-row .mlist-act").length;
+          row("S9", "迷你队列支持行内上移/下移/移出 + 清空",
+            acts > 0 && !!doc().getElementById("mlist-clear") ? "PASS" : "FAIL",
+            "act 按钮 " + acts + " 个 / clear=" + !!doc().getElementById("mlist-clear"));
+
+          // S6：歌词 provider 端到端（浮层 payload 走 UI 注册的歌词源）
+          return new Promise(function (resolve) {
+            var got = null;
+            var ch = null;
+            try {
+              ch = new BroadcastChannel("xplayer-sync");
+              ch.onmessage = function (ev) {
+                if (ev.data && ev.data.type === "player-state" && ev.data.lyric) got = ev.data.lyric;
+              };
+            } catch (e) { /* 不支持就跳过 */ }
+            w().__xplayerRemoteWindows = 1;
+            w().XPlayerPlayer.setLyricProvider(function () {
+              return { lines: [{ t: 0, text: "自检歌词" }], synced: true, offsetMs: 0, hasWordLevel: false };
+            });
+            if (typeof w().__xplayerPushState === "function") w().__xplayerPushState();
+            setTimeout(function () {
+              try { if (ch) ch.close(); } catch (e) {}
+              if (!ch) return resolve(row("S6", "歌词 provider 注入浮层 payload", "SKIP", "BroadcastChannel 不可用"));
+              var ok = !!(got && got.lines && got.lines.length && got.lines[0].text === "自检歌词");
+              row("S6", "歌词 provider 注入浮层 payload", ok ? "PASS" : "FAIL",
+                "lyric=" + (got ? JSON.stringify(got.lines && got.lines[0]) : "null"));
+              resolve();
+            }, 600);
+          });
+        });
+      })
+      .then(function () {
+        // S7：切回完整界面，不改 URL、不重建 audio
+        var ref = doc().getElementById("audio-slot");
+        w().XPlayerApp.setView("main");
+        return sleep(500).then(function () {
+          row("S7", "切回完整界面：不改 URL / 不重建 audio",
+            w().location.href === href0 && doc().getElementById("audio-slot") === ref &&
+            doc().documentElement.getAttribute("data-view") === "main" ? "PASS" : "FAIL",
+            "href=" + (w().location.href === href0) + " sameAudio=" + (doc().getElementById("audio-slot") === ref));
+          row("S8", "完整界面里迷你快捷键已失效（无双重绑定）",
+            (function () {
+              var before = doc().documentElement.getAttribute("data-mode");
+              doc().dispatchEvent(new KeyboardEvent("keydown", { key: "l", bubbles: true }));
+              return doc().documentElement.getAttribute("data-mode") === before;
+            })() ? "PASS" : "FAIL", "data-mode 未被改动");
+
+          // S10：迷你档位的「设置」出口 = 回完整界面 + 直达设置页
+          w().XPlayerApp.setView("mini");
+          return sleep(300).then(function () {
+            var btn = doc().getElementById("btn-settings");
+            if (!btn) return row("S10", "迷你档位有设置出口", "FAIL", "找不到 #btn-settings");
+            btn.click();
+            return sleep(500).then(function () {
+              var okMain = doc().documentElement.getAttribute("data-view") === "main";
+              var okRoute = w().location.hash === "#/settings";
+              row("S10", "迷你「设置」= 回完整界面 + 直达 #/settings", okMain && okRoute ? "PASS" : "FAIL",
+                "data-view=" + doc().documentElement.getAttribute("data-view") + " hash=" + w().location.hash);
+            });
+          });
+        });
+      })
+      .catch(function (e) {
+        row("ERR", "自检执行异常", "FAIL", String((e && e.message) || e));
+      });
+  });
+})();
+</script>
+</body>
+</html>

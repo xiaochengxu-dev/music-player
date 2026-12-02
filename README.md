@@ -90,9 +90,8 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 
 两个补充（2026-12-01）：
 
-- **迷你窗也装配 PWA**：壳里默认启动的是 `mini.html`（`index.html` 在 `<head>` 里就 `location.replace` 走了，
-  页面脚本一个都没执行），以前 mini 页不加载 `pwa.js`，只从迷你窗启动的新装机**根本没有 Service Worker**，
-  也没有 build-id 轮询。现在 `mini.html` 末尾引 `pwa.js`，`mini.css` 补了提示条/离线角标样式。
+- **迷你视图也装配 PWA**：壳里默认启动就是 `index.html`（head 脚本只写 `data-view`，不再换页），
+  `pwa.js` 一定跑；`mini.css` 里还有提示条/离线角标样式。
 - **播放中不自动刷新**：自动刷新会销毁 `<audio>`（用户自己文件夹里的曲目要重扫），所以检测到正在播放时
   只弹提示、等 `pause` / `ended` 再刷；点「稍后」连这个等待也取消。
 
@@ -131,17 +130,20 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 - **记住上次**（默认）：上次停在完整界面 / 迷你播放器，下次开哪个；
 - **完整界面** / **迷你播放器**：固定一个（迷你界面里点「完整界面」可切回来，不会来回跳）。
 
-## 迷你播放器窗（XShell v0.2）
+## 迷你播放器（单文档多视图）
 
-- 迷你播放器就是**应用主窗口本身**，不是第二个窗口：顶栏小窗图标 / 设置 → 播放 → **迷你播放器窗 → 打开**
-  会把同一个窗口缩到迷你档位（360×560），再跳 `mini.html?win=1`；
-- 迷你界面里点「列表」= 整窗加宽到 800×560，再点收起缩回 360×560；点「完整界面」= 撑开大窗口后跳回 `index.html?view=main`；
+- 迷你播放器**不是一个单独页面**，而是同一个文档里的第二个视图（`html[data-view="mini"]`）：
+  顶栏小窗图标 / 设置 → 播放 → **迷你播放器窗 → 打开** 会把窗口缩到迷你档位（360×560）并切视图，
+  **不换页、不销毁 `<audio>`** ⇒ 切档播放不中断、进度接着走；
+- 迷你界面点「列表」= 整窗加宽到 800×560，再点收起缩回 360×560；
+  「完整界面」（或标题栏的齿轮图标=直达设置）就切回主视图，窗口恢复上次大小；
+- 迷你队列支持行内 **上移 / 下移 / 移出**，表头垃圾桶 = 清空（保留当前曲）；
 - 拖拽 / 边缘改尺寸 / 最小化走 `win.chrome`（`start_drag` / `start_resize` / `hide_to_tray`），和完整界面同一套原生手感；
   老壳不认尺寸时列表退化成覆盖式抽屉，仍然可用；
-- 启动时打开 = **记住上次**（默认，壳与浏览器同一口径）：上次停在迷你，下次同一个窗口直出迷你页；上次停在完整界面就还是完整界面；
-- 迷你页装配的是**和大界面同一套运行时**（`sources.js` / `cache.js` / `plugins.js`，顺序 host → sources → cache → plugins）：
-  迷你播放器就是主窗口、在线曲目的解析与 `<audio>` 播放都在这一页里跑，少了这层 `mock.js` 只能弹
-  「当前环境没有在线音源运行时」；入库/试听缓存也随之在迷你窗生效（`tools/check-ui-hooks.js` 守着装配与顺序）。
+- 启动时打开 = **记住上次**（默认，壳与浏览器同一口径）：上次停在迷你，下次同一个窗口首帧就是迷你视图
+  （`index.html` 的 head 脚本只写 `data-view`，不再 `location.replace`）；深链用 `index.html?view=mini` / `?view=main`；
+- 两视图共用同一套运行时与同一个播放引擎：在线试听、入库/试听缓存、插件、歌词、快捷键表都只有一份；
+  `tools/check-ui-hooks.js` 守着「只有一个播放引擎 / 运行时装配顺序 / 视图契约 / 样式作用域」。
 
 ## 桌面歌词（XShell v0.2）
 
@@ -168,7 +170,7 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 
 | 页面 | 脚本 | 做什么 |
 |---|---|---|
-| `index.html` / `mini.html` | `js/pwa.js` | 注册 SW + build-id 轮询 + 安装/更新提示 + 离线角标（长期驻留的主界面） |
+| `index.html` | `js/pwa.js` | 注册 SW + build-id 轮询 + 安装/更新提示 + 离线角标（长期驻留的主界面；迷你视图同属这个文档） |
 | `overlay.html` / `host-check.html` | `js/sw-register.js` | 只注册 SW（幂等、不轮询、不刷新自己）：它们是伴生窗口，**谁先打开谁把 SW 装上**；不弹更新提示，避免把歌词浮层/自检页刷掉 |
 | `offline.html` | 内联脚本 | 纯兜底页，不注册 |
 
@@ -200,13 +202,19 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 
 ```
 web/
-  index.html  mini.html  overlay.html  host-check.html
+  index.html             唯一文档：完整界面 + 迷你视图（html[data-view] 切换，不换页）
+  overlay.html           桌面歌词浮层
+  host-check.html / source-check.html / plugin-check.html   自检与诊断页
   manifest.webmanifest   PWA 清单 + x_shell 权限声明
   sw.js                  Service Worker（应用壳预缓存 / 导航缓存优先+后台更新 / 静态 SWR）
   offline.html           离线兜底页
-  js/  app.js  mock.js  mini.js  host.js  pwa.js
-  css/ tokens.css  app.css  mini.css
+  js/  app.js  mini.js  mock.js  host.js  sources.js  cache.js  plugins.js  lyric.js  library.js  prefs.js  ui.js  pwa.js
+  css/ tokens.css  ui.css  app.css  mini.css
   icons/                 icon.svg + 192/512/maskable/apple-touch PNG
+test/
+  view-switch-smoke.html 视图切换自检（同源 iframe 驱动 index.html，断言切视图不重建 audio）
+  plugin-harness.html / fixtures/  插件加载器冒烟夹具
+  lab-audio.html         听感对照实验台（开发用，不进发布面）
 tools/
   serve.py  serve.ps1        本地静态服务
   gen_icons.py               生成 PWA 图标（需要 Pillow）

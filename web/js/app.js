@@ -288,9 +288,9 @@
     miniOverlayOpen: false,
     queueOpen: false,
     preferences: {
-      gapless: true,
+      /* 「无缝播放 / 淡入淡出」两个开关已摘掉：引擎从来没实现它们，留着等于骗人。
+       * 真做无缝要预载下一首（P2 后续），届时再加回一个"预载下一首"开关。 */
       normalize: false,
-      fade: true,
       desktopLyric: true,
       overlayFontSize: 36,
       overlayStyle: "two-line",
@@ -4201,9 +4201,7 @@
       '<option value="main">完整界面</option>' +
       '<option value="mini">迷你播放器</option>' +
       "</select></div>" +
-      toggleRow("无缝播放", "在曲目之间消除间隙", "gapless") +
       toggleRow("音量归一化", normDesc, "normalize") +
-      toggleRow("淡入淡出", "切歌时平滑过渡", "fade") +
       toggleRow("下载后加入「下载」歌单", "下载成功的曲目自动收进同名歌单；不想要就关掉", "downloadPlaylist") +
       "</section>" +
 
@@ -4856,25 +4854,71 @@
     return !!(window.__XSHELL__ && typeof window.__XSHELL__.call === "function");
   }
 
+  /* ---------- 视图切换（单文档多视图） ----------
+   * 迷你播放器不再是第二个页面：同一个文档里换布局。
+   * 这样 <audio> 不会随换页销毁 → 切档不断播；运行时/快捷键/状态也只有一份。
+   */
+  function currentView() {
+    return document.documentElement.getAttribute("data-view") === "mini" ? "mini" : "main";
+  }
+
+  function isMiniView() {
+    return currentView() === "mini";
+  }
+
+  /** 壳里改窗口尺寸；浏览器里不动窗口。 */
+  function syncWindowForView(view) {
+    var host = window.XPlayerHost;
+    if (!(isShellMainWindow() && host && typeof host.setMainSize === "function" && host.has("win.chrome"))) {
+      return Promise.resolve(false);
+    }
+    var size = view === "mini" ? miniWindowSize() : mainWindowSize();
+    return host
+      .setMainSize(size.w, size.h, view === "mini" ? "east" : null)
+      .catch(function () { return false; });
+  }
+
   /**
-   * 切到迷你播放器：壳里就是同一个窗口换页面（先把窗口缩到迷你档位，再跳）；
-   * 浏览器里维持原来的独立小窗。
+   * 唯一视图入口：切 html[data-view]、按需初始化迷你视图、落 lastMode。
+   * 不导航、不重建 <audio>——这就是"切档不断播"的实现。
+   */
+  function setView(view, opts) {
+    view = view === "mini" ? "mini" : "main";
+    var changed = currentView() !== view;
+    var html = document.documentElement;
+    var miniRoot = document.getElementById("mini-view");
+
+    html.setAttribute("data-view", view);
+    if (miniRoot) miniRoot.hidden = view !== "mini";
+    // 壳里迷你视图铺满窗口（= 应用窗口本身）；浏览器预览保持固定尺寸 + 原型档位台
+    document.body.classList.toggle("is-bare", view === "mini" && isShellMainWindow());
+
+    try { localStorage.setItem("xplayer.lastMode", view); } catch (e) { /* 隐私模式忽略 */ }
+
+    if (view === "mini") {
+      if (window.XPlayerMiniView) {
+        window.XPlayerMiniView.init();
+        window.XPlayerMiniView.show();
+      }
+    } else {
+      if (window.XPlayerMiniView) window.XPlayerMiniView.hide();
+      // 隐藏期间尺寸/虚拟列表都测不准，回完整界面后重渲染当前路由
+      if (changed) renderCurrentView();
+    }
+
+    if (!opts || opts.syncSize !== false) syncWindowForView(view);
+    return view;
+  }
+
+  /**
+   * 切到迷你播放器：先把窗口缩到迷你档位（壳里），再切视图。
+   * 以前这里是 location.href = "mini.html"——换页会销毁 <audio>，播放必断。
    */
   function openMiniWindow() {
-    var host = window.XPlayerHost;
-    if (isShellMainWindow() && host && typeof host.setMainSize === "function" && host.has("win.chrome")) {
-      var mini = miniWindowSize();
-      saveMainWindowSize(window.innerWidth, window.innerHeight);
-      return host.setMainSize(mini.w, mini.h, "east")
-        .catch(function () { /* 老壳不改尺寸：页面照样切过去 */ })
-        .then(function () {
-          location.href = "mini.html?win=1";
-          return true;
-        });
-    }
-    var m0 = miniWindowSize();
-    window.open("mini.html?win=1", "xplayer-mini", "width=" + m0.w + ",height=" + m0.h + ",menubar=no,toolbar=no,location=no,status=no,resizable=yes");
-    return Promise.resolve(false);
+    saveMainWindowSize(window.innerWidth, window.innerHeight); // w<700 时内部会跳过，小窗不回写
+    return syncWindowForView("mini")
+      .then(function () { setView("mini", { syncSize: false }); return true; })
+      .catch(function () { setView("mini", { syncSize: false }); return true; });
   }
 
   /* ---------- 桌面歌词浮层（win.create + ev.publish） ---------- */
@@ -4940,6 +4984,31 @@
       });
     }).catch(function () { return false; });
   }
+
+  /* 开关语义：开着就关，关着就开（迷你视图的歌词按钮也走这里） */
+  function toggleLyricWindow() {
+    return findLyricWindow().then(function (w) {
+      if (!w) return openLyricWindow();
+      return closeLyricWindow().then(function () {
+        toast("已关闭桌面歌词");
+        return false;
+      });
+    }).catch(function () { return false; });
+  }
+
+  /* ---------- 对 mini.js 暴露的视图 API（它只转调，不重复实现） ---------- */
+  window.XPlayerApp = {
+    setView: setView,
+    currentView: currentView,
+    isMiniView: isMiniView,
+    openMini: openMiniWindow,
+    go: navigate,
+    lyricWindow: {
+      open: openLyricWindow,
+      close: closeLyricWindow,
+      toggle: toggleLyricWindow
+    }
+  };
 
   /* ---------- 无边框窗口：边缘拖拽改尺寸 ---------- */
   function setupResizeFrame() {
@@ -5558,7 +5627,10 @@
   /* =======================================================
    * Router Dispatch
    * ======================================================= */
-  function renderCurrentView() {
+  function renderCurrentView(force) {
+    // 迷你视图下完整界面的 DOM 是隐藏的（尺寸也都测不准），路由不推进。
+    // boot 时用 force=true 先把完整界面渲染一次（隐藏着也渲染），保证绑定与尺寸在。
+    if (!force && isMiniView()) return;
     app.route = parseHash();
     closeMenu();
     switch (app.route.name) {
@@ -5590,6 +5662,8 @@
    * Player State Subscriptions
    * ======================================================= */
   player.on("state", function () {
+    // 迷你视图下完整界面的 DOM 是隐藏的，没必要按 20fps 重绘（迷你视图自己有订阅）
+    if (isMiniView()) return;
     renderPlaybar();
     if (app.miniOverlayOpen) renderMiniOverlay();
     if (app.route.name === "now") {
@@ -5604,6 +5678,7 @@
   });
 
   player.on("track", function () {
+    if (isMiniView()) return;
     if (app.route.name === "now") renderNowView();
     renderPlaybar();
   });
@@ -5611,6 +5686,73 @@
   player.on("error", function (payload) {
     toast(payload.message || "播放失败", { type: "warn" });
   });
+
+  /* =======================================================
+   * 系统媒体控制（MediaSession / Windows SMTC）
+   * 能力探测优先：WebView2 老版本可能没有，没有就静默跳过，绝不报错。
+   * ======================================================= */
+  function setupMediaSession() {
+    var ms = navigator.mediaSession;
+    if (!ms || typeof window.MediaMetadata !== "function") return;
+    try {
+      ms.setActionHandler("play", function () { player.play(); });
+      ms.setActionHandler("pause", function () { player.pause(); });
+      ms.setActionHandler("previoustrack", function () { player.prev(); });
+      ms.setActionHandler("nexttrack", function () { player.next(false); });
+      ms.setActionHandler("seekbackward", function () { player.seekRelative(-5000); });
+      ms.setActionHandler("seekforward", function () { player.seekRelative(5000); });
+      ms.setActionHandler("seekto", function (d) {
+        if (d && typeof d.seekTime === "number") player.seek(d.seekTime * 1000);
+      });
+    } catch (e) {
+      /* 某些 action 在老 WebView 不支持：忽略即可，别影响播放 */
+    }
+
+    var lastPosUpdatedAt = 0;
+
+    function syncMeta() {
+      var st = player.getState();
+      var t = st.trackId ? repo.getTrack(st.trackId) : null;
+      if (!t) {
+        try { ms.metadata = null; ms.playbackState = "none"; } catch (e) {}
+        return;
+      }
+      try {
+        ms.metadata = new window.MediaMetadata({
+          title: t.title || "",
+          artist: t.artist || "",
+          album: t.album || "",
+          artwork: t.coverUrl ? [{ src: t.coverUrl, sizes: "300x300", type: "image/jpeg" }] : []
+        });
+      } catch (e) { /* 忽略 */ }
+      try { ms.playbackState = st.status === "playing" ? "playing" : "paused"; } catch (e) {}
+      lastPosUpdatedAt = 0;
+      syncPos(st);
+    }
+
+    function syncPos(st) {
+      st = st || player.getState();
+      if (!st.durationMs) return;
+      // setPositionState 每秒最多推一次，别把壳的通道打满
+      var now = Date.now();
+      if (now - lastPosUpdatedAt < 1000) return;
+      lastPosUpdatedAt = now;
+      try {
+        ms.setPositionState({
+          duration: st.durationMs / 1000,
+          position: Math.min(Math.max(st.positionMs, 0), st.durationMs) / 1000,
+          playbackRate: 1
+        });
+      } catch (e) { /* 忽略 */ }
+    }
+
+    player.on("track", syncMeta);
+    player.on("state", function (st) {
+      try { ms.playbackState = st.status === "playing" ? "playing" : "paused"; } catch (e) {}
+      syncPos(st);
+    });
+    syncMeta();
+  }
 
   /* =======================================================
    * Keyboard Map (§10)
@@ -5622,6 +5764,8 @@
   }
 
   document.addEventListener("keydown", function (e) {
+    // 迷你视图有自己的快捷键；同文档共存时靠 data-view 分流，避免双触发
+    if (isMiniView()) return;
     // Dialog takes priority for Escape
     if (e.key === "Escape" && dialogBackdrop.classList.contains("is-open")) {
       closeDialog();
@@ -5731,6 +5875,11 @@
    * Boot
    * ======================================================= */
   function boot() {
+    /* 启动视图由 index.html 的 head 脚本决定（data-view）。
+     * 完整界面的 DOM 无论如何都先渲染一次（哪怕当前隐藏）：绑定、虚拟列表尺寸、
+     * 设置页卡片都依赖它存在；切到迷你视图只是把它藏起来。
+     * 注意：这里不改 data-view（改了会闪一下完整界面），只 force 渲染一次。 */
+    var startView = currentView();
     dlLoad();
     try {
       app.preferences.downloadPlaylist = localStorage.getItem("xplayer.download.autoPlaylist.v1") === "1";
@@ -5739,7 +5888,7 @@
     navHistory = [window.location.hash || "#/songs"];
     navPointer = 0;
     renderTopbarRight();
-    renderCurrentView();
+    renderCurrentView(true);
     renderPlaybar();
     renderMiniOverlay();
     setTimeout(function () { dlStart(); }, 800);
@@ -5785,6 +5934,12 @@
       setupResizeFrame();
       if (app.route.name === "settings") paintHostCard();
     });
+
+    // 完整界面已渲染完毕：按启动偏好落到最终视图（启动即迷你时顺便对齐窗口尺寸）
+    setView(startView, { syncSize: startView === "mini" });
+
+    // 系统媒体控制（媒体键 / 系统媒体卡片）；不支持就静默跳过
+    setupMediaSession();
   }
 
   boot();

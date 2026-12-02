@@ -58,6 +58,8 @@ node tools/check-plugins.js      # L1 门禁：unofficial 禁止 / 未授权域�
 | 本地起服务 | `pwsh tools/serve.ps1`（默认 <http://127.0.0.1:8787/>） |
 | 语法门 | `Get-ChildItem web/js/*.js,web/sw.js \| ForEach-Object { node --check $_.FullName }`（发布流水线也跑这条；`node --check web/js/*.js` 不展开通配符，会报 MODULE_NOT_FOUND） |
 | 插件 L1 门禁 | `node tools/check-plugins.js` |
+| UI 契约/结构门禁 | `node tools/check-ui-hooks.js`（组件唯一实现、单文档多视图契约、只有一个播放引擎、运行时装配顺序、样式作用域、歌词数据源） |
+| 视图切换自检 | 仓库根 `python -m http.server 8790` → 打开 `/test/view-switch-smoke.html` → 「开始自检」，标题变 `done-PASS` 即通过（断言切视图不重建 `<audio>`、currentTime 连续、快捷键分流、歌词 provider） |
 | 插件冒烟 | `node tools/plugin-smoke.js`（假宿主跑加载器 → 搜索 → resolve，末行 `全部通过`） |
 | Subsonic 冒烟 | `node tools/subsonic-smoke.js`（本地假服务器，8 项 ✓ 全过） |
 | 发布 | `git push` 即发布；手动兜底 `pwsh tools/deploy-xiaozhai.ps1` |

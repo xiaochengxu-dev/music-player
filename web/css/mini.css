@@ -25,12 +25,13 @@
   box-sizing: border-box;
 }
 
-html,
-body {
+/* 单文档多视图：这些全局规则只属于迷你视图，必须作用域化，否则会串到完整界面。 */
+html[data-view="mini"],
+html[data-view="mini"] body {
   height: 100%;
 }
 
-body {
+html[data-view="mini"] body {
   margin: 0;
   font-family: var(--font-ui);
   font-size: var(--t-body-size);
@@ -44,7 +45,7 @@ body {
 }
 
 /* ---------- 原型桌面背景（仅“预览档位”时出现，独立小窗模式自动隐藏） ---------- */
-body:not(.is-bare) {
+html[data-view="mini"] body:not(.is-bare) {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -56,7 +57,7 @@ body:not(.is-bare) {
     var(--bg-base);
 }
 
-body.is-bare {
+html[data-view="mini"] body.is-bare {
   overflow: hidden;
   background: var(--bg-base);
 }
@@ -81,7 +82,7 @@ html[data-mode="bar"] .mwin { width: 660px; height: var(--mini-bar-h); }
 html[data-mode="player"] .mwin { width: 360px; height: 560px; }
 html[data-mode="player-list"] .mwin { width: 800px; height: 560px; }
 
-body.is-bare .mwin {
+html[data-view="mini"] body.is-bare .mwin {
   width: 100% !important;
   height: 100% !important;
   border: 0;
@@ -180,16 +181,16 @@ body.is-bare .mwin {
   display: none;
 }
 
-body.is-bare #btn-pop {
+html[data-view="mini"] body.is-bare #btn-pop {
   display: none;
 }
 
-body.is-bare #btn-full-win {
+html[data-view="mini"] body.is-bare #btn-full-win {
   display: inline-flex;
   color: var(--text-2);
 }
 
-body.is-bare #btn-full-win:hover {
+html[data-view="mini"] body.is-bare #btn-full-win:hover {
   color: var(--text-1);
 }
 
@@ -1103,7 +1104,7 @@ html[data-mode="bar"] .mp-vol {
   max-width: calc(100% - var(--s-6));
 }
 
-body.is-bare .harness {
+html[data-view="mini"] body.is-bare .harness {
   display: none;
 }
 
@@ -1405,3 +1406,76 @@ html[data-frameless="1"] .resize-frame {
 .rf-nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
 .rf-se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
 .rf-sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+
+/* ==========================================================================
+ * 单文档多视图（P1）：视图显隐由 app.js 的 setView() 写 html[data-view]。
+ * 迷你 DOM 现在常驻 index.html 的 #mini-view 里，切换视图不销毁 <audio>。
+ * ========================================================================== */
+#mini-view {
+  display: block;
+  height: 100%;
+}
+
+#mini-view[hidden] {
+  display: none;
+}
+
+html[data-view="main"] #mini-view,
+html[data-view="mini"] .app-shell,
+html[data-view="mini"] #mini-overlay-host {
+  display: none !important;
+}
+/* ==========================================================================
+ * 队列行内动作（P2）：上移 / 下移 / 移出，悬停才显形（小窗里不占地方）
+ * ========================================================================== */
+.mlist-row {
+  position: relative;
+}
+
+.mlist-acts {
+  position: absolute;
+  right: var(--s-3);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 6px;
+  background: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.mlist-row:hover .mlist-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mlist-row:hover .mlist-dur {
+  opacity: 0;
+}
+
+.mlist-act {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.mlist-act:hover {
+  color: var(--text-1);
+  border-color: var(--line);
+  background: var(--bg-elev-2);
+}
+
+.mlist-act.is-remove:hover {
+  color: #ff6b6b;
+}

@@ -123,24 +123,31 @@ check("组件层：封面样式只在 ui.css", /^\.cover-box \{/m.test(uiCss) &&
 check("组件层：FAB 只有一套", uiCss.includes(".card-play-fab") && !uiCss.includes(".album-play-fab") && !appCss.includes(".album-play-fab"));
 check("组件层：页面不再自带卡片样式", !appCss.includes(".artist-card {") && !appCss.includes(".album-cover-wrap {"));
 
-/* 主题 / 换皮：三页共用 XPlayerPrefs，任何页面都不许再自己存一份 theme/skin。 */
+/* 主题 / 换皮：全应用共用 XPlayerPrefs，任何页面都不许再自己存一份 theme/skin。 */
 check("偏好层：统一存储键", prefs.includes('"xplayer.prefs"') && prefs.includes("XPlayerPrefs"));
-check("偏好层：三页接入", read("index.html").includes('js/prefs.js') && read("mini.html").includes('js/prefs.js'));
+check("偏好层：入口页接入", read("index.html").includes('js/prefs.js'));
 check("主题：主界面可切换", app.includes('id="select-theme"') && app.includes("XPlayerPrefs.setTheme"));
-check("主题：迷你页跟随统一偏好", read("js/mini.js").includes("XPlayerPrefs.get()") && read("js/mini.js").includes("XPlayerPrefs.setTheme"));
-check("主题：切页不闪（head 预加载）", /<head>[\s\S]*js\/prefs\.js[\s\S]*<\/head>/.test(read("index.html")));
+check("主题：迷你视图跟随统一偏好", read("js/mini.js").includes("XPlayerPrefs.get()") && read("js/mini.js").includes("XPlayerPrefs.setTheme"));
+check("主题：切视图不闪（head 预加载）", /<head>[\s\S]*js\/prefs\.js[\s\S]*<\/head>/.test(read("index.html")));
 
-/* 迷你播放器 = 应用主窗口本身：在线曲目由它自己的引擎播，页面里必须有在线运行时。
- * 少了 sources.js，mock.js 的 resolveOnline 只能报「当前环境没有在线音源运行时」；
- * 少了 cache.js，已下载的曲目也会被当成没本地文件重新联网。顺序也是契约：
- * sources.js 加载时就抓 XPlayerHost 快照，所以 host.js 必须在前；plugins.js 用 sources 的 ctx。 */
-const miniHtml = read("mini.html");
-const miniScripts = Array.from(miniHtml.matchAll(/<script src="(js\/[^"]+)"><\/script>/g), (m) => m[1]);
-const MINI_RUNTIME = ["js/host.js", "js/sources.js", "js/cache.js", "js/plugins.js", "js/mini.js"];
+/* ---------- 单文档多视图（P1）----------
+ * 迷你播放器不再是独立页面：DOM 常驻 index.html 的 #mini-view，切视图不销毁 <audio>。
+ * 这几条防止回退成"两个页面 / 两个引擎 / 两份运行时"。 */
+const indexHtml = read("index.html");
+const indexScripts = Array.from(indexHtml.matchAll(/<script src="(js\/[^"]+)"><\/script>/g), (m) => m[1]);
+const RUNTIME_ORDER = ["js/host.js", "js/sources.js", "js/cache.js", "js/plugins.js", "js/lyric.js", "js/app.js", "js/mini.js"];
 
-check("迷你页：装配在线音源运行时", ["js/sources.js", "js/cache.js", "js/plugins.js"].every((f) => miniScripts.includes(f)),
-  miniScripts.join(" → "));
-check("迷你页：运行时脚本顺序", MINI_RUNTIME.every((f, i) => i === 0 || miniScripts.indexOf(MINI_RUNTIME[i - 1]) < miniScripts.indexOf(f)));
+check("单页：迷你 DOM 常驻 index", indexHtml.includes('id="mini-view"') && indexHtml.includes("js/mini.js"));
+check("单页：迷你 HTML 已删除", !fs.existsSync(path.join(WEB, "mini.html")));
+check("单页：只有一个播放引擎", indexHtml.includes("js/mock.js") && !read("overlay.html").includes("js/mock.js"));
+check("单页：运行时装配顺序", RUNTIME_ORDER.every((f, i) => i === 0 || indexScripts.indexOf(RUNTIME_ORDER[i - 1]) < indexScripts.indexOf(f)),
+  indexScripts.join(" → "));
+check("单页：视图契约", app.includes("function setView(") && app.includes("XPlayerApp =") && read("js/mini.js").includes("XPlayerMiniView"));
+check("单页：迷你视图只转调歌词窗", read("js/mini.js").includes("api.lyricWindow") && !read("js/mini.js").includes("host.openOverlay("));
+check("单页：迷你样式已作用域化", /html\[data-view="mini"\] body \{/.test(read("css/mini.css")) &&
+  !/^body \{/m.test(read("css/mini.css")) && !/^html,\s*$/m.test(read("css/mini.css")));
+check("单页：manifest 快捷方式指向视图", read("manifest.webmanifest").includes('"./index.html?view=mini"'));
+check("单页：SW 不再预缓存 mini.html", read("sw.js").includes('"./index.html"') && !read("sw.js").includes('"./mini.html"'));
 
 /* 桌面歌词浮层的 payload 必须走 UI 注册的歌词源（本地 + 在线），不能只读 repo.getLyric
  * —— 真实曲库的 repo.getLyric 恒为空，浮层会永远没歌词。 */

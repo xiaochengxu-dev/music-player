@@ -30,8 +30,8 @@
     {
       "name": "迷你播放器",
       "short_name": "迷你",
-      "description": "打开迷你播放器窗口",
-      "url": "./mini.html",
+      "description": "以迷你档位打开播放器",
+      "url": "./index.html?view=mini",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {

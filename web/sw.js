@@ -1,6 +1,6 @@
 /* 音匣 XPlayer — Service Worker
  *
- * 这是一个没有构建步骤的多页面静态应用（index / mini / overlay / host-check），
+ * 这是一个没有构建步骤的多页面静态应用（index / overlay / host-check），
  * 所以版本策略刻意做得很朴素，不依赖任何构建产物哈希：
  *
  *   导航 HTML           缓存优先（本机有壳就秒开），4s 内后台刷新缓存 → 应用壳 → offline.html
@@ -37,7 +37,6 @@ const IS_RELEASE_BUILD = /^\d{8}T\d{6}Z-/.test(VERSION);
 const CORE = [
   "./",
   "./index.html",
-  "./mini.html",
   "./overlay.html",
   "./host-check.html",
   "./source-check.html",
