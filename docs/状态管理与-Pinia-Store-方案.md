@@ -1,6 +1,6 @@
 # 状态管理与 Pinia Store 方案
 
-> 状态：**v5·Phase 1/2 已落地，12 个 store 全部就位**（剩余：Phase 3-5 视图迁移） ｜ 快照提交：`ed01f1b`（行号以工作区为准；漂移用 `node tools/check-store-coverage.js --fix-anchors` 修） ｜ 关联：[单页化与多窗口同步方案](单页化与多窗口同步方案.md)、[插件系统设计方案](插件系统设计方案.md)、[AGENTS.md](../AGENTS.md) §1/§2
+> 状态：**v5·Phase 1/2 已落地，12 个状态入口就位**（剩 #13 lyric 与 Phase 3-5 视图迁移） ｜ 快照提交：`ed01f1b`（行号以工作区为准；漂移用 `node tools/check-store-coverage.js --fix-anchors` 修） ｜ 关联：[单页化与多窗口同步方案](单页化与多窗口同步方案.md)、[插件系统设计方案](插件系统设计方案.md)、[AGENTS.md](../AGENTS.md) §1/§2
 >
 > 一句话：**不引构建、不动发布链路**，把当前散落在 10 个模块里的状态收成「1 层数据 + 12 个 Pinia store + 1 层实时通道」，并让「文档即契约」可以被脚本验证。
 
@@ -572,7 +572,7 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 - `mini.js` 的 `savePrefs()` 改为写 `prefs.configure({mini:…})`（旧键仍由 prefs 双写）。
 - 装配：`index.html` +8 行、`sw.js` `CORE` + `VERSION v18`、`check-ui-hooks` `RUNTIME_ORDER` 同步。
 - 自检：`test/store-smoke.html` **19/19 PASS**（S14 prefs v2 落盘 + 旧键同步、S15 sources 摘要无凭据、S16 cache 统计、S17 host 投影、S18 pwa 投影、S19 downloads/online/toast 就位）。
-- 至此 **12 个 Pinia store + 1 个 live 通道全部就位**（§5.1），剩余的是视图迁移（Phase 3-5）。
+- 至此 §5.1 的 **12 个状态入口已就位**（11 个 Pinia store + `live` 实时通道）；剩 #13 `useLyricStore`（Phase 5）与全部视图迁移（Phase 3-5）。
 
 > 与 §5.1 的 Phase 标记对应：**1a**=#1；**1b**=#2/#3/#6/#7；**2**=#4/#5/#8-#12；**5**=#13。
 >
