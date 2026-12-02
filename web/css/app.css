@@ -1605,15 +1605,14 @@ a {
   color: transparent;
 }
 
-/* Line-level fallback sweep: center-outward highlight (never fakes word-level) */
+/* Line-level fallback: left-to-right fill over an estimated sung length
+   (js/lyric.js lineFill). No per-word timing is implied. */
 .lrc-line-sweep {
   display: inline;
   background-image: linear-gradient(
     90deg,
-    var(--text-pure) calc(50% - var(--lp, 0%) / 2),
-    var(--accent) calc(50% - var(--lp, 0%) / 2),
-    var(--accent) calc(50% + var(--lp, 0%) / 2),
-    var(--text-pure) calc(50% + var(--lp, 0%) / 2)
+    var(--accent) var(--lp, 0%),
+    var(--text-pure) var(--lp, 0%)
   );
   -webkit-background-clip: text;
   background-clip: text;

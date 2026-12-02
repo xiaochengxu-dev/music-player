@@ -2142,6 +2142,11 @@
 
   var lyricCacheKey = null;
 
+  /** 这一行走逐字填充还是整行扫光——渲染和更新进度必须同一口径。 */
+  function lyricLineUsesWords(lyric, line) {
+    return !!(lyric && lyric.hasWordLevel && line && line.words && line.words.length);
+  }
+
   function renderLyricPane(lyric, st) {
     var trackEl = $("#lyric-track");
     if (!trackEl) return;
@@ -2163,7 +2168,7 @@
       var html = "";
       lyric.lines.forEach(function (line, i) {
         var inner;
-        if (lyric.hasWordLevel && line.words && line.words.length) {
+        if (lyricLineUsesWords(lyric, line)) {
           inner = line.words.map(function (w) {
             return '<span class="lrc-word" data-wt="' + w.t + '" data-wd="' + w.d + '" style="--wp:0%">' + escapeHtml(w.w) + "</span>";
           }).join("");
@@ -2171,8 +2176,7 @@
           inner = '<span class="lrc-line-sweep" style="--lp:0%">' + escapeHtml(line.text) + "</span>";
         }
         html +=
-          '<div class="lyric-line" data-index="' + i + '" data-t="' + line.t + '" data-end="' +
-          (lyric.lines[i + 1] ? lyric.lines[i + 1].t : line.t + 6000) + '">' +
+          '<div class="lyric-line" data-index="' + i + '" data-t="' + line.t + '">' +
           inner +
           (line.tr ? '<span class="lyric-tr">' + escapeHtml(line.tr) + "</span>" : "") +
           "</div>";
@@ -2203,10 +2207,9 @@
 
     // Word-level or line-level progress on active line
     var activeNode = lineNodes[activeIdx];
+    var activeLine = lines[activeIdx];
     if (activeNode) {
-      var start = Number(activeNode.dataset.t);
-      var end = Number(activeNode.dataset.end);
-      if (lyric.hasWordLevel) {
+      if (lyricLineUsesWords(lyric, activeLine)) {
         var words = activeNode.querySelectorAll(".lrc-word");
         words.forEach(function (w) {
           var wt = Number(w.dataset.wt);
@@ -2216,9 +2219,9 @@
         });
       } else {
         var sweep = activeNode.querySelector(".lrc-line-sweep");
-        if (sweep) {
-          var span = Math.max(1, end - start);
-          var lp = Math.max(0, Math.min(1, (pos - start) / span)) * 100;
+        if (sweep && window.XPlayerLyric && window.XPlayerLyric.lineFill) {
+          // 整行 LRC：按估算演唱时长左→右填满，唱完停住（不跟到下一句）
+          var lp = window.XPlayerLyric.lineFill(activeLine, lines[activeIdx + 1] || null, pos) * 100;
           sweep.style.setProperty("--lp", lp + "%");
         }
       }
@@ -3548,9 +3551,10 @@
           return '<span class="lrc-word" style="--wp:' + pct + '%">' + escapeHtml(w.w) + "</span>";
         }).join("");
       } else {
-        var end = next ? next.t : line.t + 6000;
-        var lp = Math.max(0, Math.min(1, (st.positionMs - line.t) / Math.max(1, end - line.t))) * 100;
-        textHtml = '<span class="lrc-line-sweep" style="--lp:' + lp + '%">' + escapeHtml(line.text) + "</span>";
+        var fill = window.XPlayerLyric && window.XPlayerLyric.lineFill
+          ? window.XPlayerLyric.lineFill(line, next || null, st.positionMs)
+          : 0;
+        textHtml = '<span class="lrc-line-sweep" style="--lp:' + fill * 100 + '%">' + escapeHtml(line.text) + "</span>";
       }
     }
 

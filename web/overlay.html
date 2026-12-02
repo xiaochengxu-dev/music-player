@@ -190,16 +190,14 @@
       paint-order: stroke fill;
     }
 
-    /* Line-level fallback: sweep from the two sides toward the center.
-       Never fakes word-level timing. */
+    /* Line-level fallback: left-to-right fill over an estimated sung length
+       (js/lyric.js lineFill). Never fakes word-level timing. */
     .ol-sweep {
       display: inline;
       background-image: linear-gradient(
         90deg,
-        #FFFFFF calc(50% - var(--lp, 0%) / 2),
-        var(--accent) calc(50% - var(--lp, 0%) / 2),
-        var(--accent) calc(50% + var(--lp, 0%) / 2),
-        #FFFFFF calc(50% + var(--lp, 0%) / 2)
+        var(--accent) var(--lp, 0%),
+        #FFFFFF var(--lp, 0%)
       );
       -webkit-background-clip: text;
       background-clip: text;
@@ -359,6 +357,8 @@
   <button type="button" class="harness-toggle" id="harness-toggle">切换壁纸对比 (W)</button>
 
   <script src="js/host.js"></script>
+  <!-- 整行歌词的进度估算（lineFill）与主窗/迷你窗共用一份口径 -->
+  <script src="js/lyric.js"></script>
   <!-- 伴生窗口：谁先打开就把 SW 装上（幂等，不轮询 build-id、不刷新自己） -->
   <script src="js/sw-register.js"></script>
   <script>
@@ -514,8 +514,11 @@
           return '<span class="ol-word" style="--wp:' + pct + '%">' + escapeHtml(w.w) + "</span>";
         }).join("");
       } else {
-        var lp = Math.max(0, Math.min(1, (pos - line.t) / Math.max(1, end - line.t))) * 100;
-        lineCurrent.innerHTML = '<span class="ol-sweep" style="--lp:' + lp + '%">' + escapeHtml(line.text) + "</span>";
+        // 整行 LRC：按估算演唱时长左→右填满，唱完停住（不跟到下一句）
+        var fill = window.XPlayerLyric && window.XPlayerLyric.lineFill
+          ? window.XPlayerLyric.lineFill(line, next || null, pos)
+          : 0;
+        lineCurrent.innerHTML = '<span class="ol-sweep" style="--lp:' + fill * 100 + '%">' + escapeHtml(line.text) + "</span>";
       }
 
       if (line.tr) {
