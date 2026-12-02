@@ -109,7 +109,7 @@ marktext 的版本识别依赖 Next 构建号（Vercel 注释 / Cloudflare 资�
 
 ### 2.8 启动界面记忆
 
-- `localStorage["xplayer.startupMode"]`：`mini`（**桌面壳默认**）/ `last`（浏览器默认）/ `main`；
+- `localStorage["xplayer.startupMode"]`：`last`（**默认**，壳与浏览器同一口径：上次停在哪个界面就开哪个）/ `mini` / `main`；
 - `localStorage["xplayer.lastMode"]`：由两个页面各自写入；
 - `index.html` 的 head 里有一小段内联脚本：命中「mini」就直接 `location.replace("mini.html?win=1")`。
   **壳里也是同一个窗口换页面**（迷你播放器 = 应用窗口本身），不再另开小窗 + 最小化主窗；
@@ -256,7 +256,7 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 
 ### 3.10 迷你播放器（= 应用主窗口，不是第二个窗口）
 
-- 桌面壳里**默认就是迷你播放器**：主窗加载 `index.html` 时 head 脚本直接 `location.replace("mini.html?win=1")`，
+- 启动界面默认「记住上次」（壳与浏览器同一口径）：上次停在迷你时，主窗加载 `index.html` 就由 head 脚本直接 `location.replace("mini.html?win=1")`，
   **一个窗口、一个 WebView**——不再用 `win.create` 开小窗再最小化主窗（那样会多一份渲染进程，
   且浮层里既拖不动、也不能再建浮层窗口）；
 - 侧栏小窗图标 = 同一个窗口切回迷你档位：`win.chrome set_size(360×560)` → 跳 `mini.html?win=1`；
@@ -302,7 +302,7 @@ vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-m
 - [ ] 桌面歌词：打开浮层 → 编辑态 8 秒后锁定穿透；`Ctrl+Alt+O` 切回编辑；拖动位置重启后恢复；
 - [ ] 桌面歌词：浮层按钮（上一首/播放/下一首）能控制主窗口；关闭浮层后设置页开关同步为关。
 - [x] 内置示例曲库：首次启动无需任何操作即出现 4 首公有领域曲目，双击可播、进度/时长正确（线上实测 0:05）；
-- [ ] 迷你播放器：桌面壳默认启动即迷你（同一窗口）；侧栏小窗图标 = 切回迷你档位、迷你「完整界面」= 撑大后换页；拖拽/边缘改尺寸/托盘隐藏走 `win.chrome`，与大播放器同手感；
+- [ ] 迷你播放器：上次停在迷你时启动即迷你（同一窗口）；侧栏小窗图标 = 切回迷你档位、迷你「完整界面」= 撑大后换页；拖拽/边缘改尺寸/托盘隐藏走 `win.chrome`，与大播放器同手感；
 - [ ] 点列表 → 整窗从 360×560 展开到 800×560（右边缘不动），再点收起 → 缩回 360×560；老壳不认尺寸时列表以抽屉形式覆盖播放器；
 
 **本机浏览器（已执行）**

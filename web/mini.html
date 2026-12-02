@@ -232,7 +232,8 @@
   <script src="js/host.js"></script>
   <script src="js/library.js"></script>
   <script src="js/mini.js"></script>
-  <!-- 迷你窗是壳里的默认窗口（index.html 在 <head> 里就 replace 过来了），
+  <!-- 迷你窗可能在壳里直接启动（启动偏好 = 迷你，或「记住上次」且上次停在迷你；
+       index.html 在 <head> 里就 replace 过来了），
        所以这里必须自己装配 PWA：注册 SW（离线壳 + 静态 SWR）、build-id 轮询、
        离线角标。少了它，只从迷你窗启动的新装机就没有 Service Worker。 -->
   <script src="js/pwa.js"></script>

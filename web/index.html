@@ -13,9 +13,9 @@
           localStorage.setItem("xplayer.lastMode", "main");
           return;
         }
-        // 桌面壳里默认就是迷你播放器：同一个窗口直接换成迷你页面，不再另开小窗
+        // 默认「记住上次」：上次停在完整界面 / 迷你播放器，下次就开哪个（壳与浏览器同一口径）
         var inShell = !!(window.__XSHELL__ && typeof window.__XSHELL__.call === "function");
-        var mode = localStorage.getItem("xplayer.startupMode") || (inShell ? "mini" : "last");
+        var mode = localStorage.getItem("xplayer.startupMode") || "last";
         var last = localStorage.getItem("xplayer.lastMode") || "main";
         var wantMini = mode === "mini" || (mode === "last" && last === "mini");
         if (wantMini) {
