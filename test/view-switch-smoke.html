@@ -72,7 +72,6 @@
   document.getElementById("run").addEventListener("click", function () {
     rows = [];
     paint();
-    var href0 = w().location.href;
 
     until(function () { return w().XPlayerPlayer && w().XPlayerApp && doc().getElementById("audio-slot"); }, 8000)
       .then(function () { return sleep(700); })
@@ -187,14 +186,18 @@
         });
       })
       .then(function () {
-        // S7：切回完整界面，不改 URL、不重建 audio
+        // S7：切回完整界面——不能发生导航/重载，也不许重建 audio
         var ref = doc().getElementById("audio-slot");
+        w().__navSentinel = "alive"; // 一旦真的导航，这个标记会消失
         w().XPlayerApp.setView("main");
         return sleep(500).then(function () {
-          row("S7", "切回完整界面：不改 URL / 不重建 audio",
-            w().location.href === href0 && doc().getElementById("audio-slot") === ref &&
+          var navEntries = w().performance.getEntriesByType("navigation").length;
+          row("S7", "切回完整界面：没有导航/重载、不重建 audio",
+            w().__navSentinel === "alive" && navEntries === 1 && doc().getElementById("audio-slot") === ref &&
             doc().documentElement.getAttribute("data-view") === "main" ? "PASS" : "FAIL",
-            "href=" + (w().location.href === href0) + " sameAudio=" + (doc().getElementById("audio-slot") === ref));
+            "sentinel=" + (w().__navSentinel === "alive") + " nav=" + navEntries +
+            " sameAudio=" + (doc().getElementById("audio-slot") === ref) +
+            " url=" + w().location.search);
           row("S8", "完整界面里迷你快捷键已失效（无双重绑定）",
             (function () {
               var before = doc().documentElement.getAttribute("data-mode");

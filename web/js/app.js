@@ -4892,6 +4892,14 @@
 
     html.setAttribute("data-view", view);
     if (miniRoot) miniRoot.hidden = view !== "mini";
+    // 深链带 view= 时同步改 URL（replaceState，不导航）：否则从迷你切回完整界面后刷新又回迷你
+    try {
+      var u = new URL(location.href);
+      if (u.searchParams.get("view")) {
+        u.searchParams.set("view", view);
+        history.replaceState(null, "", u.href);
+      }
+    } catch (e) { /* file:// 等场景忽略 */ }
     // 壳里迷你视图铺满窗口（= 应用窗口本身）；浏览器预览保持固定尺寸 + 原型档位台
     document.body.classList.toggle("is-bare", view === "mini" && isShellMainWindow());
 
