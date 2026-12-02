@@ -65,6 +65,8 @@ const APP_HOOKS = [
   ["下载队列持久化", "xplayer.downloads.v1"],
   ["下载失败重试", "data-dl-retry"],
   ["下载删除文件", "data-dl-delete"],
+  ["下载暂停队列", "data-dl-pause"],
+  ["下载取消", "data-dl-cancel"],
   ["下载管理入口", "data-open-downloads"],
   ["在线歌单保存为我的歌单", "data-online-detail-saveplaylist"],
   ["在线歌单保存函数", "function saveOnlinePlaylist"],

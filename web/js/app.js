@@ -2006,7 +2006,8 @@
 
   /* ---------- 下载管理：持久化队列 ---------- */
   var DL_KEY = "xplayer.downloads.v1";
-  var dlState = { items: [], running: false, seq: 0 };
+  var DL_PAUSE_KEY = "xplayer.downloads.paused.v1";
+  var dlState = { items: [], running: false, seq: 0, paused: false };
   var dlBatches = Object.create(null);
 
   function dlLoad() {
@@ -2015,9 +2016,15 @@
       if (Array.isArray(raw)) {
         dlState.items = raw.filter(function (it) { return it && it.id && it.track; }).slice(-100);
       }
+      dlState.paused = localStorage.getItem(DL_PAUSE_KEY) === "1";
     } catch (e) { dlState.items = []; }
     dlState.items.forEach(function (it) {
-      if (it.status === "downloading") it.status = "queued";
+      if (it.cancel) {
+        it.status = "canceled";
+        it.error = "已取消";
+      } else if (it.status === "downloading") {
+        it.status = "queued";
+      }
     });
   }
 
@@ -2027,7 +2034,7 @@
   }
 
   function dlCounts() {
-    var c = { queued: 0, downloading: 0, done: 0, failed: 0 };
+    var c = { queued: 0, downloading: 0, done: 0, failed: 0, canceled: 0 };
     dlState.items.forEach(function (it) { if (c[it.status] != null) c[it.status] += 1; });
     c.active = c.queued + c.downloading;
     return c;
@@ -2097,7 +2104,7 @@
   }
 
   function dlStart() {
-    if (dlState.running) return;
+    if (dlState.running || dlState.paused) return;
     var next = null;
     for (var i = 0; i < dlState.items.length; i++) {
       if (dlState.items[i].status === "queued") { next = dlState.items[i]; break; }
@@ -2112,7 +2119,16 @@
     dlSave();
     dlNotify();
     downloadOnlineTrack(next.track).then(function (res) {
-      if (res && res.ok) {
+      if (next.cancel) {
+        try {
+          if (window.XPlayerCache && typeof window.XPlayerCache.removePinned === "function") {
+            window.XPlayerCache.removePinned(next.track);
+          }
+        } catch (e) { /* 丢弃失败不影响 */ }
+        next.status = "canceled";
+        next.error = "已取消";
+        next.size = 0;
+      } else if (res && res.ok) {
         var L = window.XPlayerLibrary;
         var saved = L && L.saveTrack(savedMeta(next.track, {
           offline: true,
@@ -2145,9 +2161,10 @@
 
   function dlRetry(id) {
     dlState.items.forEach(function (it) {
-      if (it.id === id && it.status === "failed") {
+      if (it.id === id && (it.status === "failed" || it.status === "canceled")) {
         it.status = "queued";
         it.error = "";
+        it.cancel = false;
         it.batch = "";
       }
     });
@@ -2159,9 +2176,10 @@
   function dlRetryFailed() {
     var n = 0;
     dlState.items.forEach(function (it) {
-      if (it.status === "failed") {
+      if (it.status === "failed" || it.status === "canceled") {
         it.status = "queued";
         it.error = "";
+        it.cancel = false;
         it.batch = "";
         n += 1;
       }
@@ -2171,6 +2189,33 @@
       toast("已重新排队 " + n + " 首", { type: "success" });
       dlStart();
     }
+    dlNotify();
+  }
+
+  function dlTogglePause() {
+    dlState.paused = !dlState.paused;
+    try { localStorage.setItem(DL_PAUSE_KEY, dlState.paused ? "1" : "0"); } catch (e) {}
+    if (!dlState.paused) dlStart();
+    dlNotify();
+    toast(dlState.paused ? "下载队列已暂停" : "下载队列已继续", { type: "success" });
+  }
+
+  function dlCancel(id) {
+    var it = null;
+    dlState.items.forEach(function (x) { if (x.id === id) it = x; });
+    if (!it) return;
+    if (it.status === "queued") {
+      it.status = "canceled";
+      it.error = "已取消";
+      dlBatchSettle(it);
+    } else if (it.status === "downloading") {
+      it.cancel = true;
+      dlSave();
+      dlNotify();
+      toast("当前下载无法立即中断，完成后会丢弃该文件", { type: "warn" });
+      return;
+    }
+    dlSave();
     dlNotify();
   }
 
@@ -2216,13 +2261,20 @@
     var c = dlCounts();
     var rows = items.length
       ? items.map(function (it) {
-        var label = it.status === "done" ? "已下载"
-          : it.status === "failed" ? "失败"
-            : it.status === "downloading" ? "下载中" : "排队中";
+        var label = it.cancel ? "取消中"
+          : it.status === "done" ? "已下载"
+            : it.status === "failed" ? "失败"
+              : it.status === "canceled" ? "已取消"
+                : it.status === "downloading" ? "下载中" : "排队中";
         var cls = it.status === "failed" ? " is-bad" : "";
         var err = it.error ? '<div class="settings-row-desc" style="color:var(--danger)">' + escapeHtml(it.error) + "</div>" : "";
         var acts = "";
-        if (it.status === "failed") acts += '<button type="button" class="btn btn-sm" data-dl-retry="' + escapeHtml(it.id) + '">重试</button>';
+        if (it.status === "failed" || it.status === "canceled") {
+          acts += '<button type="button" class="btn btn-sm" data-dl-retry="' + escapeHtml(it.id) + '">重试</button>';
+        }
+        if (it.status === "queued" || (it.status === "downloading" && !it.cancel)) {
+          acts += '<button type="button" class="btn btn-sm" data-dl-cancel="' + escapeHtml(it.id) + '">取消</button>';
+        }
         if (it.status === "done") {
           acts += '<button type="button" class="btn btn-sm" data-dl-delete="' + escapeHtml(it.id) + '">删除文件</button>';
         } else if (it.status !== "downloading") {
@@ -2241,9 +2293,11 @@
       '<div class="page-scroll"><div class="page-header"><div>' +
       '<h1 class="page-title">下载管理</h1>' +
       '<p class="page-subtitle">' + c.active + " 个进行中 · " + c.done + " 个已完成 · " + c.failed + " 个失败" +
+      (c.canceled ? " · " + c.canceled + " 个已取消" : "") + (dlState.paused ? " · 队列已暂停" : "") +
       "</p></div>" +
       '<div class="page-actions">' +
-      (c.failed ? '<button type="button" class="btn" data-dl-retry-all="1">重试全部失败</button>' : "") +
+      (c.active ? '<button type="button" class="btn" data-dl-pause="1">' + (dlState.paused ? "继续队列" : "暂停队列") + "</button>" : "") +
+      (c.failed || c.canceled ? '<button type="button" class="btn" data-dl-retry-all="1">重试全部失败</button>' : "") +
       (c.done ? '<button type="button" class="btn" data-dl-clear="1">清空已完成</button>' : "") +
       "</div></div>" +
       '<div class="settings-list">' + rows + "</div></div>"
@@ -2253,10 +2307,13 @@
     box.addEventListener("click", function (e) {
       var retry = e.target.closest("[data-dl-retry]");
       if (retry) { dlRetry(retry.getAttribute("data-dl-retry")); return; }
+      var cancel = e.target.closest("[data-dl-cancel]");
+      if (cancel) { dlCancel(cancel.getAttribute("data-dl-cancel")); return; }
       var rm = e.target.closest("[data-dl-remove]");
       if (rm) { dlRemove(rm.getAttribute("data-dl-remove")); return; }
       var del = e.target.closest("[data-dl-delete]");
       if (del) { dlDeleteFile(del.getAttribute("data-dl-delete")); return; }
+      if (e.target.closest("[data-dl-pause]")) { dlTogglePause(); return; }
       if (e.target.closest("[data-dl-retry-all]")) { dlRetryFailed(); return; }
       if (e.target.closest("[data-dl-clear]")) { dlClearDone(); }
     });
