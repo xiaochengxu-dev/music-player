@@ -1732,7 +1732,11 @@
   function onlineRowHtml(t, i, opts) {
     var o = opts || {};
     var badge = t.previewOnly ? '<span class="online-badge">试听</span>' : "";
-    var saved = isSavedTrack(t) ? '<span class="online-badge is-saved">已入库</span>' : "";
+    var savedTrack = window.XPlayerLibrary && window.XPlayerLibrary.state && window.XPlayerLibrary.state.byId
+      ? window.XPlayerLibrary.state.byId[t.id] : null;
+    var saved = isSavedTrack(t)
+      ? '<span class="online-badge is-saved">' + (savedTrack && savedTrack.offline ? "已下载" : "已入库") + "</span>"
+      : "";
     var cover = t.coverUrl
       ? '<img class="online-cover" src="' + escapeHtml(t.coverUrl) + '" alt="" loading="lazy" ' +
         'onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-fb\')">'
@@ -1989,6 +1993,67 @@
     return true;
   }
 
+  /** 整张/整单：逐首下载到本地（先确认，已下载的跳过）。 */
+  function downloadOnlineTracks(list, label) {
+    var L = window.XPlayerLibrary;
+    var items = (list || []).filter(function (t) { return t && t.id; });
+    if (!items.length) {
+      toast("没有可下载的曲目", { type: "warn" });
+      return;
+    }
+    var pending = items.filter(function (t) {
+      var saved = L && L.state && L.state.byId ? L.state.byId[t.id] : null;
+      return !saved || !saved.offline;
+    });
+    if (!pending.length) {
+      toast("这些曲目都已经下载到本地了", { type: "warn" });
+      return;
+    }
+    confirmDialog({
+      title: "下载到本地",
+      message: "将逐首下载 " + pending.length + " 首" + (label ? "（" + label + "）" : "") +
+        "到本地，文件可能较大；已下载的会自动跳过。",
+      confirmLabel: "开始下载",
+      onConfirm: function () {
+        var done = 0;
+        var fail = 0;
+        var i = 0;
+        toast("开始下载 " + pending.length + " 首…");
+        function next() {
+          if (i >= pending.length) {
+            toast("下载完成：成功 " + done + " 首" + (fail ? "，失败 " + fail + " 首" : ""),
+              { type: fail ? "warn" : "success" });
+            refreshAfterLibraryChange();
+            return;
+          }
+          var t = pending[i++];
+          downloadOnlineTrack(t).then(function (res) {
+            if (res.ok) {
+              var saved = L.saveTrack(savedMeta(t, {
+                offline: true,
+                fileSize: res.size || 0,
+                format: formatFromMime(res.mime),
+                bitrate: res.bitrate || 0,
+                quality: res.bitrate ? res.bitrate + "kbps" : (t.quality || ""),
+                previewOnly: !!(t.previewOnly || res.previewOnly)
+              }));
+              if (!saved && L.isSaved(t.id)) {
+                L.markSavedOffline(t.id, { size: res.size });
+                saved = true;
+              }
+              if (saved) done += 1;
+              else fail += 1;
+            } else {
+              fail += 1;
+            }
+            next();
+          });
+        }
+        next();
+      }
+    });
+  }
+
   /** 整张/整位/歌单：只收藏（不自动下载整张），单曲仍走「入库=下载」。 */
   function saveOnlineTracks(list, label) {
     var L = window.XPlayerLibrary;
@@ -2015,6 +2080,12 @@
     renderSidebar();
     if (app.route.name === "search") {
       renderSearchView(app.route.params.q || app.searchQuery, { type: app.route.params.type || "" });
+    } else if (app.route.name === "online") {
+      if (app.route.params.kind && app.route.params.id) {
+        renderOnlineDetail(app.route.params.kind, app.route.params.id);
+      } else {
+        renderOnlineView();
+      }
     } else if (app.route.name === "songs" || app.route.name === "albums" ||
       app.route.name === "album" || app.route.name === "artists" || app.route.name === "artist" ||
       app.route.name === "playlists" || app.route.name === "playlist") {
@@ -2066,6 +2137,7 @@
         app.online = app.online || {};
         app.online.lastQuery = query;
         app.online.lastResult = r;
+        app.online.expand = {};
         renderOnlineResults(query, r);
       }).catch(function (err) {
         btn.disabled = false;
@@ -2221,15 +2293,23 @@
     // 卡片点进去看的是「本次搜索命中的这一组」，不假装是完整专辑/艺术家目录。
     if (!albums.length && tracks.length) albums = deriveOnlineAlbums(tracks);
     if (!artists.length && tracks.length) artists = deriveOnlineArtists(tracks);
+    var expand = (app.online && app.online.expand) || {};
     [["albums", "专辑", albums], ["artists", "艺术家", artists], ["playlists", "歌单", playlists]].forEach(function (g) {
       var kind = g[0];
       var label = g[1];
       var items = g[2];
       if (!items.length) return;
+      var expanded = !!expand[kind];
+      var shown = expanded ? items : items.slice(0, 12);
+      var more = items.length > 12
+        ? '<button type="button" class="btn btn-sm btn-ghost" data-online-more="' + kind + '">' +
+          (expanded ? "收起" : "查看全部 " + items.length) + "</button>"
+        : "";
       html += '<div class="online-group-head"><span>' + label + '</span><span class="online-group-count">' +
-        items.length + " 条" + (kind !== "playlists" && !((r && r[kind]) || []).length ? " · 来自搜索结果" : "") + "</span></div>" +
+        items.length + " 条" + (kind !== "playlists" && !((r && r[kind]) || []).length ? " · 来自搜索结果" : "") + "</span>" +
+        '<span style="flex:1"></span>' + more + "</div>" +
         '<div class="album-grid">' +
-        items.slice(0, 12).map(function (it) { return onlineCardHtml(it, kind); }).join("") +
+        shown.map(function (it) { return onlineCardHtml(it, kind); }).join("") +
         "</div>";
     });
     html += onlineErrorsHtml(r && r.errors);
@@ -2244,6 +2324,15 @@
     box.innerHTML = html;
     bindOnlineRows(box, tracks);
     bindOnlineCards(box);
+    Array.prototype.forEach.call(box.querySelectorAll("[data-online-more]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var kind = btn.getAttribute("data-online-more");
+        if (!app.online) app.online = {};
+        app.online.expand = app.online.expand || {};
+        app.online.expand[kind] = !app.online.expand[kind];
+        renderOnlineResults(query, r);
+      });
+    });
   }
 
   /** 在线搜索入口按钮的文案（源名动态）。 */
@@ -2988,6 +3077,7 @@
         '<div class="detail-actions" data-testid="online-detail-actions">' +
         '<button type="button" class="btn btn-primary" data-online-detail-play' + disabled + '>' + svgIcon("play", 16) + "播放全部</button>" +
         '<button type="button" class="btn" data-online-detail-queue' + disabled + ">加入队列</button>" +
+        '<button type="button" class="btn" data-online-detail-download' + disabled + ' title="逐首下载到本地（会先确认）">下载整张</button>' +
         '<button type="button" class="btn" data-online-detail-save' + disabled + ' title="只收藏到曲库，不下载整张；单曲可在 ⋯ 菜单里入库下载">收藏整张</button>' +
         "</div>" +
         (rows || '<div class="settings-row-desc">没有曲目</div>') +
@@ -3002,6 +3092,10 @@
           window.XPlayerLibrary.addTracks(tracks);
           var n = player.appendQueue(tracks.map(function (t) { return t.id; }));
           toast(n ? "已加入 " + n + " 首到队列" : "已经在队列里了", { type: n ? "success" : "warn" });
+          return;
+        }
+        if (e.target.closest("[data-online-detail-download]")) {
+          downloadOnlineTracks(tracks, title);
           return;
         }
         if (e.target.closest("[data-online-detail-save]")) {
