@@ -529,7 +529,7 @@
 
   function trackSourceBadge(track) {
     if (!track || !track.source || track.source === "local" || track.source === "demo") return "";
-    var label = track.saved ? "已入库" : (track.sourceName || "在线");
+    var label = track.saved ? (track.offline ? "已下载" : "已入库") : (track.sourceName || "在线");
     return '<span class="src-badge' + (track.saved ? " is-saved" : "") + '">' + escapeHtml(label) + "</span>";
   }
 
@@ -775,8 +775,14 @@
     }
     if (track.saved) {
       items.push({ separator: true });
+      if (!track.offline && window.XPlayerCache && window.XPlayerCache.available && window.XPlayerCache.available()) {
+        items.push({
+          label: "下载到本地",
+          onSelect: function () { downloadSavedTrack(track); }
+        });
+      }
       items.push({
-        label: "从我的曲库移除",
+        label: track.offline ? "从我的曲库移除（删本地副本）" : "从我的曲库移除",
         danger: true,
         onSelect: function () { removeSavedTrack(track); }
       });
@@ -833,7 +839,9 @@
           type: "success",
           actionLabel: "撤销",
           onAction: function () {
-            removed.forEach(function (t) { L.saveTrack(t); });
+            removed.forEach(function (t) {
+              L.saveTrack(Object.assign({}, t, { offline: false, fileSize: 0 }));
+            });
             refreshAfterLibraryChange();
           }
         });
@@ -855,6 +863,9 @@
       ["来源", track.source && track.source !== "local" && track.source !== "demo"
         ? (sourceNameOf(track.source) || track.source) + (track.saved ? " · 已入库" : " · 在线")
         : "本地文件"],
+      ["本地副本", track.saved
+        ? (track.offline ? "已下载" + (track.fileSize ? " · " + formatBytes(track.fileSize) : "") : "未下载（联网播放）")
+        : "—"],
       ["路径", track.path]
     ];
     openDialog({
@@ -1777,14 +1788,25 @@
     Array.prototype.forEach.call(box.querySelectorAll(".js-online-play"), function (btn) {
       btn.addEventListener("click", function (e) {
         e.stopPropagation();
-        quickPlayOnline(btn.getAttribute("data-online-kind"), btn.getAttribute("data-online-id"),
-          btn.getAttribute("data-online-title"));
+        var card = btn.closest(".album-card");
+        var kind = btn.getAttribute("data-online-kind");
+        var title = btn.getAttribute("data-online-title");
+        if (card && card.hasAttribute("data-online-synthetic")) {
+          playOnlineGroup(kind, card.getAttribute("data-online-key"), title);
+          return;
+        }
+        quickPlayOnline(kind, btn.getAttribute("data-online-id"), title);
       });
     });
     Array.prototype.forEach.call(box.querySelectorAll("[data-online-id]"), function (card) {
       card.addEventListener("click", function (e) {
         if (e.target.closest(".js-online-play")) return;
-        openOnlineDetail(card.getAttribute("data-online-kind"), card.getAttribute("data-online-id"));
+        var kind = card.getAttribute("data-online-kind");
+        if (card.hasAttribute("data-online-synthetic")) {
+          showOnlineGroup(kind, card.getAttribute("data-online-key"));
+          return;
+        }
+        openOnlineDetail(kind, card.getAttribute("data-online-id"));
       });
     });
   }
@@ -1822,19 +1844,10 @@
     });
   }
 
-  /* ---------- 入库 / 移出曲库 ---------- */
+  /* ---------- 入库 / 移出曲库（入库 = 下载保存到本地） ---------- */
 
-  function saveOnlineTrack(t) {
-    var L = window.XPlayerLibrary;
-    if (!L || typeof L.saveTrack !== "function") {
-      toast("当前环境不支持入库", { type: "warn" });
-      return false;
-    }
-    if (L.isSaved(t.id)) {
-      toast("已经在「我的曲库」里了", { type: "warn" });
-      return false;
-    }
-    var ok = L.saveTrack({
+  function savedMeta(t, extra) {
+    var meta = {
       id: t.id,
       source: t.source,
       sourceId: t.sourceId,
@@ -1849,16 +1862,115 @@
       quality: t.quality,
       previewOnly: t.previewOnly,
       year: t.year
-    });
-    if (ok) {
-      toast("已入库：" + t.title, { type: "success" });
-      refreshAfterLibraryChange();
-      return true;
-    }
-    toast("入库失败（条目缺少来源信息）", { type: "error" });
-    return false;
+    };
+    if (extra) Object.assign(meta, extra);
+    return meta;
   }
 
+  /** 把在线曲目下载到应用私有目录（library/media），返回下载结果。 */
+  function downloadOnlineTrack(t) {
+    var cache = window.XPlayerCache;
+    if (!cache || typeof cache.storePinned !== "function" || !cache.available()) {
+      return Promise.resolve({ ok: false, code: "NOCAP", reason: "当前环境不能下载（需要 XShell v0.3 的 net.download）" });
+    }
+    var resolvedMime = "";
+    return Promise.resolve(window.XPlayerSources.resolve(t)).then(function (r) {
+      if (!r || !r.url) return { ok: false, reason: "没有可下载地址" };
+      resolvedMime = r.mime || "";
+      return cache.storePinned(
+        { id: t.id, source: t.source, sourceId: t.sourceId, title: t.title },
+        r.url,
+        r.mime
+      );
+    }).then(function (res) {
+      if (!res || !res.ok) return { ok: false, reason: (res && res.error) || "下载失败" };
+      return { ok: true, size: res.size, rel: res.rel, mime: resolvedMime };
+    }).catch(function (e) {
+      return { ok: false, reason: (e && e.message) || "下载失败" };
+    });
+  }
+
+  function formatFromMime(mime) {
+    var m = String(mime || "").toLowerCase();
+    if (m.indexOf("flac") !== -1) return "FLAC";
+    if (m.indexOf("mp4") !== -1 || m.indexOf("aac") !== -1 || m.indexOf("m4a") !== -1) return "M4A";
+    if (m.indexOf("ogg") !== -1) return "OGG";
+    if (m.indexOf("wav") !== -1) return "WAV";
+    return "MP3";
+  }
+
+  /**
+   * 单曲入库 = 下载保存到本地。
+   * 能下载：先下载，成功才写曲库（offline=true）。
+   * 不能下载（纯浏览器）：降级为「仅收藏」，并明确告知联网播放。
+   */
+  function saveOnlineTrack(t) {
+    var L = window.XPlayerLibrary;
+    if (!L || typeof L.saveTrack !== "function") {
+      toast("当前环境不支持入库", { type: "warn" });
+      return false;
+    }
+    if (L.isSaved(t.id)) {
+      var cur = L.state.byId[t.id];
+      if (cur && !cur.offline) return downloadSavedTrack(cur);
+      toast("已经在「我的曲库」里了", { type: "warn" });
+      return false;
+    }
+
+    var cache = window.XPlayerCache;
+    var canDownload = !!(cache && typeof cache.storePinned === "function" && cache.available());
+    if (!canDownload) {
+      var fallbackOk = L.saveTrack(savedMeta(t, { offline: false }));
+      if (fallbackOk) {
+        toast("已收藏到曲库（当前环境不能下载，联网播放）", { type: "warn" });
+        refreshAfterLibraryChange();
+      }
+      return fallbackOk;
+    }
+
+    toast("正在下载「" + t.title + "」…");
+    downloadOnlineTrack(t).then(function (res) {
+      if (!res.ok) {
+        toast("入库失败：" + (res.reason || "下载没成功"), { type: "error" });
+        return;
+      }
+      var ok = L.saveTrack(savedMeta(t, { offline: true, fileSize: res.size || 0, format: formatFromMime(res.mime) }));
+      if (!ok && L.isSaved(t.id)) {
+        L.markSavedOffline(t.id, { size: res.size });
+        ok = true;
+      }
+      if (!ok) {
+        toast("入库失败（条目缺少来源信息）", { type: "error" });
+        return;
+      }
+      toast((t.previewOnly ? "已保存 30 秒试听片段到本地" : "已入库并下载到本地") + "：" + t.title, { type: "success" });
+      refreshAfterLibraryChange();
+    });
+    return true;
+  }
+
+  /** 已入库但还没下载的条目：补下载。 */
+  function downloadSavedTrack(track) {
+    var L = window.XPlayerLibrary;
+    if (!track) return false;
+    if (track.offline) {
+      toast("这首已经在本地了", { type: "warn" });
+      return false;
+    }
+    toast("正在下载「" + track.title + "」…");
+    downloadOnlineTrack(track).then(function (res) {
+      if (!res.ok) {
+        toast("下载失败：" + (res.reason || "未知原因"), { type: "error" });
+        return;
+      }
+      L.markSavedOffline(track.id, { size: res.size });
+      toast("已下载到本地：" + track.title, { type: "success" });
+      refreshAfterLibraryChange();
+    });
+    return true;
+  }
+
+  /** 整张/整位/歌单：只收藏（不自动下载整张），单曲仍走「入库=下载」。 */
   function saveOnlineTracks(list, label) {
     var L = window.XPlayerLibrary;
     if (!L || typeof L.saveTrack !== "function") return;
@@ -1866,19 +1978,18 @@
     (list || []).forEach(function (t) {
       if (t && t.id && !L.isSaved(t.id) && saveOnlineTrackSilent(t)) n += 1;
     });
-    toast(n ? "已入库 " + n + " 首" + (label ? "（" + label + "）" : "") : "这些曲目已经在曲库里了",
-      { type: n ? "success" : "warn" });
+    toast(
+      n
+        ? "已收藏 " + n + " 首到曲库" + (label ? "（" + label + "）" : "") + "；单曲可用「入库」下载到本地"
+        : "这些曲目已经在曲库里了",
+      { type: n ? "success" : "warn" }
+    );
     refreshAfterLibraryChange();
   }
 
   function saveOnlineTrackSilent(t) {
     var L = window.XPlayerLibrary;
-    return L.saveTrack({
-      id: t.id, source: t.source, sourceId: t.sourceId, sourceName: t.sourceName,
-      title: t.title, artist: t.artist, album: t.album, albumId: t.albumId, artistId: t.artistId,
-      durationMs: t.durationMs, coverUrl: t.coverUrl, quality: t.quality,
-      previewOnly: t.previewOnly, year: t.year
-    });
+    return L.saveTrack(savedMeta(t, { offline: false }));
   }
 
   function refreshAfterLibraryChange() {
@@ -1897,7 +2008,7 @@
     if (!L || !track || !track.saved) return;
     confirmDialog({
       title: "从我的曲库移除",
-      message: "「" + track.title + "」会从曲库和相关歌单移除；不会删除磁盘上的任何文件。",
+      message: "「" + track.title + "」会从曲库和相关歌单移除，已下载的本地副本也会删除；不会影响源站文件。",
       confirmLabel: "移除",
       danger: true,
       onConfirm: function () {
@@ -1909,7 +2020,10 @@
         toast("已移出曲库", {
           type: "success",
           actionLabel: "撤销",
-          onAction: function () { L.saveTrack(removed); refreshAfterLibraryChange(); }
+          onAction: function () {
+            L.saveTrack(Object.assign({}, removed, { offline: false, fileSize: 0 }));
+            refreshAfterLibraryChange();
+          }
         });
         refreshAfterLibraryChange();
       }
@@ -1927,7 +2041,7 @@
       btn.disabled = true;
       btn.textContent = "搜索中…";
       box.innerHTML = '<div class="settings-row-desc">正在搜索「' + escapeHtml(query) + "」…</div>";
-      window.XPlayerSources.search(query, { limit: 20, timeoutMs: 5000 }).then(function (r) {
+      window.XPlayerSources.search(query, { limit: 60, timeoutMs: 8000 }).then(function (r) {
         btn.disabled = false;
         btn.textContent = "重新搜索";
         app.online = app.online || {};
@@ -1951,6 +2065,127 @@
     renderOnlineResults(query, app.online.lastResult);
   }
 
+  /* ---------- 只有歌曲结果的源：从命中曲目派生专辑/艺术家分组 ---------- */
+
+  function albumKeyOf(t) {
+    if (!t || !t.album) return "";
+    return t.source + "|" + (t.albumId || t.album);
+  }
+
+  function artistKeyOf(t) {
+    if (!t || !t.artist) return "";
+    return t.source + "|" + (t.artistId || t.artist);
+  }
+
+  function deriveOnlineAlbums(tracks) {
+    var map = Object.create(null);
+    (tracks || []).forEach(function (t) {
+      var key = albumKeyOf(t);
+      if (!key) return;
+      var one = map[key];
+      if (!one) {
+        one = {
+          id: "synth_al_" + key,
+          key: key,
+          synthetic: true,
+          title: t.album,
+          artist: t.artist || "",
+          year: t.year || 0,
+          trackCount: 0,
+          coverUrl: t.coverUrl || "",
+          sourceName: t.sourceName || t.source
+        };
+        map[key] = one;
+      }
+      one.trackCount += 1;
+      if (!one.coverUrl && t.coverUrl) one.coverUrl = t.coverUrl;
+    });
+    return Object.keys(map).map(function (k) { return map[k]; });
+  }
+
+  function deriveOnlineArtists(tracks) {
+    var map = Object.create(null);
+    (tracks || []).forEach(function (t) {
+      var key = artistKeyOf(t);
+      if (!key) return;
+      var one = map[key];
+      if (!one) {
+        one = {
+          id: "synth_ar_" + key,
+          key: key,
+          synthetic: true,
+          name: t.artist,
+          albumCount: 0,
+          trackCount: 0,
+          coverUrl: t.coverUrl || "",
+          sourceName: t.sourceName || t.source,
+          _albums: Object.create(null)
+        };
+        map[key] = one;
+      }
+      one.trackCount += 1;
+      var ak = albumKeyOf(t);
+      if (ak) one._albums[ak] = 1;
+    });
+    return Object.keys(map).map(function (k) {
+      var it = map[k];
+      it.albumCount = Object.keys(it._albums).length;
+      delete it._albums;
+      return it;
+    });
+  }
+
+  function onlineGroupTracks(kind, key) {
+    var tracks = (app.online && app.online.lastResult && app.online.lastResult.tracks) || [];
+    return tracks.filter(function (t) {
+      return (kind === "artists" || kind === "artist" ? artistKeyOf(t) : albumKeyOf(t)) === key;
+    });
+  }
+
+  function onlineGroupLabel(kind, tracks) {
+    if (!tracks.length) return kind === "artists" ? "艺术家" : "专辑";
+    return kind === "artists" || kind === "artist" ? tracks[0].artist : tracks[0].album;
+  }
+
+  function playOnlineGroup(kind, key, label) {
+    var tracks = onlineGroupTracks(kind, key);
+    if (!tracks.length) {
+      toast("这一组没有可播放的曲目", { type: "warn" });
+      return;
+    }
+    window.XPlayerLibrary.addTracks(tracks);
+    playOnlineTrack(tracks[0], { queue: tracks.map(function (t) { return t.id; }), label: label || onlineGroupLabel(kind, tracks) });
+  }
+
+  function showOnlineGroup(kind, key, title) {
+    var tracks = onlineGroupTracks(kind, key);
+    var box = $("#online-results");
+    if (!box) return;
+    var label = title || onlineGroupLabel(kind, tracks);
+    box.innerHTML =
+      '<div class="online-group-head"><span>' + escapeHtml(label) + '</span>' +
+      '<span class="online-group-count">' + tracks.length + " 条 · 来自本次搜索</span>" +
+      '<span style="flex:1"></span>' +
+      '<button type="button" class="btn btn-sm" data-online-group-play>播放全部</button>' +
+      '<button type="button" class="btn btn-sm btn-ghost" data-online-group-back>‹ 返回全部结果</button></div>' +
+      (tracks.length
+        ? tracks.map(function (t, i) { return onlineRowHtml(t, i); }).join("")
+        : '<div class="settings-row-desc">这一组没有曲目</div>');
+    bindOnlineRows(box, tracks);
+    var playBtn = box.querySelector("[data-online-group-play]");
+    if (playBtn) {
+      playBtn.addEventListener("click", function () {
+        playOnlineGroup(kind, key, label);
+      });
+    }
+    var back = box.querySelector("[data-online-group-back]");
+    if (back) {
+      back.addEventListener("click", function () {
+        if (app.online && app.online.lastQuery) renderOnlineResults(app.online.lastQuery, app.online.lastResult);
+      });
+    }
+  }
+
   function renderOnlineResults(query, r) {
     var box = $("#online-results");
     if (!box) return;
@@ -1960,17 +2195,28 @@
       html += '<div class="online-group-head"><span>歌曲</span><span class="online-group-count">' + tracks.length + " 条</span></div>";
       html += tracks.map(function (t, i) { return onlineRowHtml(t, i); }).join("");
     }
-    [["albums", "专辑"], ["artists", "艺术家"], ["playlists", "歌单"]].forEach(function (pair) {
-      var kind = pair[0];
-      var items = (r && r[kind]) || [];
+    var albums = (r && r.albums) || [];
+    var artists = (r && r.artists) || [];
+    var playlists = (r && r.playlists) || [];
+    // 源只返回歌曲（没有 albums/artists 能力）时，从命中曲目派生分组，
+    // 卡片点进去看的是「本次搜索命中的这一组」，不假装是完整专辑/艺术家目录。
+    if (!albums.length && tracks.length) albums = deriveOnlineAlbums(tracks);
+    if (!artists.length && tracks.length) artists = deriveOnlineArtists(tracks);
+    [["albums", "专辑", albums], ["artists", "艺术家", artists], ["playlists", "歌单", playlists]].forEach(function (g) {
+      var kind = g[0];
+      var label = g[1];
+      var items = g[2];
       if (!items.length) return;
-      html += '<div class="online-group-head"><span>' + pair[1] + '</span><span class="online-group-count">' +
-        items.length + " 条</span></div>" +
+      html += '<div class="online-group-head"><span>' + label + '</span><span class="online-group-count">' +
+        items.length + " 条" + (kind !== "playlists" && !((r && r[kind]) || []).length ? " · 来自搜索结果" : "") + "</span></div>" +
         '<div class="album-grid">' +
         items.slice(0, 12).map(function (it) { return onlineCardHtml(it, kind); }).join("") +
         "</div>";
     });
     html += onlineErrorsHtml(r && r.errors);
+    if (!playlists.length && tracks.length) {
+      html += '<div class="settings-row-desc">这个音源没有提供歌单搜索（歌单需要 Subsonic 这类声明 playlists 能力的源）。</div>';
+    }
     if (!html) {
       html = '<div class="settings-row-desc">没有结果' +
         (r && r.errors && r.errors.length ? "（" + r.errors.map(function (e) { return e.name || e.source; }).join("、") + " 失败）" : "") +
@@ -1995,7 +2241,7 @@
 
   /** 把在线曲目解析成可交给播放器的 track（优先进本地缓存）。 */
   function buildOnlineTrack(t, url, mime, cached) {
-    var format = /flac/i.test(mime) ? "FLAC" : /mp4|aac|m4a/i.test(mime || "") ? "M4A" : "MP3";
+    var format = formatFromMime(mime);
     return {
       id: t.id,
       sourceId: t.sourceId,
@@ -2086,8 +2332,9 @@
     if (!track || !track.source || track.source === "local" || track.source === "demo") return "";
     var parts = [sourceNameOf(track.source)];
     if (track.previewOnly) parts.push("试听");
-    if (track.cached) parts.push("已缓存");
-    var cls = "pb-source" + (track.previewOnly ? " is-preview" : "") + (track.cached ? " is-cached" : "");
+    if (track.offline) parts.push("本地");
+    else if (track.cached) parts.push("已缓存");
+    var cls = "pb-source" + (track.previewOnly ? " is-preview" : "") + (track.cached || track.offline ? " is-cached" : "");
     return '<button type="button" class="' + cls + ' js-source-switch" title="换源（在其它音源里找同款）">' +
       escapeHtml(parts.join(" · ")) + "</button>";
   }
@@ -2139,25 +2386,50 @@
 
   /** 在线结果行的「⋯」菜单：比本地面板菜单多「换源」「入库」。 */
   function openOnlineMenu(t, x, y) {
+    var L = window.XPlayerLibrary;
     var saved = isSavedTrack(t);
+    var savedTrack = saved && L && L.state && L.state.byId ? L.state.byId[t.id] : null;
+    var canDownload = !!(window.XPlayerCache && window.XPlayerCache.available && window.XPlayerCache.available());
     var items = [
       { label: "播放", onSelect: function () { playOnlineTrack(t); } },
       { label: "加入队列", onSelect: function () { enqueueOnlineTrack(t); } },
       { label: "换源播放", onSelect: function () { switchSourcePlay(t); } },
-      { separator: true },
-      { label: saved ? "已入库（从曲库移除）" : "入库到我的曲库", onSelect: function () {
-          if (!saved) { saveOnlineTrack(t); return; }
-          var track = XPlayerLibrary.state.byId[t.id];
-          if (track) removeSavedTrack(track);
-        } },
-      { separator: true },
-      { label: "查看曲目详情", onSelect: function () {
-          ensureOnlineTrack(t).then(function (tr) {
-            window.location.hash = "#/now";
-            void tr;
-          }).catch(function () {});
-        } }
+      { separator: true }
     ];
+    if (!saved) {
+      items.push({
+        label: canDownload ? "入库（下载到本地）" : "收藏到我的曲库（不能下载）",
+        onSelect: function () { saveOnlineTrack(t); }
+      });
+    } else if (!savedTrack || !savedTrack.offline) {
+      if (canDownload) {
+        items.push({
+          label: "下载到本地",
+          onSelect: function () { downloadSavedTrack(savedTrack || t); }
+        });
+      }
+      items.push({
+        label: "从我的曲库移除",
+        danger: true,
+        onSelect: function () { if (savedTrack) removeSavedTrack(savedTrack); }
+      });
+    } else {
+      items.push({
+        label: "已下载（从曲库移除）",
+        danger: true,
+        onSelect: function () { if (savedTrack) removeSavedTrack(savedTrack); }
+      });
+    }
+    items.push({ separator: true });
+    items.push({
+      label: "查看曲目详情",
+      onSelect: function () {
+        ensureOnlineTrack(t).then(function (tr) {
+          window.location.hash = "#/now";
+          void tr;
+        }).catch(function () {});
+      }
+    });
     openMenu(items, x, y);
   }
 
@@ -2557,11 +2829,14 @@
       sub = item.trackCount ? item.trackCount + " 首" : "";
     }
     if (!sub) sub = item.sourceName || "";
+    var synth = item.synthetic
+      ? ' data-online-synthetic="1" data-online-key="' + escapeHtml(item.key || "") + '"'
+      : "";
     var play = '<button type="button" class="card-play-fab js-online-play" data-online-kind="' + kind +
-      '" data-online-id="' + escapeHtml(item.id) + '" data-online-title="' + escapeHtml(title) +
-      '" title="播放全部" aria-label="播放 ' + escapeHtml(title) + '">' + svgIcon("play", 14) + "</button>";
-    return '<div class="album-card is-online" data-online-kind="' + kind + '" data-online-id="' + escapeHtml(item.id) +
-      '" tabindex="0" data-testid="online-card">' +
+      '" data-online-id="' + escapeHtml(item.id) + '" data-online-title="' + escapeHtml(title) + '"' + synth +
+      ' title="播放全部" aria-label="播放 ' + escapeHtml(title) + '">' + svgIcon("play", 14) + "</button>";
+    return '<div class="album-card is-online" data-online-kind="' + kind + '" data-online-id="' + escapeHtml(item.id) + '"' + synth +
+      ' tabindex="0" data-testid="online-card">' +
       '<div class="album-cover-wrap">' + coverBox({ key: item.id, label: title, hasArt: true, url: item.coverUrl || "" }) + play + "</div>" +
       '<div class="album-meta">' +
       '<span class="album-title">' + escapeHtml(title) + "</span>" +
@@ -2688,7 +2963,7 @@
         '<div class="detail-actions" data-testid="online-detail-actions">' +
         '<button type="button" class="btn btn-primary" data-online-detail-play' + disabled + '>' + svgIcon("play", 16) + "播放全部</button>" +
         '<button type="button" class="btn" data-online-detail-queue' + disabled + ">加入队列</button>" +
-        '<button type="button" class="btn" data-online-detail-save' + disabled + ">入库</button>" +
+        '<button type="button" class="btn" data-online-detail-save' + disabled + ' title="只收藏到曲库，不下载整张；单曲可在 ⋯ 菜单里入库下载">收藏整张</button>' +
         "</div>" +
         (rows || '<div class="settings-row-desc">没有曲目</div>') +
         '<div class="settings-row-desc" style="margin-top:var(--s-4)">在线条目只提供试听或你自己的服务器流；播放失败时可在播放条点来源换源。</div>' +
@@ -3157,13 +3432,18 @@
         "</div></div>";
     }
     var s = C.stats();
+    var pinned = typeof C.pinnedStats === "function" ? C.pinnedStats() : { count: 0, bytes: 0 };
     return '<div class="settings-row"><div class="settings-row-info">' +
       '<span class="settings-row-title">试听缓存</span>' +
       '<span class="settings-row-desc">已缓存 ' + s.count + " 首 · " + formatBytes(s.bytes) +
       " / 上限 " + formatBytes(s.maxBytes) + "（超了自动删最旧的）；播过的在线曲目存在本机，二次播放不联网</span>" +
       '</div><div class="settings-actions">' +
       '<button type="button" class="btn btn-sm" data-cache-act="clear"' + (s.count ? "" : " disabled") + ">清理</button>" +
-      "</div></div>";
+      "</div></div>" +
+      '<div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-title">入库下载</span>' +
+      '<span class="settings-row-desc">已下载 ' + pinned.count + " 首 · " + formatBytes(pinned.bytes) +
+      "（「入库」保存的本地副本，不参与试听缓存清理；在曲库移除时删除）</span></div></div>";
   }
 
   function bindCacheRow(box) {

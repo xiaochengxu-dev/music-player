@@ -25,6 +25,7 @@ function check(name, ok, extra) {
 const app = read("js/app.js");
 const library = read("js/library.js");
 const mock = read("js/mock.js");
+const cache = read("js/cache.js");
 const itunes = read("plugins/itunes/main.js");
 const subsonic = read("plugins/subsonic/main.js");
 
@@ -49,6 +50,13 @@ const APP_HOOKS = [
   ["队列调整/移除", 'data-queue-act'],
   ["空态去设置", 'data-go-sources'],
   ["入库函数", "function saveOnlineTrack"],
+  ["入库=下载", "function downloadOnlineTrack"],
+  ["下载到本地菜单", "入库（下载到本地）"],
+  ["已下载徽标", 'track.offline ? "已下载"'],
+  ["派生专辑分组", "function deriveOnlineAlbums"],
+  ["派生艺术家分组", "function deriveOnlineArtists"],
+  ["派生分组详情", "function showOnlineGroup"],
+  ["合成卡片标记", "data-online-synthetic"],
   ["行内移出曲库", "function removeSavedTrack"],
   ["整张播放（在线）", "function playOnlineCollection"],
   ["在线详情返回上下文", "function onlineBack"],
@@ -66,6 +74,7 @@ check("不再有 app.online.detail 内存态", !app.includes("app.online.detail"
 check("数据层：已入库曲目存储键", library.includes("xplayer.library.savedTracks.v1"));
 check("数据层：歌单存储键", library.includes("xplayer.library.playlists.v1"));
 check("数据层：入库 API", library.includes("saveTrack: saveTrack"));
+check("数据层：已下载状态", library.includes("markSavedOffline"));
 check("数据层：移出 API", library.includes("removeSavedTrack: removeSavedTrack"));
 check("数据层：歌单搜索", library.includes("playlists: playlists.filter"));
 check("数据层：真实模式不再空歌单", library.includes("function ownRepo()"));
@@ -77,6 +86,13 @@ check("播放器：队列移动", mock.includes("moveQueueItem"));
 check("播放器：队列移除", mock.includes("removeQueueItem"));
 check("播放器：清空队列", mock.includes("clearQueue"));
 check("播放器：解析中不用假时钟", mock.includes("pendingTrack.source"));
+check("播放器：本地优先于联网", mock.includes("cache.tryOpen(tr)"));
+
+check("下载层：入库目录", cache.includes('LIB_DIR = "library/media"'));
+check("下载层：独立索引", cache.includes("xplayer.library.media.index"));
+check("下载层：入库下载 API", cache.includes("storePinned") && cache.includes("removePinned"));
+check("下载层：文件名防撞", cache.includes("hashStr(track.sourceId)"));
+check("缓存层：本地文件优先", cache.includes("peekPinned(track) || peek(track)"));
 
 check("iTunes：专辑搜索", itunes.includes('"album"'));
 check("iTunes：艺术家搜索", itunes.includes('"musicArtist"'));

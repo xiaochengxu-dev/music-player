@@ -940,44 +940,61 @@
     el.dataset.trackId = tr.id;
     el.removeAttribute("src");
     try { el.load(); } catch (e) { /* 忽略 */ }
-    if (!global.XPlayerSources || typeof global.XPlayerSources.resolve !== "function") {
+
+    function fail(code, message) {
       el.dataset.resolving = "";
-      emit("error", { code: "EUNSUPPORTED", message: "当前环境没有在线音源运行时" });
-      state.status = "paused";
-      notifyState(false);
-      return;
-    }
-    var sourceList = typeof global.XPlayerSources.list === "function" ? global.XPlayerSources.list() : [];
-    var sourceEnabled = !tr.source || sourceList.some(function (s) { return s.id === tr.source; });
-    if (!sourceEnabled) {
-      el.dataset.resolving = "";
-      emit("error", {
-        code: "EUNSUPPORTED",
-        message: "当前环境没有启用音源「" + (tr.sourceName || tr.source) + "」；到 设置 · 音源 启用，或使用 XShell 版"
-      });
-      state.status = "paused";
-      notifyState(false);
-      return;
-    }
-    global.XPlayerSources.resolve(tr).then(function (r) {
-      if (!r || !r.url) throw new Error("没有可用音源");
       if (state.trackId !== tr.id) return;
-      tr.src = r.url;
+      emit("error", { code: code, message: message });
+      state.status = "paused";
+      notifyState(false);
+    }
+
+    function finish(url, hit) {
+      if (!url || state.trackId !== tr.id) return;
+      tr.src = url;
+      if (hit) {
+        tr.cached = true;
+        if (hit.pinned) tr.offline = true;
+      }
       el.dataset.resolving = "";
-      el.src = r.url;
+      el.src = url;
       el.volume = state.volume;
       if (state.positionMs > 0) el.dataset.pendingSeek = String(state.positionMs);
       el.load();
       if (state.status === "playing") el.play().catch(function () { /* 自动播放被拒，保持 paused */ });
-    }).catch(function (err) {
-      el.dataset.resolving = "";
-      if (state.trackId !== tr.id) return;
-      emit("error", {
-        code: (err && err.code) || "PLAYBACK_ERROR",
-        message: "解析失败：" + ((err && err.message) || (tr && tr.title) || "未知曲目")
+    }
+
+    // 入库下载（library/media）或试听缓存优先：本地有文件就不再联网
+    var cache = global.XPlayerCache;
+    var cachedTry = (cache && typeof cache.tryOpen === "function")
+      ? Promise.resolve(cache.tryOpen(tr)).catch(function () { return null; })
+      : Promise.resolve(null);
+
+    cachedTry.then(function (hit) {
+      if (hit && hit.url) {
+        finish(hit.url, hit);
+        return;
+      }
+      if (!global.XPlayerSources || typeof global.XPlayerSources.resolve !== "function") {
+        fail("EUNSUPPORTED", "当前环境没有在线音源运行时");
+        return;
+      }
+      var sourceList = typeof global.XPlayerSources.list === "function" ? global.XPlayerSources.list() : [];
+      var sourceEnabled = !tr.source || sourceList.some(function (s) { return s.id === tr.source; });
+      if (!sourceEnabled) {
+        fail("EUNSUPPORTED",
+          "当前环境没有启用音源「" + (tr.sourceName || tr.source) + "」；到 设置 · 音源 启用，或使用 XShell 版");
+        return;
+      }
+      return global.XPlayerSources.resolve(tr).then(function (r) {
+        if (!r || !r.url) throw new Error("没有可用音源");
+        finish(r.url, null);
+      }).catch(function (err) {
+        fail((err && err.code) || "PLAYBACK_ERROR",
+          "解析失败：" + ((err && err.message) || (tr && tr.title) || "未知曲目"));
       });
-      state.status = "paused";
-      notifyState(false);
+    }).catch(function (err) {
+      fail("PLAYBACK_ERROR", "解析失败：" + ((err && err.message) || "未知错误"));
     });
   }
 

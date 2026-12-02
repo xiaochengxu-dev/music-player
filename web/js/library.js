@@ -804,6 +804,8 @@
       sampleRate: 0,
       path: source + ":" + (track.sourceId || ""),
       saved: true,
+      offline: !!track.offline,
+      fileSize: Number(track.fileSize) || 0,
       addedAt: Date.now()
     };
   }
@@ -821,12 +823,29 @@
     return true;
   }
 
-  function removeSavedTrack(id) {
-    if (!ownRepo()) return null;
+  /** 补写「已下载到本地」状态（元数据先入库、下载随后完成的场景）。 */
+  function markSavedOffline(id, info) {
+    if (!ownRepo() || !id) return false;
+    var idx = savedTracks.findIndex(function (tr) { return tr.id === id; });
+    if (idx === -1) return false;
+    savedTracks[idx].offline = true;
+    savedTracks[idx].fileSize = Number(info && info.size) || 0;
+    persistSaved();
+    rebuildIndexes();
+    return true;
+  }
+
+  function removeSavedTrack(id) {    if (!ownRepo()) return null;
     var idx = savedTracks.findIndex(function (tr) { return tr.id === id; });
     if (idx === -1) return null;
     var removed = savedTracks.splice(idx, 1)[0];
     persistSaved();
+    // 同步删除「入库」下载到本地的文件（只是本地副本，不动源站）
+    try {
+      if (global.XPlayerCache && typeof global.XPlayerCache.removePinned === "function") {
+        global.XPlayerCache.removePinned(removed);
+      }
+    } catch (e) { /* 删除失败不影响从曲库移除 */ }
     // 从歌单里一并摘掉：曲目已不在曲库，歌单里留着只会变成「不可用」
     var changed = false;
     playlists.forEach(function (pl) {
@@ -860,6 +879,7 @@
     clear: clear,
     addTracks: addTracks,
     saveTrack: saveTrack,
+    markSavedOffline: markSavedOffline,
     removeSavedTrack: removeSavedTrack,
     isSaved: isSaved,
     savedTracks: function () { return savedTracks.map(function (tr) { return Object.assign({}, tr); }); },

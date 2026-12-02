@@ -17,6 +17,9 @@
   var host = global.XPlayerHost || null;
   var DIR = "cache/media";
   var INDEX_KEY = "xplayer.cache.index";
+  /* 「入库」= 下载保存到本地：独立目录 + 独立索引，不参与试听缓存的自动清理。 */
+  var LIB_DIR = "library/media";
+  var LIB_INDEX_KEY = "xplayer.library.media.index";
   var MAX_BYTES = 2 * 1024 * 1024 * 1024; // 上限 2GB：超了按最旧的先删
 
   function has() {
@@ -38,9 +41,26 @@
   function writeIndex(idx) {
     try { global.localStorage.setItem(INDEX_KEY, JSON.stringify(idx)); } catch (e) {}
   }
+  function readLibIndex() {
+    try { return JSON.parse(global.localStorage.getItem(LIB_INDEX_KEY) || "{}"); } catch (e) { return {}; }
+  }
+  function writeLibIndex(idx) {
+    try { global.localStorage.setItem(LIB_INDEX_KEY, JSON.stringify(idx)); } catch (e) {}
+  }
 
   function safeName(s) {
     return String(s || "").replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64);
+  }
+
+  /** sourceId 可能是长 JSON（第三方引擎）：用哈希避免文件名截断后互相覆盖。 */
+  function hashStr(s) {
+    var h = 2166136261;
+    var str = String(s || "");
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
   }
 
   function extFor(mime) {
@@ -64,6 +84,11 @@
     return DIR + "/" + safeName(track.source) + "-" + safeName(track.sourceId) + "." + extFor(mime);
   }
 
+  function pathForPinned(track, mime) {
+    return LIB_DIR + "/" + safeName(track.source) + "-" + hashStr(track.sourceId) + "-" +
+      safeName(track.sourceId).slice(0, 24) + "." + extFor(mime);
+  }
+
   /** 索引里有没有这首歌（不同步磁盘） */
   function peek(track) {
     if (!track) return null;
@@ -71,19 +96,27 @@
     return idx[track.id] || null;
   }
 
-  /** 命中且文件仍在 → 返回可播 URL；否则 null */
+  /** 「入库」的本地文件索引（优先于试听缓存） */
+  function peekPinned(track) {
+    if (!track) return null;
+    var idx = readLibIndex();
+    return idx[track.id] || null;
+  }
+
+  /** 命中且文件仍在 → 返回可播 URL；否则 null。入库文件优先于试听缓存。 */
   function tryOpen(track) {
     if (!has() || !track) return Promise.resolve(null);
-    var entry = peek(track);
+    var entry = peekPinned(track) || peek(track);
     var g = grant();
     if (!entry || !g) return Promise.resolve(null);
     return host.call("fs.stat", { dir: g, rel: entry.rel }).then(function (r) {
       if (!r || !r.exists || r.is_dir) {
         forget(track);
+        forgetPinned(track);
         return null;
       }
       return host.call("media.open", { dir: g, rel: entry.rel }).then(function (media) {
-        return { url: media.url, mime: mimeFor(entry.rel), cached: true, size: r.size };
+        return { url: media.url, mime: mimeFor(entry.rel), cached: true, pinned: !!peekPinned(track), size: r.size };
       });
     }).catch(function () { return null; });
   }
@@ -123,7 +156,91 @@
       });
   }
 
-  /** 超过上限时按 at 从旧到新删，直到降回上限以下。 */
+  /**
+   * 「入库」：把整首音频下载到应用私有目录的 library/media，独立索引，
+   * 不参与试听缓存的自动清理。返回 {ok,size,rel}。
+   */
+  function storePinned(track, url, mime) {
+    if (!has() || !track || !url) return Promise.resolve({ ok: false, error: "当前宿主不支持下载（net.download）" });
+    var g = grant();
+    if (!g) return Promise.resolve({ ok: false, error: "没有应用私有目录授权" });
+    var existing = peekPinned(track);
+    if (existing) return Promise.resolve({ ok: true, size: existing.size, rel: existing.rel, already: true });
+
+    var rel = pathForPinned(track, mime);
+    return host.call("fs.mkdir", { dir: g, rel: "library" }).catch(function () { /* 已存在 */ })
+      .then(function () {
+        return host.call("fs.mkdir", { dir: g, rel: LIB_DIR }).catch(function () { /* 已存在 */ });
+      })
+      .then(function () {
+        return host.call("net.download", {
+          url: url,
+          dir: g,
+          rel: rel,
+          resume: true,
+          threads: 4,
+          overwrite: "replace"
+        });
+      })
+      .then(function (res) {
+        var path = (res && res.rel) || rel;
+        var size = (res && res.size) || 0;
+        var fill = size > 0 ? Promise.resolve(size)
+          : host.call("fs.stat", { dir: g, rel: path }).then(function (r) { return (r && r.size) || 0; }).catch(function () { return 0; });
+        return fill.then(function (bytes) {
+          var idx = readLibIndex();
+          idx[track.id] = { rel: path, size: bytes, at: Date.now(), mime: mime || "" };
+          writeLibIndex(idx);
+          emit();
+          return { ok: true, size: bytes, rel: path };
+        });
+      })
+      .catch(function (e) {
+        return { ok: false, error: (e && e.message) || "下载失败" };
+      });
+  }
+
+  /** 删掉「入库」文件（从我的曲库移除时调用）。 */
+  function removePinned(track) {
+    if (!track) return Promise.resolve(false);
+    var idx = readLibIndex();
+    var entry = idx[track.id];
+    if (!entry) return Promise.resolve(false);
+    var g = grant();
+    var done = g
+      ? host.call("fs.remove", { dir: g, rel: entry.rel }).catch(function () { return false; })
+      : Promise.resolve(false);
+    return done.then(function () {
+      delete idx[track.id];
+      writeLibIndex(idx);
+      emit();
+      return true;
+    });
+  }
+
+  /** 文件已经不在（用户手删 / 壳清理）：只清索引。 */
+  function forgetPinned(track) {
+    if (!track) return;
+    var idx = readLibIndex();
+    if (idx[track.id]) {
+      delete idx[track.id];
+      writeLibIndex(idx);
+      emit();
+    }
+  }
+
+  function pinnedStats() {
+    var idx = readLibIndex();
+    var count = 0;
+    var bytes = 0;
+    Object.keys(idx).forEach(function (k) {
+      count++;
+      bytes += Number(idx[k] && idx[k].size) || 0;
+    });
+    return { count: count, bytes: bytes };
+  }
+
+
   function enforceLimit() {
     var idx = readIndex();
     var items = Object.keys(idx).map(function (k) {
@@ -208,6 +325,12 @@
     stats: stats,
     enforceLimit: enforceLimit,
     maxBytes: MAX_BYTES,
-    clear: clear
+    clear: clear,
+    /* 入库下载（library/media，不参与试听缓存清理） */
+    storePinned: storePinned,
+    removePinned: removePinned,
+    forgetPinned: forgetPinned,
+    peekPinned: peekPinned,
+    pinnedStats: pinnedStats
   };
 })(window);
