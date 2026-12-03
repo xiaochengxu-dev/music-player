@@ -1,7 +1,7 @@
 # 音匣 XPlayer：PWA 化与 XShell 接入方案
 
 > 本文回答两件事：① 参考 `D:\work\marktext` 的 PWA 实现，把音匣做成可安装、可离线的 PWA；
-> ② 说清楚「让音匣成为 XShell（`D:\work\xiaozhai-dev`）里的一个应用」需要什么、现在到哪一步。
+> ② 说清楚「让音匣成为 XShell（`D:\xiaochengxu-dev\xshell`）里的一个应用」需要什么、现在到哪一步。
 >
 > 状态：PWA 与宿主适配层已落地并在浏览器里验证（含断网回退）；壳侧 v0.2 能力尚未实现，
 > 安装步骤、能力契约与验收清单见 §3 / §4。

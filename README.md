@@ -53,7 +53,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy-xiaozhai.ps1 -D
 > 对不上直接失败。
 
 链路：Cloudflare DNS → 香港 `190.92.241.251:443` → frps `20072` → mf01 `zhai-frpc` → `zhai-demo-router:8088` 按 Host 分发。
-**新增一级子域不用改 DNS / 香港 / frp，只改 mf01 的 router 配置**（见 `D:\xiaochengxu.dev\qcloud\xiaozhai-dev`）。
+**新增一级子域不用改 DNS / 香港 / frp，只改 mf01 的 router 配置**（见 `D:\xiaozhai.dev\qcloud\xiaozhai-dev`）。
 
 缓存口径：`css/js/图标` 不带内容哈希，服务器统一 `no-cache`；SW 与 manifest 同样 `no-cache`；离线缓存由站内 `sw.js` 负责。
 

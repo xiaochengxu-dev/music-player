@@ -1,6 +1,6 @@
 # XShell v0.2 能力扩展需求文档
 
-> 读者：负责扩展 `D:\work\xiaozhai-dev`（XShell）的 session。
+> 读者：负责扩展 `D:\xiaochengxu-dev\xshell`（XShell）的 session。
 > 目标：为「Rust + WASM 音乐播放器」补齐四类底座能力，并保持 v0 的安全模型不被绕过。
 > 本文是**需求与契约**，不是实现说明；实现方式可自行决定，但 §4 的接口签名、错误码、验收用例是对外契约。
 > 状态：待评审 ｜ 版本：v0.2-draft ｜ 依赖：无（P1/P2 需按顺序落地）
