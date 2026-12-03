@@ -1039,8 +1039,13 @@ a {
   margin-inline: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--s-5);
+  gap: var(--s-6);
 }
+.sources-wrap .page-header { margin-bottom: 0; }
+.sources-wrap .settings-card-head { padding: var(--s-4) var(--s-5); }
+.sources-wrap .settings-row { padding: var(--s-4) var(--s-5); }
+.sources-wrap .settings-row-info { gap: var(--s-1-5); }
+.sources-wrap .src-warn { padding: var(--s-3) var(--s-5); }
 
 .settings-card {
   background: var(--bg-elev-1);
@@ -2322,7 +2327,7 @@ html[data-frameless="1"] .resize-frame {
  * 注意 [hidden] 必须显式写：作者样式里的 display:grid 会盖掉 UA 的 [hidden]{display:none}，
  * 否则面板永远展开，整张「音源」卡会变成一堵表单墙。 */
 .plg-config {
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  padding: var(--s-4) var(--s-5) var(--s-5);
   border-top: 1px dashed var(--line);
   display: grid;
   gap: var(--s-3);
@@ -2332,11 +2337,11 @@ html[data-frameless="1"] .resize-frame {
 
 /* 本地引擎（宿主托管服务）：和配置面板同一套缩进，别再贴卡片边缘 */
 .plg-svc {
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  padding: var(--s-4) var(--s-5) var(--s-5);
   border-top: 1px solid var(--line-subtle);
   background: var(--bg-base);
   display: grid;
-  gap: var(--s-2);
+  gap: var(--s-3);
 }
 .plg-svc .settings-row-desc { line-height: 1.5; }
 
@@ -2372,7 +2377,7 @@ html[data-frameless="1"] .resize-frame {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-2);
-  padding: var(--s-3) var(--s-4) var(--s-4);
+  padding: var(--s-4) var(--s-5) var(--s-5);
 }
 .src-stat {
   flex: 1 1 140px;
@@ -2438,7 +2443,7 @@ html[data-frameless="1"] .resize-frame {
 .cache-meter {
   width: min(320px, 100%);
   height: 6px;
-  margin-top: var(--s-1);
+  margin: var(--s-2) 0 var(--s-1);
   border-radius: var(--r-pill);
   background: var(--bg-elev-3);
   overflow: hidden;
