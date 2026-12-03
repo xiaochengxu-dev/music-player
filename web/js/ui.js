@@ -56,7 +56,8 @@
       grip: '<circle cx="9" cy="6" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="15" cy="6" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="9" cy="12" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="15" cy="12" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="9" cy="18" r="1.4" fill="currentColor" stroke="none"></circle><circle cx="15" cy="18" r="1.4" fill="currentColor" stroke="none"></circle>',
       info: '<circle cx="12" cy="12" r="9"></circle><line x1="12" y1="11" x2="12" y2="16"></line><circle cx="12" cy="8" r="0.7" fill="currentColor" stroke="none"></circle>',
       trash: '<polyline points="4 7 20 7"></polyline><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path><path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13"></path>',
-      edit: '<path d="M4 20h4l10-10-4-4L4 16z"></path><line x1="14" y1="6" x2="18" y2="10"></line>'
+      edit: '<path d="M4 20h4l10-10-4-4L4 16z"></path><line x1="14" y1="6" x2="18" y2="10"></line>',
+      plug: '<path d="M9 3v5"></path><path d="M15 3v5"></path><path d="M7 8h10v3a5 5 0 0 1-10 0z"></path><path d="M12 16v5"></path>'
     };
     return (
       '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +

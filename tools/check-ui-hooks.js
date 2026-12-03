@@ -48,7 +48,7 @@ const APP_HOOKS = [
   ["查看全部（带 q）", 'data-back-search'],
   ["入库（在线详情）", 'data-online-detail-save'],
   ["队列调整/移除", 'data-queue-act'],
-  ["空态去设置", 'data-go-sources'],
+  ["空态去音源", 'data-go-sources'],
   ["入库函数", "function saveOnlineTrack"],
   ["入库=下载", "function downloadOnlineTrack"],
   ["平台标记", "t.platform ?"],

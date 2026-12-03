@@ -1361,7 +1361,7 @@
       var sourceEnabled = !tr.source || sourceList.some(function (s) { return s.id === tr.source; });
       if (!sourceEnabled) {
         fail("EUNSUPPORTED",
-          "当前环境没有启用音源「" + (tr.sourceName || tr.source) + "」；到 设置 · 音源 启用，或使用 XShell 版");
+          "当前环境没有启用音源「" + (tr.sourceName || tr.source) + "」；到「音源」页启用，或使用 XShell 版");
         return;
       }
       return global.XPlayerSources.resolve(tr).then(function (r) {

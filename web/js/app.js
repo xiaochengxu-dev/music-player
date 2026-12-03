@@ -884,12 +884,16 @@
       item("downloads", "下载", "queue", null, (dlc.active + dlc.failed) || null) +
       "</div>" +
       (function () {
+        var canBrowse = false;
+        try { canBrowse = !!(window.XPlayerSources && window.XPlayerSources.browseAvailable()); } catch (e) { canBrowse = false; }
+        var pending = 0;
         try {
-          if (!window.XPlayerSources || !window.XPlayerSources.browseAvailable()) return "";
-        } catch (e) { return ""; }
+          pending = pluginTroubleCount(window.XPlayerPlugins ? window.XPlayerPlugins.list() : []);
+        } catch (e) { pending = 0; }
         return '<div class="nav-group">' +
           '<div class="nav-group-head"><span>在线</span></div>' +
-          item("online", "在线曲库", "folder", null, null) +
+          (canBrowse ? item("online", "在线曲库", "folder", null, null) : "") +
+          item("sources", "音源", "plug", null, pending || null) +
           "</div>";
       })() +      '<div class="nav-group">' +
       '<div class="nav-group-head"><span>歌单</span></div>' +
@@ -1943,10 +1947,10 @@
     var enabledIds = [];
     try { enabledIds = Object.keys(S._entries || {}); } catch (e) { enabledIds = []; }
     if (enabledIds.length === 1 && enabledIds[0] === "itunes") {
-      toast("当前只启用了试听源，无法下载整曲；请到 设置 → 音源 确认并启用可下载的源", {
+      toast("当前只启用了试听源，无法下载整曲；请到「音源」页确认并启用可下载的源", {
         type: "warn",
-        actionLabel: "去设置",
-        onAction: function () { navigate("settings"); }
+        actionLabel: "去音源",
+        onAction: function () { navigate("sources"); }
       });
       return;
     }
@@ -1983,7 +1987,7 @@
             }).filter(Boolean);
           } catch (e) { /* 忽略 */ }
           var hint = names.length <= 1
-            ? "当前在线只有「" + (names[0] || "试听源") + "」可用，它可能只提供试听；请先在 设置 → 音源 启用可下载的源"
+            ? "当前在线只有「" + (names[0] || "试听源") + "」可用，它可能只提供试听；请先在「音源」页启用可下载的源"
             : "找到同名专辑，但曲目都只有试听或取不到音频";
           toast("没找到可下载的整曲：" + hint, {
             type: "warn",
@@ -2900,7 +2904,7 @@
 
   /** 在线搜索入口按钮的文案（源名动态）。 */
   function onlineSearchLabel(canOnline) {
-    if (!canOnline) return "去设置 · 音源";
+    if (!canOnline) return "去音源";
     var list = window.XPlayerSources && window.XPlayerSources.list ? window.XPlayerSources.list() : [];
     return list.length === 1 ? "在 " + list[0].name + " 搜索" : "在线搜索（" + list.length + " 个源）";
   }
@@ -3205,7 +3209,7 @@
       '<div class="search-empty-actions">' +
       (canOnline
         ? '<button type="button" class="btn btn-sm btn-primary" data-search-online-cta data-testid="search-online-cta">在线搜索</button>'
-        : '<button type="button" class="btn btn-sm btn-primary" data-go-sources data-testid="go-sources-empty">去设置 · 音源</button>') +
+        : '<button type="button" class="btn btn-sm btn-primary" data-go-sources data-testid="go-sources-empty">去音源</button>') +
       '<button type="button" class="btn btn-sm" data-focus-search>换个关键词</button>' +
       "</div></div>";
   }
@@ -3215,12 +3219,12 @@
     var head = '<div class="section-header"><h2 class="section-title">在线</h2><div class="group-actions">' +
       (canOnline
         ? '<button type="button" class="btn btn-sm" id="btn-online-search" data-testid="online-search">' + label + "</button>"
-        : '<button type="button" class="btn btn-sm" data-go-sources data-testid="go-sources">去设置 · 音源</button>') +
+        : '<button type="button" class="btn btn-sm" data-go-sources data-testid="go-sources">去音源</button>') +
       "</div></div>";
     var body = canOnline
       ? '<div class="settings-row-desc" id="online-hint">点按钮在线搜「' + escapeHtml(query) + "」（试听/个人库；不会自动播放）</div>"
       : '<div class="settings-row-desc">' +
-        (canNet ? "还没有启用任何在线音源（设置 → 音源）" : "浏览器模式没有出网能力；在线搜索需要 XShell v0.3（net.fetch）。") +
+        (canNet ? "还没有启用任何在线音源（侧栏 → 音源）" : "浏览器模式没有出网能力；在线搜索需要 XShell v0.3（net.fetch）。") +
         "</div>";
     return '<div class="search-group" id="search-online" data-testid="search-group-online">' +
       head + '<div id="online-results">' + body + "</div></div>";
@@ -3564,7 +3568,7 @@
     setTopbarTitle("在线");
     var S = window.XPlayerSources;
     if (!S || !S.browseAvailable) {
-      mount(emptyState({ icon: "info", title: "还没有在线音源", desc: "去 设置 → 音源 启用一个。" }));
+      mount(emptyState({ icon: "info", title: "还没有在线音源", desc: "去「音源」页启用一个。" }));
       return;
     }
     if (!S.browseAvailable()) {
@@ -3979,11 +3983,7 @@
   }
 
   function goToSources() {
-    navigate("settings");
-    setTimeout(function () {
-      var node = document.getElementById("plugins-card-body");
-      if (node && node.scrollIntoView) node.scrollIntoView({ block: "center" });
-    }, 80);
+    navigate("sources");
   }
 
   /* ---------- P7 Now Playing ---------- */
@@ -4264,19 +4264,17 @@
       }).join("") +
       "</section>" +
 
+      '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">音源</h2>' +
+      '<button type="button" class="btn btn-sm" id="btn-goto-sources">管理音源</button></div>' +
+      '<div class="settings-row" id="sources-settings-summary"><div class="settings-row-info">' +
+      '<span class="settings-row-desc">正在读取音源状态…</span></div></div></section>' +
+
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">运行环境</h2>' +
       '<div style="display:flex;gap:var(--s-2)">' +
-      '<a class="btn btn-sm" href="source-check.html">音源自检</a>' +
       '<a class="btn btn-sm" id="btn-host-check" href="host-check.html">接入自检</a></div></div>' +
       '<div id="host-card-body"><div class="settings-row"><div class="settings-row-info">' +
       '<span class="settings-row-desc">正在检测宿主能力…</span></div></div></div>' +
       "</section>" +
-
-      '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">音源</h2>' +
-      '<div style="display:flex;gap:var(--s-2)">' +
-      '<a class="btn btn-sm" href="plugin-check.html">诊断</a>' +
-      '<button type="button" class="btn btn-sm" id="btn-plugins-rescan">重新扫描</button></div></div>' +
-      '<div id="plugins-card-body"></div></section>' +
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">播放</h2></div>' +
       '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">启动时打开</span>' +
@@ -4341,10 +4339,93 @@
 
     bindSettings();
     paintHostCard();
+    renderSourcesSettingsSummary();
+    var goto = $("#btn-goto-sources");
+    if (goto) goto.addEventListener("click", function () { navigate("sources"); });
+  }
+
+  /* ---------- 音源（独立页面） ---------- */
+
+  function renderSourcesView() {
+    setTopbarTitle("音源");
+    mount(
+      '<div class="page-scroll"><div class="sources-wrap">' +
+      '<div class="page-header"><div>' +
+      '<h1 class="page-title">音源</h1>' +
+      '<p class="page-subtitle">在线音源、插件与本地引擎；只装你信任的源</p></div>' +
+      '<div class="settings-actions">' +
+      '<button type="button" class="btn btn-sm" id="btn-plugins-rescan">重新扫描</button>' +
+      "</div></div>" +
+      '<div id="sources-summary"></div>' +
+      '<div id="sources-body"></div>' +
+      "</div></div>"
+    );
     renderPluginsCard();
   }
 
-  /* ---------- 音源（插件）管理卡片 ---------- */
+  function pluginTroubleCount(list) {
+    return list.filter(function (p) {
+      return p && (p.status === "need-confirm" || p.status === "need-config" ||
+        p.status === "host-denied" || p.status === "error" ||
+        (p.missingConfig && p.missingConfig.length));
+    }).length;
+  }
+
+  function srcStat(label, num, tone) {
+    return '<div class="src-stat' + (tone ? " is-" + tone : "") + '">' +
+      '<span class="src-stat-num">' + num + "</span>" +
+      '<span class="src-stat-label">' + escapeHtml(label) + "</span></div>";
+  }
+
+  function renderSourcesSummary() {
+    var box = $("#sources-summary");
+    if (!box) return;
+    var P = window.XPlayerPlugins;
+    var list = [];
+    try { list = P ? P.list() : []; } catch (e) { list = []; }
+    if (!list.length) {
+      box.innerHTML = "";
+      return;
+    }
+    var enabled = list.filter(function (p) { return p.enabled; }).length;
+    var unofficial = list.filter(function (p) { return p.unofficial; }).length;
+    var trouble = pluginTroubleCount(list);
+    var mood = trouble ? "有 " + trouble + " 个音源需要处理"
+      : (enabled ? "全部正常" : "还没有启用音源");
+    box.innerHTML = '<section class="settings-card"><div class="settings-card-head">' +
+      '<h2 class="section-title">概览</h2>' +
+      '<span class="settings-row-desc"' + (trouble ? ' style="color:var(--warn)"' : "") + ">" +
+      mood + "</span></div>" +
+      '<div class="src-stats">' +
+      srcStat("已安装", list.length) +
+      srcStat("已启用", enabled) +
+      srcStat("自用·未授权", unofficial, unofficial ? "warn" : "") +
+      srcStat("待处理", trouble, trouble ? "warn" : "") +
+      "</div></section>";
+  }
+
+  function renderSourcesSettingsSummary() {
+    var box = $("#sources-settings-summary");
+    if (!box) return;
+    var P = window.XPlayerPlugins;
+    var list = [];
+    try { list = P ? P.list() : []; } catch (e) { list = []; }
+    if (!list.length) {
+      box.innerHTML = '<div class="settings-row-info"><span class="settings-row-title">还没有音源</span>' +
+        '<span class="settings-row-desc">装一个在线音源后，才能在搜索页找到网络曲目。</span></div>';
+      return;
+    }
+    var enabled = list.filter(function (p) { return p.enabled; }).length;
+    var trouble = pluginTroubleCount(list);
+    var text = "已安装 " + list.length + " 个 · 已启用 " + enabled + " 个" +
+      (trouble ? " · " + trouble + " 个待处理" : "");
+    box.innerHTML = '<div class="settings-row-info"><span class="settings-row-desc"' +
+      (trouble ? ' style="color:var(--warn)"' : "") + ">" +
+      escapeHtml(text) + "</span></div>" +
+      '<span class="pill' + (trouble ? " warn" : "") + '">' + (trouble ? "需处理" : "正常") + "</span>";
+  }
+
+  /* ---------- 音源（插件）管理 ---------- */
 
   var PLUGIN_STATUS = {
     ready: { label: "可用", color: "var(--success)" },
@@ -4389,7 +4470,7 @@
     return '<div class="plg-config" data-plg-config="' + escapeHtml(p.id) + '" hidden>' +
       '<div class="plg-config-head">配置 <span class="settings-row-desc">' +
       (missing ? "还缺 " + missing + " 项必填" : "已填写") + "</span></div>" +
-      '<div style="display:grid;gap:var(--s-2)">' +
+      '<div class="plg-fields">' +
       tpl.map(function (f) {
         var val = p.configValues && p.configValues[f.key] != null ? p.configValues[f.key] : "";
         var id = "plg-" + p.id + "-" + f.key;
@@ -4413,7 +4494,12 @@
           '<span class="plg-field-input">' + input +
           (f.help ? '<span class="settings-row-desc">' + escapeHtml(f.help) + "</span>" : "") +
           "</span></label>";
-      }).join("") + "</div></div>";
+      }).join("") + "</div>" +
+      '<div class="plg-config-foot">' +
+      '<span class="plg-dirty" data-plg-dirty hidden>有未保存的修改</span>' +
+      '<button type="button" class="btn btn-sm" data-plg-act="cancel" data-plg-id="' + escapeHtml(p.id) + '">取消</button>' +
+      '<button type="button" class="btn btn-sm btn-primary" data-plg-act="save" data-plg-id="' + escapeHtml(p.id) + '" disabled>保存</button>' +
+      "</div></div>";
   }
 
   /* ---------- 应用自带的本地扩展（v0.4：壳只做开关 + 转发） ---------- */
@@ -4495,9 +4581,9 @@
   }
 
   function serviceStateText(st) {
-    if (st && st.running) return "● 运行中";
-    if (st && st.installed) return "○ 已安装，未启动";
-    return "○ 未安装";
+    if (st && st.running) return "运行中";
+    if (st && st.installed) return "已安装，未启动";
+    return "未安装";
   }
 
   function serviceHtml(p) {
@@ -4507,51 +4593,74 @@
       return '<div class="plg-svc" data-plg-svc="' + escapeHtml(p.id) + '">' +
         '<div class="plg-config-head">本地引擎 <span class="settings-row-desc" style="color:var(--danger)">✕ service.id 冲突</span></div>' +
         '<span class="settings-row-desc">多个插件都声明了 service.id「' + escapeHtml(s.id) +
-        "」。壳按 (app, id) 记录，重复会互相覆盖；请把其中一个改成 `<插件id>` 或 `<插件id>-<名字>`。</span>" +
+        "」，壳按 (app, id) 记录会互相覆盖。请把其中一个改成 <code>&lt;插件id&gt;</code> 或 <code>&lt;插件id&gt;-&lt;名字&gt;</code>。</span>" +
         "</div>";
     }
     var mode = svcBridge();
     var cfg = p.configValues || {};
+    // bridge 0.5：先等 manifest 的服务清单回来，避免先闪一下「当前壳不托管」
+    if (mode === "manifest" && !svcList.loaded) return "";
 
     // bridge 0.5：服务必须由 manifest 声明；没声明时不要伪装成「可托管」，直接说明并退回手填地址
     if (mode === "manifest" && !svcDeclared(p)) {
       return '<div class="plg-svc" data-plg-svc="' + escapeHtml(p.id) + '">' +
-        '<div class="plg-config-head">本地引擎 <span class="settings-row-desc" style="color:var(--warn)">○ 当前壳不托管此引擎</span></div>' +
-        '<span class="settings-row-desc">这个 XShell（bridge 0.5）只托管写进应用 manifest 的服务；' +
-        "本插件没有声明（第三方插件没法把程序放到应用同源）。已退回「手填地址」；" +
-        "需要托管请用 0.4 壳，或等插件包支持随包程序。</span>" +
-        "</div>";
+        '<div class="plg-config-head">本地引擎 <span class="settings-row-desc" style="color:var(--warn)">○ 当前壳不托管</span></div>' +
+        '<span class="settings-row-desc">这个 XShell 只托管写进应用 manifest 的服务；本插件没有声明，已退回「手填地址」。</span>' +
+        '<details class="plg-detail"><summary>技术详情</summary><div class="plg-detail-body">' +
+        '<span>第三方插件没法把程序放到应用同源；需要 0.4 壳，或等插件包支持随包程序。</span>' +
+        "</div></details></div>";
     }
 
     var entry = mode === "manifest" ? svcEntry(p) : null;
     var installed = mode === "manifest" ? !!(entry && entry.installed) : !!cfg.serviceExe;
     var running = mode === "manifest" ? !!(entry && entry.running) : !!(svcCache[s.id] && svcCache[s.id].running);
     var st = { installed: installed, running: running };
-    var exeLine = mode === "manifest"
-      ? (entry && entry.sha256 ? "校验码 " + escapeHtml(String(entry.sha256).slice(0, 16)) + "…" : "")
-      : (cfg.serviceExe || "");
+    var sha = entry && entry.sha256 ? String(entry.sha256) : "";
+    var exe = mode === "inline" ? String(cfg.serviceExe || "") : "";
+
+    var actions = [];
+    var canStart = !!p.enabled && p.status === "ready";
+    if (!installed) {
+      actions.push('<button type="button" class="btn btn-sm btn-primary" data-svc-act="install" data-svc-pid="' +
+        escapeHtml(p.id) + '">' + (mode === "manifest" ? "安装（由 XShell 下载）" : "安装（选择程序）") + "</button>");
+    } else {
+      actions.push('<button type="button" class="btn btn-sm' + (running ? "" : " btn-primary") +
+        '" data-svc-act="start" data-svc-pid="' + escapeHtml(p.id) + '"' +
+        (running || !canStart ? " disabled" : "") +
+        (canStart ? "" : ' title="先启用并确认插件，再启动引擎"') + ">启动</button>");
+      actions.push('<button type="button" class="btn btn-sm" data-svc-act="stop" data-svc-pid="' +
+        escapeHtml(p.id) + '"' + (running ? "" : " disabled") + ">停止</button>");
+      actions.push('<button type="button" class="btn btn-sm" data-svc-act="install" data-svc-pid="' +
+        escapeHtml(p.id) + '">重新安装</button>');
+      actions.push('<button type="button" class="btn btn-sm btn-danger" data-svc-act="uninstall" data-svc-pid="' +
+        escapeHtml(p.id) + '">卸载</button>');
+    }
+
     return '<div class="plg-svc" data-plg-svc="' + escapeHtml(p.id) + '">' +
-      '<div class="plg-config-head">本地引擎 <span class="settings-row-desc" data-svc-state="' + escapeHtml(s.id) + '">' +
-      serviceStateText(st) + "</span></div>" +
-      (installed && exeLine ? '<div class="settings-row-desc" style="word-break:break-all">' + escapeHtml(exeLine) + "</div>" : "") +
-      '<div class="settings-actions" style="justify-content:flex-start;flex-wrap:wrap">' +
-      '<button type="button" class="btn btn-sm" data-svc-act="install" data-svc-pid="' + escapeHtml(p.id) + '">' +
-      (mode === "manifest" ? (installed ? "重新安装" : "安装（由 XShell 下载）") : (installed ? "更新/重新选择" : "安装（选择程序）")) + "</button>" +
-      '<button type="button" class="btn btn-sm" data-svc-act="start" data-svc-pid="' + escapeHtml(p.id) + '"' +
-      (installed && !running ? "" : " disabled") + ">启动</button>" +
-      '<button type="button" class="btn btn-sm" data-svc-act="stop" data-svc-pid="' + escapeHtml(p.id) + '"' +
-      (running ? "" : " disabled") + ">停止</button>" +
-      '<button type="button" class="btn btn-sm" data-svc-act="uninstall" data-svc-pid="' + escapeHtml(p.id) + '"' +
-      (installed ? "" : " disabled") + ">卸载</button>" +
-      "</div>" +
-      '<span class="settings-row-desc">' +
-      (mode === "manifest"
-        ? "服务由应用 manifest 声明，壳负责下载、校验、启动/停止；端口不出现。"
-        : "扩展由应用自己管理；壳只负责启动/停止，并把它的地址转发成逻辑名（端口不出现）。") +
-      "</span>" +
-      (svcManaged(p)
-        ? '<span class="settings-row-desc" style="word-break:break-all">托管地址：' +
-          escapeHtml("https://svc.localhost/" + s.id + (s.path || "")) + '（端口由 XShell 分配）</span>'
+      '<div class="plg-config-head">本地引擎 ' +
+      '<span class="settings-row-desc"><span class="status-dot' + (running ? " is-ok" : "") + '" data-svc-dot="' +
+      escapeHtml(s.id) + '"></span> <span data-svc-state="' + escapeHtml(s.id) + '">' +
+      serviceStateText(st) + "</span></span></div>" +
+      (installed
+        ? '<span class="settings-row-desc">' +
+          (mode === "manifest" ? "由 XShell 托管：下载、校验、启停都由壳负责，端口不暴露。" : "壳只负责启停，地址由壳转发，端口不暴露。") +
+          "</span>"
+        : "") +
+      (p.status === "need-confirm"
+        ? '<span class="settings-row-desc" style="color:var(--warn)">插件文件有变化：引擎若在运行，建议先停止，确认后再启动。</span>'
+        : "") +
+      '<div class="settings-actions plg-svc-actions">' + actions.join("") + "</div>" +
+      (installed || svcManaged(p)
+        ? '<details class="plg-detail"><summary>技术详情</summary><div class="plg-detail-body">' +
+          (sha ? "<span>校验码：<code>" + escapeHtml(sha) + "</code></span>" : "") +
+          (exe ? "<span>程序：<code>" + escapeHtml(exe) + "</code></span>" : "") +
+          (svcManaged(p)
+            ? "<span>托管地址：<code>" + escapeHtml("https://svc.localhost/" + s.id + (s.path || "")) + "</code></span>"
+            : "") +
+          "<span>" + (mode === "manifest"
+            ? "服务由应用 manifest 声明：壳负责下载、校验、启动/停止；端口由 XShell 分配，页面不出现。"
+            : "扩展由应用自己管理；壳只负责启动/停止，并把地址转发成逻辑名（端口不出现）。") + "</span>" +
+          "</div></details>"
         : "") +
       "</div>";
   }
@@ -4565,6 +4674,12 @@
   function startService(p) {
     var s = serviceSpec(p);
     if (!s) return Promise.resolve(false);
+    if (!p.enabled) {
+      return Promise.reject(new Error("插件还没启用，先在音源页启用"));
+    }
+    if (p.status === "need-confirm" || p.status === "invalid") {
+      return Promise.reject(new Error("插件文件有变化，先确认再启动引擎"));
+    }
     if (serviceConflict(p)) {
       return Promise.reject(new Error("service.id 与其它插件冲突，先改名再启动"));
     }
@@ -4611,12 +4726,19 @@
   function autoStartService(id) {
     var p = pluginById(id);
     if (!p) return;
+    if (!p.enabled) return;
+    if (p.status !== "ready") {
+      if (p.missingConfig && p.missingConfig.length) {
+        toast("先补全这个音源的配置，再启用", { type: "warn" });
+      }
+      return;
+    }
     var s = serviceSpec(p);
     if (!s) return;
     var mode = svcBridge();
     var cfg = (p && p.configValues) || {};
     if (mode === "manifest") {
-      if (!svcDeclared(p)) return; // 设置页已经说明，不重复弹
+      if (!svcDeclared(p)) return; // 音源页已经说明，不重复弹
       var entry = svcEntry(p);
       if (!entry || !entry.installed) {
         toast("点这一行的【安装】，由 XShell 下载引擎（不用选文件），装完自动启动", { type: "warn" });
@@ -4647,6 +4769,11 @@
     var g = svcGuard[id];
     if (!g) g = svcGuard[id] = { tries: 0, nextAt: 0, stopped: false, running: false };
     return g;
+  }
+
+  /** 只有「已启用且已通过确认、加载成功」的插件才允许自动拉起/守护引擎。 */
+  function svcPluginReady(p) {
+    return !!(p && p.enabled && p.status === "ready");
   }
 
   function svcMarkRunning(id) {
@@ -4688,7 +4815,7 @@
     if (!P) return;
     var now = Date.now();
     P.list().forEach(function (p) {
-      if (!p.enabled) return;
+      if (!svcPluginReady(p)) return;
       var s = serviceSpec(p);
       if (!s || serviceConflict(p)) return;
       var g = svcGuardOf(s.id);
@@ -4724,7 +4851,7 @@
 
     function boot() {
       P.list().forEach(function (p) {
-        if (!p.enabled) return;
+        if (!svcPluginReady(p)) return;
         var s = serviceSpec(p);
         if (!s || serviceConflict(p)) return;
         if (svcAutoTried[s.id]) return;
@@ -4775,10 +4902,12 @@
         }
         var state = row.querySelector("[data-svc-state]");
         if (state) state.textContent = serviceStateText(st);
+        var dot = row.querySelector("[data-svc-dot]");
+        if (dot) dot.classList.toggle("is-ok", !!st.running);
         var stop = row.querySelector('[data-svc-act="stop"]');
         if (stop) stop.disabled = !st.running;
         var start = row.querySelector('[data-svc-act="start"]');
-        if (start) start.disabled = !st.installed || !!st.running;
+        if (start) start.disabled = !st.installed || !!st.running || p.status !== "ready";
         var un = row.querySelector('[data-svc-act="uninstall"]');
         if (un) un.disabled = !st.installed;
       });
@@ -4877,17 +5006,26 @@
           return;
         }
         if (act === "uninstall") {
-          H.call("svc.forget", { id: s.id }).then(function () {
-            svcMarkStopped(s.id);
-            P.setServiceBase(pid, "");
-            if (svcBridge() === "manifest") return refreshSvcList();
-            return P.configure(pid, Object.assign({}, cfg, { serviceExe: "", baseUrl: "" }));
-          }).then(function () {
-            toast("已卸载引擎登记（不会删除你的程序）", { type: "success" });
-            renderPluginsCard();
-          }, function (e) {
-            toast("卸载失败：" + (e.message || e), { type: "error" });
+          confirmDialog({
+            title: "卸载本地引擎？",
+            message: "只注销 XShell 的引擎登记，不会删除程序文件；插件配置会保留。",
+            danger: true,
+            confirmLabel: "卸载",
+            onConfirm: function () {
+              H.call("svc.forget", { id: s.id }).then(function () {
+                svcMarkStopped(s.id);
+                P.setServiceBase(pid, "");
+                if (svcBridge() === "manifest") return refreshSvcList();
+                return P.configure(pid, Object.assign({}, cfg, { serviceExe: "", baseUrl: "" }));
+              }).then(function () {
+                toast("已卸载引擎登记（不会删除你的程序）", { type: "success" });
+                renderPluginsCard();
+              }, function (e) {
+                toast("卸载失败：" + (e.message || e), { type: "error" });
+              });
+            }
           });
+          return;
         }
       });
     });
@@ -4895,39 +5033,65 @@
 
   function pluginRowHtml(p) {
     var actions = [];
-    if (p.status === "need-confirm") {
-      actions.push('<button type="button" class="btn btn-sm btn-primary" data-plg-act="confirm" data-plg-id="' + p.id + '">确认并启用</button>');
-    } else if (p.enabled && p.status === "ready") {
-      actions.push('<button type="button" class="btn btn-sm" data-plg-act="disable" data-plg-id="' + p.id + '">停用</button>');
-    } else if (!p.enabled) {
-      actions.push('<button type="button" class="btn btn-sm" data-plg-act="enable" data-plg-id="' + p.id + '">启用</button>');
-    } else {
-      actions.push('<button type="button" class="btn btn-sm" data-plg-act="enable" data-plg-id="' + p.id + '">重试</button>');
+    var primaryAct = "";
+    var cfgCount = userConfigFields(p).length;
+    var missing = (p.missingConfig || []).length;
+
+    function ab(act, label, cls) {
+      return '<button type="button" class="btn btn-sm' + (cls ? " " + cls : "") +
+        '" data-plg-act="' + act + '" data-plg-id="' + p.id + '" data-label="' + escapeHtml(label) + '"' +
+        (cls && cls.indexOf("btn-primary") !== -1 ? ' data-primary="1"' : "") + ">" +
+        label + "</button>";
     }
-    if (userConfigFields(p).length) {
-      actions.push('<button type="button" class="btn btn-sm" data-plg-act="config" data-plg-id="' + p.id + '">配置</button>');
-      actions.push('<button type="button" class="btn btn-sm" data-plg-act="save" data-plg-id="' + p.id + '">保存</button>');
-      actions.push('<button type="button" class="btn btn-sm" data-plg-act="test" data-plg-id="' + p.id + '">测试</button>');
+
+    if (p.status === "need-confirm") {
+      actions.push(ab("confirm", "确认并启用", "btn-primary"));
+      primaryAct = "confirm";
+    } else if (p.status === "invalid") {
+      /* 无效插件只提供删除/重扫，没有可执行主操作 */
+    } else if (p.status === "pending-load" || p.status === "loading") {
+      actions.push('<button type="button" class="btn btn-sm" disabled>加载中…</button>');
+    } else if (missing) {
+      actions.push(ab("config", "去配置", "btn-primary"));
+      primaryAct = "config";
+    } else if (!p.enabled) {
+      actions.push(ab("enable", "启用", "btn-primary"));
+      primaryAct = "enable";
+    } else if (p.status === "ready") {
+      actions.push(ab("disable", "停用"));
+      primaryAct = "disable";
+    } else if (p.status === "host-denied") {
+      actions.push(ab("enable", "重新授权", "btn-primary"));
+      primaryAct = "enable";
+    } else {
+      actions.push(ab("enable", "重试", "btn-primary"));
+      primaryAct = "enable";
+    }
+
+    if (cfgCount && primaryAct !== "config") {
+      actions.push(ab("config", "配置"));
+    }
+    if (p.status === "ready") {
+      actions.push(ab("test", "测试"));
     }
     if (p.autoDiscover && !svcManaged(p)) {
-      actions.push('<button type="button" class="btn btn-sm" data-plg-act="discover" data-plg-id="' + p.id + '">自动查找</button>');
+      actions.push(ab("discover", "自动查找"));
     }
     if (p.origin === "private") {
-      actions.push('<button type="button" class="btn btn-sm" data-plg-act="remove" data-plg-id="' + p.id + '">删除</button>');
+      actions.push(ab("remove", "删除", "btn-danger"));
     }
 
-    var originLabel = p.origin === "builtin" ? "内置" : p.origin === "shared" ? "共享" : "私有目录";
-    var badges = '<span class="pill' + (p.origin === "builtin" || p.origin === "shared" ? "" : " warn") + '">' +
-      originLabel + "</span>";
-    if (p.unofficial) badges += ' <span class="pill warn">未授权·自用</span>';
-
-    return '<div class="settings-row" data-plg-row="' + p.id + '">' +
+    var originLabel = p.origin === "builtin" ? "内置" : p.origin === "shared" ? "共享包" : "私有目录";
+    var meta = (p.version ? "v" + escapeHtml(p.version) + " · " : "") + originLabel;
+    return '<div class="settings-row plg-row" data-plg-row="' + p.id + '">' +
       '<div class="settings-row-info">' +
       '<span class="settings-row-title">' + escapeHtml(p.name) +
-      (p.version ? ' <span class="settings-row-desc">v' + escapeHtml(p.version) + "</span>" : "") + " " + badges + "</span>" +
-      pluginStatusHtml(p.status, p.error) +
-      (p.notice ? '<span class="settings-row-desc" style="color:var(--warn)">⚠ ' + escapeHtml(p.notice) + "</span>" : "") +
-      '</div>' +
+      (p.unofficial ? ' <span class="pill warn">未授权·自用</span>' : "") + "</span>" +
+      '<span class="plg-meta">' + meta + " · " + pluginStatusHtml(p.status, p.error) + "</span>" +
+      (p.notice && !p.unofficial
+        ? '<span class="settings-row-desc" style="color:var(--warn)">⚠ ' + escapeHtml(p.notice) + "</span>"
+        : "") +
+      "</div>" +
       '<div class="settings-actions">' + actions.join("") + "</div>" +
       "</div>" +
       pluginConfigHtml(p) +
@@ -4942,32 +5106,40 @@
     return (v / 1024 / 1024 / 1024).toFixed(2) + " GB";
   }
 
-  function cacheRowHtml() {
+  function storageHtml() {
     var C = window.XPlayerCache;
+    var body;
     if (!C || typeof C.available !== "function" || !C.available()) {
-      return '<div class="settings-row"><div class="settings-row-info">' +
+      body = '<div class="settings-row"><div class="settings-row-info">' +
         '<span class="settings-row-title">试听缓存</span>' +
         '<span class="settings-row-desc">需要 XShell v0.3 并批准 net.download；批准后播过的在线曲目会落盘，二次播放不联网</span>' +
         "</div></div>";
+    } else {
+      var s = C.stats();
+      var pinned = typeof C.pinnedStats === "function" ? C.pinnedStats() : { count: 0, bytes: 0 };
+      var pct = s.maxBytes ? Math.max(0, Math.min(100, (s.bytes / s.maxBytes) * 100)) : 0;
+      body = '<div class="settings-row"><div class="settings-row-info">' +
+        '<span class="settings-row-title">试听缓存</span>' +
+        '<span class="settings-row-desc">已缓存 ' + s.count + " 首 · " + formatBytes(s.bytes) +
+        " / 上限 " + formatBytes(s.maxBytes) + "（超了自动删最旧的）</span>" +
+        '<div class="cache-meter" role="progressbar" aria-label="试听缓存占用" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' +
+        Math.round(pct) + '"><div class="cache-meter-fill" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+        '<span class="settings-row-desc">播过的在线曲目存在本机，二次播放不联网</span>' +
+        '</div><div class="settings-actions">' +
+        '<button type="button" class="btn btn-sm" data-cache-act="clear"' + (s.count ? "" : " disabled") + ">清理</button>" +
+        "</div></div>" +
+        '<div class="settings-row"><div class="settings-row-info">' +
+        '<span class="settings-row-title">入库下载</span>' +
+        '<span class="settings-row-desc">已下载 ' + pinned.count + " 首 · " + formatBytes(pinned.bytes) +
+        "（「入库」保存的本地副本，不参与试听缓存清理；在曲库移除时删除）</span></div></div>" +
+        '<div class="settings-row"><div class="settings-row-info">' +
+        '<span class="settings-row-title">下载管理</span>' +
+        '<span class="settings-row-desc">队列、失败原因与重试都在下载页</span></div>' +
+        '<div class="settings-actions"><button type="button" class="btn btn-sm" data-open-downloads="1">打开</button></div></div>';
     }
-    var s = C.stats();
-    var pinned = typeof C.pinnedStats === "function" ? C.pinnedStats() : { count: 0, bytes: 0 };
-    return '<div class="settings-row"><div class="settings-row-info">' +
-      '<span class="settings-row-title">试听缓存</span>' +
-      '<span class="settings-row-desc">已缓存 ' + s.count + " 首 · " + formatBytes(s.bytes) +
-      " / 上限 " + formatBytes(s.maxBytes) + "（超了自动删最旧的）；播过的在线曲目存在本机，二次播放不联网</span>" +
-      '</div><div class="settings-actions">' +
-      '<button type="button" class="btn btn-sm" data-cache-act="clear"' + (s.count ? "" : " disabled") + ">清理</button>" +
-      "</div></div>" +
-      '<div class="settings-row"><div class="settings-row-info">' +
-      '<span class="settings-row-title">入库下载</span>' +
-      '<span class="settings-row-desc">已下载 ' + pinned.count + " 首 · " + formatBytes(pinned.bytes) +
-      "（「入库」保存的本地副本，不参与试听缓存清理；在曲库移除时删除）</span></div></div>" +
-      '<div class="settings-row"><div class="settings-row-info">' +
-      '<span class="settings-row-title">下载管理</span>' +
-      '<span class="settings-row-desc">查看下载队列、失败原因，重试失败项</span>' +
-      '</div><div class="settings-actions">' +
-      '<button type="button" class="btn btn-sm" data-open-downloads="1">打开</button></div></div>';
+    return '<section class="settings-card" data-storage-card><div class="settings-card-head">' +
+      '<h2 class="section-title">存储</h2>' +
+      '<span class="settings-row-desc">试听缓存与入库副本</span></div>' + body + "</section>";
   }
 
   function bindCacheRow(box) {
@@ -4976,14 +5148,21 @@
     var btn = box.querySelector('[data-cache-act="clear"]');
     if (!btn) return;
     btn.addEventListener("click", function () {
-      if (!window.confirm("清空试听缓存？已缓存的在线曲目下次播放需要重新联网。")) return;
-      btn.disabled = true;
-      window.XPlayerCache.clear().then(function () {
-        toast("已清空试听缓存", { type: "success" });
-        renderPluginsCard();
-      }).catch(function (e) {
-        btn.disabled = false;
-        toast("清理失败：" + (e.message || e), { type: "error" });
+      confirmDialog({
+        title: "清空试听缓存？",
+        message: "已缓存的在线曲目下次播放需要重新联网。",
+        danger: true,
+        confirmLabel: "清空",
+        onConfirm: function () {
+          btn.disabled = true;
+          window.XPlayerCache.clear().then(function () {
+            toast("已清空试听缓存", { type: "success" });
+            renderPluginsCard();
+          }).catch(function (e) {
+            btn.disabled = false;
+            toast("清理失败：" + (e.message || e), { type: "error" });
+          });
+        }
       });
     });
   }
@@ -4999,20 +5178,20 @@
 
   function storefrontHtml() {
     if (!pkgInstallSupported()) return "";
-    return '<div class="settings-row" data-pkg-root>' +
-      '<div class="settings-row-info">' +
-      '<span class="settings-row-title">插件市场</span>' +
-      '<span class="settings-row-desc">从官方目录安装<b>已签名</b>的插件；装完默认关闭，由你手动启用</span>' +
-      '<div data-pkg-list></div>' +
-      '<div data-pkg-url-row hidden style="display:flex;gap:var(--s-2);margin-top:var(--s-2)">' +
-      '<input class="select-input" data-pkg-url placeholder="https://…/foo.xplugin" style="flex:1">' +
-      '<button type="button" class="btn btn-sm" data-pkg-act="install-url">安装</button>' +
-      "</div>" +
-      "</div>" +
+    return '<section class="settings-card" data-pkg-root>' +
+      '<div class="settings-card-head"><h2 class="section-title">插件市场</h2>' +
       '<div class="settings-actions">' +
       '<button type="button" class="btn btn-sm" data-pkg-act="discover">发现插件</button>' +
       '<button type="button" class="btn btn-sm" data-pkg-act="from-url">从链接安装</button>' +
-      "</div></div>";
+      "</div></div>" +
+      '<div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-desc">从官方目录安装<b>已签名</b>的插件；装完默认关闭，由你手动启用</span>' +
+      '<div data-pkg-list></div>' +
+      '<div data-pkg-url-row hidden class="pkg-url-row">' +
+      '<input class="select-input" data-pkg-url placeholder="https://…/foo.xplugin" style="flex:1">' +
+      '<button type="button" class="btn btn-sm" data-pkg-act="install-url">安装</button>' +
+      "</div>" +
+      "</div></div></section>";
   }
 
   /** catalog（schemaVersion 2）：只挑「有包 + 适配本应用」的条目。 */
@@ -5138,11 +5317,12 @@
         }
       });
     });
-    Array.prototype.forEach.call(box.querySelectorAll("[data-pkg-install]"), function (b) {
-      b.addEventListener("click", function () {
-        b.disabled = true;
-        pkgInstall(b.getAttribute("data-pkg-install"));
-      });
+    // 目录列表是异步渲染的：用委托，别在 renderCatalog 之后漏绑
+    box.addEventListener("click", function (e) {
+      var b = e.target && e.target.closest ? e.target.closest("[data-pkg-install]") : null;
+      if (!b || b.disabled) return;
+      b.disabled = true;
+      pkgInstall(b.getAttribute("data-pkg-install"));
     });
   }
 
@@ -5169,17 +5349,55 @@
         return cur && verCmp(p.version, cur.version) > 0;
       }).length;
       if (n > 0) {
-        toast("有 " + n + " 个插件可更新：设置 → 音源 → 发现插件", { type: "warn" });
+        toast("有 " + n + " 个插件可更新：音源 → 发现插件", { type: "warn" });
       }
     }).catch(function () { /* 目录拉不到就算了，不打扰 */ });
   }
 
+  function pluginGroupHtml(key, title, items, banner) {
+    if (!items.length) return "";
+    return '<section class="settings-card" data-src-group="' + key + '">' +
+      '<div class="settings-card-head"><h2 class="section-title">' + escapeHtml(title) + "</h2>" +
+      '<span class="settings-row-desc">' + items.length + " 个</span></div>" +
+      (banner ? '<div class="src-warn">' + svgIcon("warn", 14) + "<span>" + banner + "</span></div>" : "") +
+      items.map(pluginRowHtml).join("") +
+      "</section>";
+  }
+
+  function sourcesEmptyHtml() {
+    var canScan = window.XPlayerHost && XPlayerHost.has("fs.list");
+    return '<section class="settings-card"><div class="settings-card-head">' +
+      '<h2 class="section-title">还没有音源</h2></div>' +
+      '<div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-desc">' + (canScan
+        ? "把插件目录放进应用数据目录的 plugins/ 下（壳托盘 → 应用 → 打开数据目录），然后点右上角「重新扫描」。"
+        : "在线音源需要装进 XShell v0.3 并批准 net.fetch。") +
+      "</span></div></div></section>";
+  }
+
+  function advancedHtml() {
+    return '<section class="settings-card" data-advanced-card><div class="settings-card-head">' +
+      '<h2 class="section-title">高级与诊断</h2></div>' +
+      '<div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-title">音源自检</span>' +
+      '<span class="settings-row-desc">真机验证「搜索 → 解析 → 出声」链路，看宿主能力与直链</span></div>' +
+      '<div class="settings-actions"><a class="btn btn-sm" href="source-check.html">打开</a></div></div>' +
+      '<div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-title">插件诊断</span>' +
+      '<span class="settings-row-desc">查看加载状态、授权主机与配置项（不含凭据值）</span></div>' +
+      '<div class="settings-actions"><a class="btn btn-sm" href="plugin-check.html">打开</a></div></div>' +
+      "</section>";
+  }
+
   function renderPluginsCard() {
-    var box = $("#plugins-card-body");
+    var box = $("#sources-body");
+    renderSourcesSummary();
+    renderSourcesSettingsSummary();
     if (!box) return;
     var P = window.XPlayerPlugins;
     if (!P) {
-      box.innerHTML = '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-desc">插件加载器未就绪。</span></div></div>';
+      box.innerHTML = '<section class="settings-card"><div class="settings-row"><div class="settings-row-info">' +
+        '<span class="settings-row-desc">插件加载器未就绪。</span></div></div></section>';
       return;
     }
     var list;
@@ -5188,20 +5406,26 @@
     if (svcBridge() === "manifest" && !svcList.loaded) {
       refreshSvcList().then(renderPluginsCard, renderPluginsCard);
     }
+
+    var legal = [];
+    var unofficial = [];
+    list.forEach(function (p) {
+      if (p.unofficial) unofficial.push(p);
+      else legal.push(p);
+    });
+
+    var html = storefrontHtml();
     if (!list.length) {
-      var canScan = window.XPlayerHost && XPlayerHost.has("fs.list");
-      box.innerHTML = storefrontHtml() +
-        '<div class="settings-row"><div class="settings-row-info">' +
-        '<span class="settings-row-title">还没有音源</span>' +
-        '<span class="settings-row-desc">' + (canScan
-          ? "把插件目录放进应用数据目录的 plugins/ 下（壳托盘 → 应用 → 打开数据目录），然后点「重新扫描」。"
-          : "在线音源需要装进 XShell v0.3 并批准 net.fetch。") +
-        "</span></div></div>" + cacheRowHtml();
-      bindStorefront(box);
-      bindCacheRow(box);
-      return;
+      html += sourcesEmptyHtml();
+    } else {
+      html += pluginGroupHtml("legal", "已装音源", legal, "");
+      html += pluginGroupHtml("unofficial", "自用 · 未授权", unofficial,
+        "以下音源未经官方授权，仅供本人自用：不得分发、不得商用。启用前请确认你有权访问这些内容。");
     }
-    box.innerHTML = storefrontHtml() + list.map(pluginRowHtml).join("") + cacheRowHtml();
+    html += storageHtml();
+    html += advancedHtml();
+    box.innerHTML = html;
+
     bindStorefront(box);
     bindPluginRows(box);
     bindServiceRows(box);
@@ -5263,13 +5487,13 @@
             .then(function (r) {
               var ok = r && r.status < 400 && /capability index|music-dl|endpoints/i.test(r.body || "");
               if (!ok) return next();
-              var row = box.querySelector('[data-plg-row="' + id + '"]');
-              var input = row ? row.querySelector('[data-plg-field="baseUrl"]') : null;
+              var panel = box.querySelector('[data-plg-config="' + id + '"]');
+              var input = panel ? panel.querySelector('[data-plg-field="baseUrl"]') : null;
               if (input) input.value = base;
               // 只改地址，别把已经填好的其它字段（如搜索源）一起覆盖掉
               var vals = {};
-              if (row) {
-                Array.prototype.forEach.call(row.querySelectorAll("[data-plg-field]"), function (inp) {
+              if (panel) {
+                Array.prototype.forEach.call(panel.querySelectorAll("[data-plg-field]"), function (inp) {
                   vals[inp.getAttribute("data-plg-field")] = inp.type === "checkbox" ? inp.checked : inp.value;
                 });
               }
@@ -5290,58 +5514,153 @@
 
   function bindPluginRows(box) {
     var P = window.XPlayerPlugins;
+
+    function markDirty(e) {
+      var f = e.target && e.target.closest ? e.target.closest("[data-plg-field]") : null;
+      if (!f) return;
+      var panel = f.closest(".plg-config");
+      if (!panel) return;
+      var save = panel.querySelector('[data-plg-act="save"]');
+      var dirty = panel.querySelector("[data-plg-dirty]");
+      if (save) save.disabled = false;
+      if (dirty) dirty.hidden = false;
+    }
+    box.addEventListener("input", markDirty);
+    box.addEventListener("change", markDirty);
+
     Array.prototype.forEach.call(box.querySelectorAll("[data-plg-act]"), function (btn) {
       btn.addEventListener("click", function () {
         var id = btn.getAttribute("data-plg-id");
         var act = btn.getAttribute("data-plg-act");
+
         if (act === "config") {
           var panel = box.querySelector('[data-plg-config="' + id + '"]');
-          if (panel) {
-            panel.hidden = !panel.hidden;
-            if (!panel.hidden) {
-              var first = panel.querySelector("input:not([type=checkbox]), select");
-              if (first) first.focus();
-            }
+          if (!panel) return;
+          var willOpen = panel.hidden;
+          panel.hidden = !willOpen;
+          btn.textContent = willOpen ? "收起" : (btn.getAttribute("data-label") || "配置");
+          btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+          if (willOpen) {
+            btn.classList.remove("btn-primary");
+            var first = panel.querySelector("input:not([type=checkbox]), select");
+            if (first) first.focus();
+          } else if (btn.getAttribute("data-primary") === "1") {
+            btn.classList.add("btn-primary");
           }
           return;
         }
+
+        if (act === "cancel") {
+          renderPluginsCard();
+          return;
+        }
+
         if (act === "save") {
-          var row = box.querySelector('[data-plg-row="' + id + '"]');
+          var panel = box.querySelector('[data-plg-config="' + id + '"]');
+          if (!panel) return;
           var vals = {};
-          Array.prototype.forEach.call(row.querySelectorAll("[data-plg-field]"), function (inp) {
+          Array.prototype.forEach.call(panel.querySelectorAll("[data-plg-field]"), function (inp) {
             vals[inp.getAttribute("data-plg-field")] = inp.type === "checkbox" ? inp.checked : inp.value;
           });
           // 保留面板上看不到的键（如壳托管的 serviceExe），别被一次「保存」抹掉。
           var cur = pluginById(id);
           var merged = Object.assign({}, (cur && cur.configValues) || {}, vals);
-          P.configure(id, merged).then(function () {
-            toast("已保存：" + id, { type: "success" });
+          btn.disabled = true;
+          P.configure(id, merged).then(function (ok) {
+            toast((ok === false ? "已保存，但主机未授权：" : "已保存：") + (cur ? cur.name : id),
+              { type: ok === false ? "warn" : "success" });
             renderPluginsCard();
-          }).catch(function (e) { toast("保存失败：" + (e.message || e), { type: "error" }); });
+          }).catch(function (e) {
+            btn.disabled = false;
+            toast("保存失败：" + (e.message || e), { type: "error" });
+          });
           return;
         }
+
         if (act === "discover") {
           discoverEngine(id, btn, box);
           return;
         }
+
         if (act === "test") {
+          var tp = pluginById(id);
+          if (!tp || tp.status !== "ready") {
+            toast("先启用并确认这个音源，再测试", { type: "warn" });
+            return;
+          }
           btn.disabled = true;
           P.test(id).then(function (r) {
             btn.disabled = false;
-            toast((r && r.ok ? "✓ " : "✕ ") + id + "：" + ((r && r.message) || ""), { type: r && r.ok ? "success" : "error" });
+            toast((r && r.ok ? "✓ " : "✕ ") + (tp.name || id) + "：" + ((r && r.message) || ""),
+              { type: r && r.ok ? "success" : "error" });
+          }, function (e) {
+            btn.disabled = false;
+            toast("测试失败：" + (e.message || e), { type: "error" });
           });
           return;
         }
+
         if (act === "confirm") {
-          var p = P.list().filter(function (x) { return x.id === id; })[0];
-          var lines = ["插件：" + (p ? p.name : id), "来源：" + (p && p.origin === "builtin" ? "内置" : "私有目录")];
-          if (p && p.hosts && p.hosts.length) lines.push("需要联网的域名：" + p.hosts.join("、"));
-          if (p && p.unofficial) lines.push("⚠ 未授权音源：" + (p.notice || "仅供本人自用，不得分发"));
-          lines.push("", "插件是代码，运行后可以读写本应用的数据。确认启用吗？");
-          if (!window.confirm(lines.join("\n"))) return;
-          P.confirm(id).then(function () { renderPluginsCard(); autoStartService(id); });
+          var p = pluginById(id);
+          if (!p) return;
+          var origin = p.origin === "builtin" ? "内置" : p.origin === "shared" ? "共享插件包" : "私有目录";
+          var body = '<div class="plg-confirm">' +
+            "<p>插件是代码，启用后可以读取本应用的数据、发起网络请求。</p>" +
+            "<dl><dt>插件</dt><dd>" + escapeHtml(p.name) + "</dd>" +
+            "<dt>来源</dt><dd>" + escapeHtml(origin) + "</dd>" +
+            (p.hosts && p.hosts.length
+              ? "<dt>联网域名</dt><dd>" + escapeHtml(p.hosts.join("、")) + "</dd>"
+              : "") +
+            "</dl>" +
+            (p.unofficial
+              ? '<p class="plg-confirm-warn">⚠ ' + escapeHtml(p.notice || "未授权音源，仅供本人自用，不得分发") + "</p>"
+              : "") +
+            "</div>";
+          openDialog({
+            title: "启用音源插件？",
+            bodyHtml: body,
+            actions: [
+              { label: "取消" },
+              {
+                label: "确认并启用",
+                variant: "primary",
+                onClick: function () {
+                  P.confirm(id).then(function () {
+                    renderPluginsCard();
+                    autoStartService(id);
+                  }, function (e) {
+                    toast("启用失败：" + (e.message || e), { type: "error" });
+                  });
+                }
+              }
+            ]
+          });
           return;
         }
+
+        if (act === "remove") {
+          var rp = pluginById(id);
+          confirmDialog({
+            title: "删除这个插件？",
+            message: "会删除私有目录里的插件文件与配置；内置和共享插件不能删除。",
+            danger: true,
+            confirmLabel: "删除",
+            onConfirm: function () {
+              var svc = rp ? serviceSpec(rp) : null;
+              P.remove(id).then(function () {
+                if (svc && window.XPlayerHost) {
+                  window.XPlayerHost.call("svc.forget", { id: svc.id }).catch(function () {});
+                }
+                toast("已删除插件", { type: "success" });
+                renderPluginsCard();
+              }, function (e) {
+                toast("删除失败：" + (e.message || e), { type: "error" });
+              });
+            }
+          });
+          return;
+        }
+
         var fn = P[act];
         if (typeof fn !== "function") return;
         var svcP = pluginById(id);
@@ -5355,9 +5674,6 @@
           btn.disabled = false;
           renderPluginsCard();
           if (act === "enable") autoStartService(id);
-          if (act === "remove" && svc) {
-            window.XPlayerHost.call("svc.forget", { id: svc.id }).catch(function () {});
-          }
         }).catch(function (e) {
           btn.disabled = false;
           toast("操作失败：" + (e.message || e), { type: "error" });
@@ -5368,13 +5684,15 @@
   }
 
   window.addEventListener("xplayer:plugins", function () {
-    if (app.route && app.route.name === "settings") renderPluginsCard();
+    if (app.route && app.route.name === "sources") renderPluginsCard();
+    if (app.route && app.route.name === "settings") renderSourcesSettingsSummary();
+    renderSidebar();
     maybeAutoStartServices();
     maybeCheckPluginUpdates();
   });
 
   window.addEventListener("xplayer:cache", function () {
-    if (app.route && app.route.name === "settings") renderPluginsCard();
+    if (app.route && app.route.name === "sources") renderPluginsCard();
   });
 
   // 来源徽标 = 换源入口（播放条 / 正在播放页都可能出现）
@@ -6486,6 +6804,7 @@
       case "search": renderSearchView(app.route.params.q || "", { type: app.route.params.type || "" }); break;
       case "now": renderNowView(); break;
       case "online": renderOnlineView(); break;
+      case "sources": renderSourcesView(); break;
       case "downloads": renderDownloadsView(); break;
       case "settings": renderSettingsView(); break;
       case "welcome": renderWelcomeView(); break;
