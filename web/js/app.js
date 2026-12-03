@@ -5030,23 +5030,50 @@
     });
   }
 
-  function renderCatalog(entries) {
+  /** 粗粒度版本比较（只看数字段）：新 > 旧 返回 1。 */
+  function verCmp(a, b) {
+    var pa = String(a || "").split(/[^0-9]+/).filter(Boolean).map(Number);
+    var pb = String(b || "").split(/[^0-9]+/).filter(Boolean).map(Number);
+    for (var i = 0; i < Math.max(pa.length, pb.length); i++) {
+      var x = pa[i] || 0, y = pb[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function renderCatalog(entries, signedBy) {
     var box = document.querySelector("[data-pkg-list]");
     if (!box) return;
+    var P = window.XPlayerPlugins;
+    var installed = {};
+    try {
+      (P ? P.list() : []).forEach(function (p) { installed[p.id] = p; });
+    } catch (e) { installed = {}; }
+    var head = signedBy
+      ? '<span class="settings-row-desc">目录已验签（发布者 ' + escapeHtml(signedBy) + "）</span>"
+      : '<span class="settings-row-desc">目录未验签：安装时仍会强制校验包签名</span>';
     if (!entries.length) {
-      box.innerHTML = '<span class="settings-row-desc">目录里暂时没有适配本应用的插件。</span>';
+      box.innerHTML = head + '<span class="settings-row-desc">目录里暂时没有适配本应用的插件。</span>';
       return;
     }
-    box.innerHTML = entries.map(function (p) {
+    box.innerHTML = head + entries.map(function (p) {
+      var cur = installed[p.id];
+      var newer = cur && verCmp(p.version, cur.version) > 0;
+      var same = cur && verCmp(p.version, cur.version) === 0;
+      var label = same ? "已装" : newer ? "更新到 v" + escapeHtml(p.version || "") : "安装";
+      var dis = same ? " disabled" : "";
       var desc = (p.description || "") + (p.scope === "shared" ? "（所有应用共用）" : "");
       return '<div class="settings-row" style="padding:var(--s-1) 0">' +
         '<div class="settings-row-info">' +
         '<span class="settings-row-title">' + escapeHtml(p.name || p.id) +
-        (p.version ? ' <span class="settings-row-desc">v' + escapeHtml(p.version) + "</span>" : "") + "</span>" +
+        (p.version ? ' <span class="settings-row-desc">v' + escapeHtml(p.version) + "</span>" : "") +
+        (cur ? ' <span class="settings-row-desc">已装 v' + escapeHtml(cur.version || "?") + "</span>" : "") +
+        "</span>" +
         (desc ? '<span class="settings-row-desc">' + escapeHtml(desc) + "</span>" : "") +
         "</div>" +
         '<div class="settings-actions">' +
-        '<button type="button" class="btn btn-sm" data-pkg-install="' + escapeHtml(p.package.url) + '">安装</button>' +
+        '<button type="button" class="btn btn-sm" data-pkg-install="' +
+        escapeHtml(p.package.url) + '"' + dis + ">" + label + "</button>" +
         "</div></div>";
     }).join("");
   }
@@ -5087,11 +5114,22 @@
         if (act === "discover") {
           btn.disabled = true;
           toast("正在拉取插件目录…");
-          H.call("net.fetch", { url: PKG_CATALOG_URL, timeoutMs: 15000 }).then(function (r) {
+          // 优先走壳的 pkg.catalog（壳会验目录签名）；旧壳退回 net.fetch（安装时仍强制校验包签名）
+          var call;
+          if (H.has && H.has("pkg.catalog")) {
+            call = H.call("pkg.catalog", { url: PKG_CATALOG_URL }).then(function (r) {
+              return { body: JSON.stringify((r && r.catalog) || {}), signedBy: (r && r.keyId) || "" };
+            });
+          } else {
+            call = H.call("net.fetch", { url: PKG_CATALOG_URL, timeoutMs: 15000 }).then(function (r) {
+              return { body: (r && r.body) || "", signedBy: "" };
+            });
+          }
+          call.then(function (res) {
             btn.disabled = false;
-            var entries = catalogEntries(r && r.body);
+            var entries = catalogEntries(res.body);
             if (entries === null) { toast("目录格式不对", { type: "error" }); return; }
-            renderCatalog(entries);
+            renderCatalog(entries, res.signedBy);
             if (!entries.length) toast("目录里暂时没有适配本应用的插件", { type: "warn" });
           }, function (e) {
             btn.disabled = false;
