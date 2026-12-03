@@ -44,9 +44,9 @@
   ],
   "x_shell": {
     "min_shell_version": "0.2",
-    "permissions": ["fs.dir.external", "win.overlay", "window.frameless", "hotkey.global", "notify", "clipboard", "net.fetch", "net.download", "svc.local", "pkg.read"],
+    "permissions": ["fs.dir.external", "win.overlay", "window.frameless", "hotkey.global", "notify", "clipboard", "net.fetch", "net.download", "svc.local", "pkg.read", "pkg.install"],
     "net": {
-      "hosts": ["itunes.apple.com", "*.itunes.apple.com"]
+      "hosts": ["itunes.apple.com", "*.itunes.apple.com", "plugins.xiaochengxu.dev"]
     }
   }
 }

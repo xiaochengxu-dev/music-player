@@ -4988,6 +4988,126 @@
     });
   }
 
+  /* ---------- 插件市场：发现 + 一键装（bridge 0.5 的 pkg.install） ---------- */
+
+  var PKG_CATALOG_URL = "https://plugins.xiaochengxu.dev/catalog.json";
+
+  function pkgInstallSupported() {
+    var H = window.XPlayerHost;
+    return !!(H && H.has && H.has("pkg.install"));
+  }
+
+  function storefrontHtml() {
+    if (!pkgInstallSupported()) return "";
+    return '<div class="settings-row" data-pkg-root>' +
+      '<div class="settings-row-info">' +
+      '<span class="settings-row-title">插件市场</span>' +
+      '<span class="settings-row-desc">从官方目录安装<b>已签名</b>的插件；装完默认关闭，由你手动启用</span>' +
+      '<div data-pkg-list></div>' +
+      '<div data-pkg-url-row hidden style="display:flex;gap:var(--s-2);margin-top:var(--s-2)">' +
+      '<input class="select-input" data-pkg-url placeholder="https://…/foo.xplugin" style="flex:1">' +
+      '<button type="button" class="btn btn-sm" data-pkg-act="install-url">安装</button>' +
+      "</div>" +
+      "</div>" +
+      '<div class="settings-actions">' +
+      '<button type="button" class="btn btn-sm" data-pkg-act="discover">发现插件</button>' +
+      '<button type="button" class="btn btn-sm" data-pkg-act="from-url">从链接安装</button>' +
+      "</div></div>";
+  }
+
+  /** catalog（schemaVersion 2）：只挑「有包 + 适配本应用」的条目。 */
+  function catalogEntries(body) {
+    var data;
+    try { data = JSON.parse(body || "{}"); } catch (e) { return null; }
+    var list = (data && data.plugins) || [];
+    var origin = (window.location && window.location.origin) || "";
+    return list.filter(function (p) {
+      if (!p || !p.package || !p.package.url) return false;
+      var apps = p.apps;
+      if (!apps || apps.any === true) return true;
+      if (Array.isArray(apps.origins) && apps.origins.indexOf(origin) !== -1) return true;
+      return false;
+    });
+  }
+
+  function renderCatalog(entries) {
+    var box = document.querySelector("[data-pkg-list]");
+    if (!box) return;
+    if (!entries.length) {
+      box.innerHTML = '<span class="settings-row-desc">目录里暂时没有适配本应用的插件。</span>';
+      return;
+    }
+    box.innerHTML = entries.map(function (p) {
+      var desc = (p.description || "") + (p.scope === "shared" ? "（所有应用共用）" : "");
+      return '<div class="settings-row" style="padding:var(--s-1) 0">' +
+        '<div class="settings-row-info">' +
+        '<span class="settings-row-title">' + escapeHtml(p.name || p.id) +
+        (p.version ? ' <span class="settings-row-desc">v' + escapeHtml(p.version) + "</span>" : "") + "</span>" +
+        (desc ? '<span class="settings-row-desc">' + escapeHtml(desc) + "</span>" : "") +
+        "</div>" +
+        '<div class="settings-actions">' +
+        '<button type="button" class="btn btn-sm" data-pkg-install="' + escapeHtml(p.package.url) + '">安装</button>' +
+        "</div></div>";
+    }).join("");
+  }
+
+  function pkgInstall(url) {
+    var H = window.XPlayerHost;
+    var P = window.XPlayerPlugins;
+    toast("正在下载并校验插件…");
+    return H.call("pkg.install", { url: url }).then(function () {
+      return P.rescan();
+    }).then(function () {
+      renderPluginsCard();
+      toast("已安装（默认关闭，请在列表里启用）", { type: "success" });
+    }, function (e) {
+      toast("安装失败：" + (e.message || e), { type: "error" });
+    });
+  }
+
+  function bindStorefront(box) {
+    if (!pkgInstallSupported()) return;
+    var H = window.XPlayerHost;
+    var urlRow = box.querySelector("[data-pkg-url-row]");
+    Array.prototype.forEach.call(box.querySelectorAll("[data-pkg-act]"), function (btn) {
+      btn.addEventListener("click", function () {
+        var act = btn.getAttribute("data-pkg-act");
+        if (act === "from-url") {
+          if (urlRow) urlRow.hidden = !urlRow.hidden;
+          return;
+        }
+        if (act === "install-url") {
+          var input = box.querySelector("[data-pkg-url]");
+          var url = input ? String(input.value || "").trim() : "";
+          if (!/^https:\/\//i.test(url)) { toast("只接受 https 的包地址", { type: "warn" }); return; }
+          btn.disabled = true;
+          pkgInstall(url).then(function () { btn.disabled = false; }, function () { btn.disabled = false; });
+          return;
+        }
+        if (act === "discover") {
+          btn.disabled = true;
+          toast("正在拉取插件目录…");
+          H.call("net.fetch", { url: PKG_CATALOG_URL, timeoutMs: 15000 }).then(function (r) {
+            btn.disabled = false;
+            var entries = catalogEntries(r && r.body);
+            if (entries === null) { toast("目录格式不对", { type: "error" }); return; }
+            renderCatalog(entries);
+            if (!entries.length) toast("目录里暂时没有适配本应用的插件", { type: "warn" });
+          }, function (e) {
+            btn.disabled = false;
+            toast("拉取目录失败：" + (e.message || e), { type: "error" });
+          });
+        }
+      });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll("[data-pkg-install]"), function (b) {
+      b.addEventListener("click", function () {
+        b.disabled = true;
+        pkgInstall(b.getAttribute("data-pkg-install"));
+      });
+    });
+  }
+
   function renderPluginsCard() {
     var box = $("#plugins-card-body");
     if (!box) return;
@@ -5004,16 +5124,19 @@
     }
     if (!list.length) {
       var canScan = window.XPlayerHost && XPlayerHost.has("fs.list");
-      box.innerHTML = '<div class="settings-row"><div class="settings-row-info">' +
+      box.innerHTML = storefrontHtml() +
+        '<div class="settings-row"><div class="settings-row-info">' +
         '<span class="settings-row-title">还没有音源</span>' +
         '<span class="settings-row-desc">' + (canScan
           ? "把插件目录放进应用数据目录的 plugins/ 下（壳托盘 → 应用 → 打开数据目录），然后点「重新扫描」。"
           : "在线音源需要装进 XShell v0.3 并批准 net.fetch。") +
         "</span></div></div>" + cacheRowHtml();
+      bindStorefront(box);
       bindCacheRow(box);
       return;
     }
-    box.innerHTML = list.map(pluginRowHtml).join("") + cacheRowHtml();
+    box.innerHTML = storefrontHtml() + list.map(pluginRowHtml).join("") + cacheRowHtml();
+    bindStorefront(box);
     bindPluginRows(box);
     bindServiceRows(box);
     refreshServiceStates(box);
