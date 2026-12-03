@@ -146,7 +146,7 @@ marktext 的版本识别依赖 Next 构建号（Vercel 注释 / Cloudflare 资�
 
 ### 3.3 安装步骤（现在就能做）
 
-1. 直接用线上地址 `https://music-player.xiaochengxu.dev/`；本地调试可 `pwsh tools/serve.ps1` 起 `http://127.0.0.1:8787/`（端口被 XShell 的 test-pwa 占用时用 `--Port 8788`）。
+1. 直接用线上地址 `https://music-player.xiaochengxu.dev/`；本地调试可 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1` 起 `http://127.0.0.1:8787/`（端口被 XShell 的 test-pwa 占用时用 `--Port 8788`）。
 2. 托盘 → 面板 → 安装应用 → 填上面的 URL。壳会先请求页面，自动发现 `<link rel="manifest">`。
 3. 审批页批准 `fs.dir.external`（直读音乐目录）、`win.overlay`（歌词浮层）、`window.frameless`（自绘标题栏），以及 `notify` / `clipboard`。
    **已装过旧版**：托盘面板 → 音匣 → 检查更新 → 批准新增权限 → 重新打开应用。
@@ -241,8 +241,8 @@ XShell `v0.2.0` 已经实现并自测通过（`cargo test --all-targets` 94 项�
 发布脚本（音乐播放器仓库）：
 
 ```powershell
-pwsh tools/deploy-xiaozhai.ps1            # 打包 web/ → scp → 解压 → nginx -t/reload → 公网校验
-pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件（不动 vhost）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy-xiaozhai.ps1            # 打包 web/ → scp → 解压 → nginx -t/reload → 公网校验
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件（不动 vhost）
 ```
 
 vhost 源文件：[deploy/xiaozhai/90-music-player.conf](../deploy/xiaozhai/90-music-player.conf)，要点：

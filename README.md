@@ -14,7 +14,7 @@
 ## 快速开始
 
 ```powershell
-pwsh tools/serve.ps1              # 默认 http://127.0.0.1:8787/
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1              # 默认 http://127.0.0.1:8787/
 python tools/serve.py --port 8788 # 端口被占用时换一个
 ```
 
@@ -41,9 +41,9 @@ git push origin main
 手动兜底（webhook 服务挂了 / 本地调试）：
 
 ```powershell
-pwsh tools/deploy-xiaozhai.ps1            # 注入 build-id → scp → 解压 → nginx -t/reload → 线上核对
-pwsh tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件（仍注入 build-id）
-pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物，不发布
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy-xiaozhai.ps1            # 注入 build-id → scp → 解压 → nginx -t/reload → 线上核对
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy-xiaozhai.ps1 -SkipConf # 只更新静态文件（仍注入 build-id）
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物，不发布
 ```
 
 > 2026-12-01 修：兜底脚本以前**不注入 build-id**。手工发一次会把线上打回
@@ -189,7 +189,7 @@ pwsh tools/deploy-xiaozhai.ps1 -DryRun   # 只在本地产出注入后的产物�
 
 ## 装进 XShell
 
-1. 直接装线上地址（本地调试时再起 `pwsh tools/serve.ps1`）；
+1. 直接装线上地址（本地调试时再起 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1`）；
 2. XShell 面板 → 安装应用 → 填 `https://music-player.xiaochengxu.dev/`（本地调试用 `http://127.0.0.1:8787/`）。壳会自动发现 `<link rel="manifest">`；
 3. 审批页批准 `fs.dir.external`（直读音乐目录）、`win.overlay`（歌词浮层）、`window.frameless`（自绘标题栏）、
    `hotkey.global`（歌词窗编辑/穿透快捷键），以及 `notify` / `clipboard`；
