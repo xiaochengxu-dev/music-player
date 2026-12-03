@@ -4370,7 +4370,9 @@
    * 这时「引擎地址」不该出现在用户面前 —— 端口由壳分配，地址由壳给。
    */
   function svcManaged(p) {
-    return !!(p && p.service && serviceSupported());
+    // 只有「这个壳真的能托管它」时，才把地址字段藏起来；
+    // 0.5 壳 + 插件没写进 manifest → 退回手填地址，而不是给一个假的托管状态。
+    return !!(p && p.service && svcDeclared(p));
   }
 
   /** 配置表单里真正要用户填的字段（托管字段隐藏） */
@@ -4417,10 +4419,54 @@
   /* ---------- 应用自带的本地扩展（v0.4：壳只做开关 + 转发） ---------- */
 
   var svcCache = {}; // service.id -> { installed, running }
+  var svcList = { loaded: false, items: [] }; // bridge 0.5：本 App 在 manifest 里声明的服务
+
+  /**
+   * 服务托管有两种壳形态，必须分开走：
+   *   "manifest" — bridge ≥ 0.5：服务写进 manifest 的 x_shell.svc，页面只传 { id }。
+   *                多传 exe/args/health 会被壳判 EINVAL。
+   *   "inline"   — bridge 0.4：页面自报 exe/args/health（安装时选文件）。
+   */
+  function svcBridge() {
+    var H = window.XPlayerHost;
+    if (!H || !H.has) return "none";
+    if (H.has("svc.list")) return "manifest";
+    if (H.has("svc.install") && H.has("svc.start")) return "inline";
+    return "none";
+  }
 
   function serviceSupported() {
-    var H = window.XPlayerHost;
-    return !!(H && H.has && H.has("svc.install") && H.has("svc.start"));
+    return svcBridge() !== "none";
+  }
+
+  /** bridge 0.5：拉一次「本 App 声明的服务」清单（只读，不触发安装）。 */
+  function refreshSvcList() {
+    if (svcBridge() !== "manifest") return Promise.resolve([]);
+    return window.XPlayerHost.call("svc.list", {}).then(function (r) {
+      svcList.loaded = true;
+      svcList.items = (r && r.services) || [];
+      return svcList.items;
+    }, function () {
+      svcList.loaded = true;
+      svcList.items = [];
+      return [];
+    });
+  }
+
+  /** 这个插件的 service 在当前壳里能不能被托管（0.5 要求 manifest 声明）。 */
+  function svcDeclared(p) {
+    var s = p && p.service;
+    if (!s || !s.id) return false;
+    var mode = svcBridge();
+    if (mode === "inline") return true;
+    if (mode !== "manifest") return false;
+    return svcList.items.some(function (x) { return x && x.id === s.id; });
+  }
+
+  function svcEntry(p) {
+    var s = p && p.service;
+    if (!s) return null;
+    return svcList.items.filter(function (x) { return x && x.id === s.id; })[0] || null;
   }
 
   function serviceSpec(p) {
@@ -4464,24 +4510,45 @@
         "」。壳按 (app, id) 记录，重复会互相覆盖；请把其中一个改成 `<插件id>` 或 `<插件id>-<名字>`。</span>" +
         "</div>";
     }
+    var mode = svcBridge();
     var cfg = p.configValues || {};
-    var installed = !!cfg.serviceExe;
-    var st = svcCache[s.id] || {};
+
+    // bridge 0.5：服务必须由 manifest 声明；没声明时不要伪装成「可托管」，直接说明并退回手填地址
+    if (mode === "manifest" && !svcDeclared(p)) {
+      return '<div class="plg-svc" data-plg-svc="' + escapeHtml(p.id) + '">' +
+        '<div class="plg-config-head">本地引擎 <span class="settings-row-desc" style="color:var(--warn)">○ 当前壳不托管此引擎</span></div>' +
+        '<span class="settings-row-desc">这个 XShell（bridge 0.5）只托管写进应用 manifest 的服务；' +
+        "本插件没有声明（第三方插件没法把程序放到应用同源）。已退回「手填地址」；" +
+        "需要托管请用 0.4 壳，或等插件包支持随包程序。</span>" +
+        "</div>";
+    }
+
+    var entry = mode === "manifest" ? svcEntry(p) : null;
+    var installed = mode === "manifest" ? !!(entry && entry.installed) : !!cfg.serviceExe;
+    var running = mode === "manifest" ? !!(entry && entry.running) : !!(svcCache[s.id] && svcCache[s.id].running);
+    var st = { installed: installed, running: running };
+    var exeLine = mode === "manifest"
+      ? (entry && entry.sha256 ? "校验码 " + escapeHtml(String(entry.sha256).slice(0, 16)) + "…" : "")
+      : (cfg.serviceExe || "");
     return '<div class="plg-svc" data-plg-svc="' + escapeHtml(p.id) + '">' +
       '<div class="plg-config-head">本地引擎 <span class="settings-row-desc" data-svc-state="' + escapeHtml(s.id) + '">' +
       serviceStateText(st) + "</span></div>" +
-      (installed ? '<div class="settings-row-desc" style="word-break:break-all">' + escapeHtml(cfg.serviceExe) + "</div>" : "") +
+      (installed && exeLine ? '<div class="settings-row-desc" style="word-break:break-all">' + escapeHtml(exeLine) + "</div>" : "") +
       '<div class="settings-actions" style="justify-content:flex-start;flex-wrap:wrap">' +
       '<button type="button" class="btn btn-sm" data-svc-act="install" data-svc-pid="' + escapeHtml(p.id) + '">' +
-      (installed ? "更新/重新选择" : "安装") + "</button>" +
+      (mode === "manifest" ? (installed ? "重新安装" : "安装（由 XShell 下载）") : (installed ? "更新/重新选择" : "安装（选择程序）")) + "</button>" +
       '<button type="button" class="btn btn-sm" data-svc-act="start" data-svc-pid="' + escapeHtml(p.id) + '"' +
-      (installed ? "" : " disabled") + ">启动</button>" +
+      (installed && !running ? "" : " disabled") + ">启动</button>" +
       '<button type="button" class="btn btn-sm" data-svc-act="stop" data-svc-pid="' + escapeHtml(p.id) + '"' +
-      (st.running ? "" : " disabled") + ">停止</button>" +
+      (running ? "" : " disabled") + ">停止</button>" +
       '<button type="button" class="btn btn-sm" data-svc-act="uninstall" data-svc-pid="' + escapeHtml(p.id) + '"' +
       (installed ? "" : " disabled") + ">卸载</button>" +
       "</div>" +
-      '<span class="settings-row-desc">扩展由应用自己管理；壳只负责启动/停止，并把它的地址转发成逻辑名（端口不出现）。</span>' +
+      '<span class="settings-row-desc">' +
+      (mode === "manifest"
+        ? "服务由应用 manifest 声明，壳负责下载、校验、启动/停止；端口不出现。"
+        : "扩展由应用自己管理；壳只负责启动/停止，并把它的地址转发成逻辑名（端口不出现）。") +
+      "</span>" +
       (svcManaged(p)
         ? '<span class="settings-row-desc" style="word-break:break-all">托管地址：' +
           escapeHtml("https://svc.localhost/" + s.id + (s.path || "")) + '（端口由 XShell 分配）</span>'
@@ -4501,14 +4568,39 @@
     if (serviceConflict(p)) {
       return Promise.reject(new Error("service.id 与其它插件冲突，先改名再启动"));
     }
-    var cfg = p.configValues || {};
-    if (!cfg.serviceExe) return Promise.resolve(false);
     var H = window.XPlayerHost;
     var P = window.XPlayerPlugins;
+    var mode = svcBridge();
+
+    // bridge 0.5：服务由 manifest 声明，页面只传 id（多传一个字段就是 EINVAL）
+    if (mode === "manifest") {
+      if (!svcDeclared(p)) {
+        return Promise.reject(new Error("当前 XShell 只托管 manifest 里声明的服务；本插件没有声明"));
+      }
+      var entry = svcEntry(p);
+      var step = entry && entry.installed
+        ? Promise.resolve(true)
+        : H.call("svc.install", { id: s.id }).then(function (r) {
+            if (!r || r.cancelled) throw new Error("已取消安装引擎");
+            return refreshSvcList().then(function () { return true; });
+          });
+      return step.then(function (ok) {
+        if (ok === false) return false;
+        return H.call("svc.start", { id: s.id });
+      }).then(function (r) {
+        var base = (r && r.baseUrl ? r.baseUrl : "") + (s.path || "");
+        // 只注入运行时，不写配置：换端口/重启都不用用户改任何东西
+        P.setServiceBase(p.id, base);
+        return !!base;
+      });
+    }
+
+    // bridge 0.4：页面自报 exe/args/health（安装时选过一次文件）
+    var cfg = p.configValues || {};
+    if (!cfg.serviceExe) return Promise.resolve(false);
     return H.call("svc.start", { id: s.id, exe: cfg.serviceExe, args: s.args, health: s.health })
       .then(function (r) {
         var base = (r && r.baseUrl ? r.baseUrl : "") + (s.path || "");
-        // 只注入运行时，不写配置：换端口/重启都不用用户改任何东西
         P.setServiceBase(p.id, base);
         return !!base;
       });
@@ -4518,8 +4610,17 @@
     var p = pluginById(id);
     if (!p) return;
     var s = serviceSpec(p);
+    if (!s) return;
+    var mode = svcBridge();
     var cfg = (p && p.configValues) || {};
-    if (s && !cfg.serviceExe) {
+    if (mode === "manifest") {
+      if (!svcDeclared(p)) return; // 设置页已经说明，不重复弹
+      var entry = svcEntry(p);
+      if (!entry || !entry.installed) {
+        toast("点这一行的【安装】，由 XShell 下载引擎（不用选文件），装完自动启动", { type: "warn" });
+        return;
+      }
+    } else if (!cfg.serviceExe) {
       // 声明了 service 但还没选过 exe：别静默失败，直接告诉用户下一步点哪
       toast("还没安装本地引擎：点这一行的【安装】选一次 exe，之后会自动启动", { type: "warn" });
       return;
@@ -4538,42 +4639,86 @@
     if (!serviceSupported()) return;
     var P = window.XPlayerPlugins;
     var H = window.XPlayerHost;
-    P.list().forEach(function (p) {
-      if (!p.enabled) return;
-      var s = serviceSpec(p);
-      if (!s || serviceConflict(p)) return;
-      var cfg = p.configValues || {};
-      // 只看「是否已装 exe」：地址由 svc.start 返回后运行时注入，不再要求配置里先有 baseUrl
-      if (!cfg.serviceExe) return;
-      if (svcAutoTried[s.id]) return;
-      H.call("svc.status", { id: s.id }).then(function (r) {
-        if (r && r.running) return;
+    var mode = svcBridge();
+
+    function boot() {
+      P.list().forEach(function (p) {
+        if (!p.enabled) return;
+        var s = serviceSpec(p);
+        if (!s || serviceConflict(p)) return;
         if (svcAutoTried[s.id]) return;
-        svcAutoTried[s.id] = 1;
-        return startService(p).then(function () { renderPluginsCard(); }, function () {});
-      }).catch(function () {});
-    });
+
+        if (mode === "manifest") {
+          // 0.5：没声明 / 没安装都要用户点按钮，这里只拉起「已安装且没在跑」的
+          var entry = svcEntry(p);
+          if (!entry || !entry.installed || entry.running) return;
+          svcAutoTried[s.id] = 1;
+          return startService(p).then(function () { renderPluginsCard(); }, function () {});
+        }
+
+        // 0.4：只看「是否已装 exe」（地址由 svc.start 返回后运行时注入）
+        var cfg = p.configValues || {};
+        if (!cfg.serviceExe) return;
+        H.call("svc.status", { id: s.id }).then(function (r) {
+          if (r && r.running) return;
+          if (svcAutoTried[s.id]) return;
+          svcAutoTried[s.id] = 1;
+          return startService(p).then(function () { renderPluginsCard(); }, function () {});
+        }).catch(function () {});
+      });
+    }
+
+    if (mode === "manifest") refreshSvcList().then(boot, boot);
+    else boot();
   }
 
   function refreshServiceStates(box) {
     if (!serviceSupported()) return;
     var P = window.XPlayerPlugins;
     var H = window.XPlayerHost;
+    var mode = svcBridge();
+
+    function paint() {
+      P.list().forEach(function (p) {
+        var s = serviceSpec(p);
+        if (!s) return;
+        var row = box.querySelector('[data-plg-svc="' + p.id + '"]');
+        if (!row) return;
+        var st;
+        if (mode === "manifest") {
+          var entry = svcEntry(p);
+          st = { installed: !!(entry && entry.installed), running: !!(entry && entry.running) };
+        } else {
+          st = svcCache[s.id] || {};
+        }
+        var state = row.querySelector("[data-svc-state]");
+        if (state) state.textContent = serviceStateText(st);
+        var stop = row.querySelector('[data-svc-act="stop"]');
+        if (stop) stop.disabled = !st.running;
+        var start = row.querySelector('[data-svc-act="start"]');
+        if (start) start.disabled = !st.installed || !!st.running;
+        var un = row.querySelector('[data-svc-act="uninstall"]');
+        if (un) un.disabled = !st.installed;
+      });
+    }
+
+    if (mode === "manifest") {
+      refreshSvcList().then(paint, paint);
+      return;
+    }
+
+    var pending = 0;
     P.list().forEach(function (p) {
       var s = serviceSpec(p);
       if (!s) return;
+      pending++;
       H.call("svc.status", { id: s.id }).then(function (r) {
         svcCache[s.id] = r || {};
-        var row = box.querySelector('[data-plg-svc="' + p.id + '"]');
-        if (!row) return;
-        var state = row.querySelector("[data-svc-state]");
-        if (state) state.textContent = serviceStateText(r);
-        var stop = row.querySelector('[data-svc-act="stop"]');
-        if (stop) stop.disabled = !(r && r.running);
-        var start = row.querySelector('[data-svc-act="start"]');
-        if (start) start.disabled = !(r && r.installed);
-      }).catch(function () {});
+      }).catch(function () {}).then(function () {
+        if (--pending <= 0) paint();
+      });
     });
+    if (!pending) paint();
   }
 
   function bindServiceRows(box) {
@@ -4590,6 +4735,24 @@
         var cfg = p.configValues || {};
         if (act === "install") {
           btn.disabled = true;
+          if (svcBridge() === "manifest") {
+            // bridge 0.5：壳按 manifest 声明下载 artifact 并校验；页面只传 id
+            H.call("svc.install", { id: s.id }).then(function (r) {
+              btn.disabled = false;
+              if (!r || r.cancelled) return true;
+              toast("引擎已安装（由 XShell 下载并校验）", { type: "success" });
+              return refreshSvcList().then(function () { return false; });
+            }).then(function (cancelled) {
+              if (cancelled) return;
+              renderPluginsCard();
+              // 装完立刻拉起，用户不需要再点「启动」
+              autoStartService(pid);
+            }).catch(function (e) {
+              btn.disabled = false;
+              toast("安装失败：" + (e.message || e), { type: "error" });
+            });
+            return;
+          }
           H.call("svc.install", { id: s.id, args: s.args, health: s.health }).then(function (r) {
             btn.disabled = false;
             if (!r || r.cancelled) return;
@@ -4606,7 +4769,7 @@
           return;
         }
         if (act === "start") {
-          if (!cfg.serviceExe) {
+          if (svcBridge() !== "manifest" && !cfg.serviceExe) {
             toast("先点「安装」选择引擎程序", { type: "warn" });
             return;
           }
@@ -4632,9 +4795,10 @@
         if (act === "uninstall") {
           H.call("svc.forget", { id: s.id }).then(function () {
             P.setServiceBase(pid, "");
+            if (svcBridge() === "manifest") return refreshSvcList();
             return P.configure(pid, Object.assign({}, cfg, { serviceExe: "", baseUrl: "" }));
           }).then(function () {
-            toast("已卸载引擎登记（不会删除你的 exe）", { type: "success" });
+            toast("已卸载引擎登记（不会删除你的程序）", { type: "success" });
             renderPluginsCard();
           }, function (e) {
             toast("卸载失败：" + (e.message || e), { type: "error" });
@@ -4748,6 +4912,10 @@
     }
     var list;
     try { list = P.list(); } catch (e) { list = []; }
+    // bridge 0.5：先拿到 manifest 声明的服务清单，再决定「壳托管」还是「手填地址」
+    if (svcBridge() === "manifest" && !svcList.loaded) {
+      refreshSvcList().then(renderPluginsCard, renderPluginsCard);
+    }
     if (!list.length) {
       var canScan = window.XPlayerHost && XPlayerHost.has("fs.list");
       box.innerHTML = '<div class="settings-row"><div class="settings-row-info">' +
