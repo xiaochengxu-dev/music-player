@@ -44,7 +44,7 @@
   ],
   "x_shell": {
     "min_shell_version": "0.2",
-    "permissions": ["fs.dir.external", "win.overlay", "window.frameless", "hotkey.global", "notify", "clipboard", "net.fetch", "net.download", "svc.local"],
+    "permissions": ["fs.dir.external", "win.overlay", "window.frameless", "hotkey.global", "notify", "clipboard", "net.fetch", "net.download", "svc.local", "pkg.read"],
     "net": {
       "hosts": ["itunes.apple.com", "*.itunes.apple.com"]
     }

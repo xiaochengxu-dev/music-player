@@ -4916,8 +4916,9 @@
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="remove" data-plg-id="' + p.id + '">删除</button>');
     }
 
-    var badges = '<span class="pill' + (p.origin === "builtin" ? "" : " warn") + '">' +
-      (p.origin === "builtin" ? "内置" : "私有目录") + "</span>";
+    var originLabel = p.origin === "builtin" ? "内置" : p.origin === "shared" ? "共享" : "私有目录";
+    var badges = '<span class="pill' + (p.origin === "builtin" || p.origin === "shared" ? "" : " warn") + '">' +
+      originLabel + "</span>";
     if (p.unofficial) badges += ' <span class="pill warn">未授权·自用</span>';
 
     return '<div class="settings-row" data-plg-row="' + p.id + '">' +

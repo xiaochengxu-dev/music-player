@@ -443,7 +443,35 @@
       });
     }
 
-    return addBuiltin().then(addPrivate).then(function () {
+    function addShared() {
+      if (!host || !host.has || !host.has("pkg.list")) return Promise.resolve();
+      return host.call("pkg.list", {}).then(function (r) {
+        var ids = ((r && r.plugins) || [])
+          .map(function (p) { return p && p.id; })
+          .filter(function (id) { return typeof id === "string" && ID_RE.test(id); });
+        return ids.reduce(function (p, id) {
+          return p.then(function () {
+            // 同名时 L1 / 私有优先：共享版不顶替已有来源
+            if (found.some(function (f) { return f.id === id; })) return;
+            return Promise.all([
+              host.call("pkg.read", { id: id, file: "plugin.json" }),
+              host.call("pkg.read", { id: id, file: "main.js" }).catch(function () { return null; })
+            ]).then(function (pair) {
+              var m = pair[0], c = pair[1];
+              if (!m || m.encoding !== "utf8") return;
+              found.push({
+                id: id,
+                origin: "shared",
+                metaText: m.data,
+                code: c && c.encoding === "utf8" ? c.data : null
+              });
+            }).catch(function () { /* 单个共享插件坏掉不影响其它 */ });
+          });
+        }, Promise.resolve());
+      }).catch(function () { return []; });
+    }
+
+    return addBuiltin().then(addPrivate).then(addShared).then(function () {
       // 重建注册表（保留未变的 ready 状态）
       var prev = entries;
       entries = Object.create(null);
