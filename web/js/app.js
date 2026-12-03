@@ -1625,7 +1625,11 @@
     if (!errors || !errors.length) return "";
     return '<div class="online-errors" data-testid="online-errors">部分音源失败：' +
       errors.map(function (e) {
-        return escapeHtml(e.name || e.source) + " " + escapeHtml(e.code || "");
+        // 代码不够用：把插件/宿主给的原因也带上（截断，避免撑破横幅）
+        var msg = String(e.message || "").trim();
+        if (msg.length > 90) msg = msg.slice(0, 90) + "…";
+        return escapeHtml(e.name || e.source) + " " + escapeHtml(e.code || "") +
+          (msg ? "：" + escapeHtml(msg) : "");
       }).join("、") + "（其它源的结果照常显示）</div>";
   }
 
@@ -4513,6 +4517,13 @@
   function autoStartService(id) {
     var p = pluginById(id);
     if (!p) return;
+    var s = serviceSpec(p);
+    var cfg = (p && p.configValues) || {};
+    if (s && !cfg.serviceExe) {
+      // 声明了 service 但还没选过 exe：别静默失败，直接告诉用户下一步点哪
+      toast("还没安装本地引擎：点这一行的【安装】选一次 exe，之后会自动启动", { type: "warn" });
+      return;
+    }
     startService(p).then(function (started) {
       if (started) renderPluginsCard();
     }, function (e) {
