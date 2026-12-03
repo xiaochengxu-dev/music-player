@@ -4591,6 +4591,7 @@
         var base = (r && r.baseUrl ? r.baseUrl : "") + (s.path || "");
         // 只注入运行时，不写配置：换端口/重启都不用用户改任何东西
         P.setServiceBase(p.id, base);
+        if (base) svcMarkRunning(s.id);
         return !!base;
       });
     }
@@ -4602,6 +4603,7 @@
       .then(function (r) {
         var base = (r && r.baseUrl ? r.baseUrl : "") + (s.path || "");
         P.setServiceBase(p.id, base);
+        if (base) svcMarkRunning(s.id);
         return !!base;
       });
   }
@@ -4634,9 +4636,88 @@
 
   var svcAutoTried = {}; // service.id -> 1（一次启动尝试；避免详情页反复触发）
 
+  /* ---------- 引擎守护：崩了自动重启（用户手动「停止」的不拉起） ---------- */
+
+  var svcGuard = {};      // service.id -> { tries, nextAt, stopped, running }
+  var svcGuardTimer = 0;
+  var SVC_RETRY_MAX = 3;
+  var SVC_RETRY_DELAYS = [5000, 20000, 60000]; // 退避：5s / 20s / 60s
+
+  function svcGuardOf(id) {
+    var g = svcGuard[id];
+    if (!g) g = svcGuard[id] = { tries: 0, nextAt: 0, stopped: false, running: false };
+    return g;
+  }
+
+  function svcMarkRunning(id) {
+    var g = svcGuardOf(id);
+    g.running = true;
+    g.tries = 0;
+    g.nextAt = 0;
+    g.stopped = false;
+  }
+
+  function svcMarkStopped(id) {
+    var g = svcGuardOf(id);
+    g.stopped = true;
+    g.running = false;
+    g.tries = 0;
+    g.nextAt = 0;
+  }
+
+  /** 当前这个插件声明的服务在不在跑（两种壳形态分开问）。 */
+  function svcIsRunning(p) {
+    var s = serviceSpec(p);
+    if (!s) return Promise.resolve(false);
+    var H = window.XPlayerHost;
+    if (svcBridge() === "manifest") {
+      return refreshSvcList().then(function () {
+        var e = svcEntry(p);
+        return !!(e && e.running);
+      }, function () { return false; });
+    }
+    return H.call("svc.status", { id: s.id }).then(function (r) {
+      return !!(r && r.running);
+    }, function () { return false; });
+  }
+
+  /** 每 15s 巡一次：已启用、装好、但进程没了的服务 → 按退避重试，最多 3 次。 */
+  function svcGuardTick() {
+    if (!serviceSupported()) return;
+    var P = window.XPlayerPlugins;
+    if (!P) return;
+    var now = Date.now();
+    P.list().forEach(function (p) {
+      if (!p.enabled) return;
+      var s = serviceSpec(p);
+      if (!s || serviceConflict(p)) return;
+      var g = svcGuardOf(s.id);
+      if (g.stopped || g.tries >= SVC_RETRY_MAX || now < g.nextAt) return;
+      svcIsRunning(p).then(function (running) {
+        if (running) { svcMarkRunning(s.id); return; }
+        if (svcGuardOf(s.id).stopped) return;
+        var cur = svcGuardOf(s.id);
+        cur.tries++;
+        cur.nextAt = Date.now() + SVC_RETRY_DELAYS[Math.min(cur.tries - 1, SVC_RETRY_DELAYS.length - 1)];
+        startService(p).then(function () {
+          svcMarkRunning(s.id);
+          renderPluginsCard();
+        }, function () {
+          // 失败就等下一次 tick；连续 3 次后不再自动拉起
+        });
+      });
+    });
+  }
+
+  function ensureSvcGuard() {
+    if (!serviceSupported() || svcGuardTimer) return;
+    svcGuardTimer = window.setInterval(svcGuardTick, 15000);
+  }
+
   /** 应用启动/插件重新扫描后：已启用且装好的扩展自动拉起（壳里就是「开关」的 ON 语义）。 */
   function maybeAutoStartServices() {
     if (!serviceSupported()) return;
+    ensureSvcGuard();
     var P = window.XPlayerPlugins;
     var H = window.XPlayerHost;
     var mode = svcBridge();
@@ -4651,6 +4732,7 @@
         if (mode === "manifest") {
           // 0.5：没声明 / 没安装都要用户点按钮，这里只拉起「已安装且没在跑」的
           var entry = svcEntry(p);
+          if (entry && entry.running) { svcMarkRunning(s.id); return; }
           if (!entry || !entry.installed || entry.running) return;
           svcAutoTried[s.id] = 1;
           return startService(p).then(function () { renderPluginsCard(); }, function () {});
@@ -4660,7 +4742,7 @@
         var cfg = p.configValues || {};
         if (!cfg.serviceExe) return;
         H.call("svc.status", { id: s.id }).then(function (r) {
-          if (r && r.running) return;
+          if (r && r.running) { svcMarkRunning(s.id); return; }
           if (svcAutoTried[s.id]) return;
           svcAutoTried[s.id] = 1;
           return startService(p).then(function () { renderPluginsCard(); }, function () {});
@@ -4775,6 +4857,7 @@
           }
           btn.disabled = true;
           startService(p).then(function () {
+            svcMarkRunning(s.id);
             toast("引擎已启动", { type: "success" });
             renderPluginsCard();
           }, function (e) {
@@ -4785,6 +4868,7 @@
         }
         if (act === "stop") {
           H.call("svc.stop", { id: s.id }).then(function () {
+            svcMarkStopped(s.id); // 用户手动停的，守护不再自动拉起
             toast("引擎已停止", { type: "success" });
             renderPluginsCard();
           }, function (e) {
@@ -4794,6 +4878,7 @@
         }
         if (act === "uninstall") {
           H.call("svc.forget", { id: s.id }).then(function () {
+            svcMarkStopped(s.id);
             P.setServiceBase(pid, "");
             if (svcBridge() === "manifest") return refreshSvcList();
             return P.configure(pid, Object.assign({}, cfg, { serviceExe: "", baseUrl: "" }));
