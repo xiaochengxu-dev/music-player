@@ -4361,8 +4361,23 @@
       (error ? " · " + escapeHtml(String(error).slice(0, 80)) : "") + "</span>";
   }
 
+  /**
+   * 宿主托管模式：插件声明了 service，且当前宿主支持 svc.*。
+   * 这时「引擎地址」不该出现在用户面前 —— 端口由壳分配，地址由壳给。
+   */
+  function svcManaged(p) {
+    return !!(p && p.service && serviceSupported());
+  }
+
+  /** 配置表单里真正要用户填的字段（托管字段隐藏） */
+  function userConfigFields(p) {
+    var list = (p && p.config) || [];
+    if (!svcManaged(p)) return list;
+    return list.filter(function (f) { return !f || !f.serviceManaged; });
+  }
+
   function pluginConfigHtml(p) {
-    var tpl = p.config || [];
+    var tpl = userConfigFields(p);
     if (!tpl.length) return "";
     var missing = (p.missingConfig || []).length;
     return '<div class="plg-config" data-plg-config="' + escapeHtml(p.id) + '" hidden>' +
@@ -4463,6 +4478,10 @@
       (installed ? "" : " disabled") + ">卸载</button>" +
       "</div>" +
       '<span class="settings-row-desc">扩展由应用自己管理；壳只负责启动/停止，并把它的地址转发成逻辑名（端口不出现）。</span>' +
+      (svcManaged(p)
+        ? '<span class="settings-row-desc" style="word-break:break-all">托管地址：' +
+          escapeHtml("https://svc.localhost/" + s.id + (s.path || "")) + '（端口由 XShell 分配）</span>'
+        : "") +
       "</div>";
   }
 
@@ -4485,7 +4504,9 @@
     return H.call("svc.start", { id: s.id, exe: cfg.serviceExe, args: s.args, health: s.health })
       .then(function (r) {
         var base = (r && r.baseUrl ? r.baseUrl : "") + (s.path || "");
-        return P.configure(p.id, Object.assign({}, cfg, { baseUrl: base })).then(function () { return true; });
+        // 只注入运行时，不写配置：换端口/重启都不用用户改任何东西
+        P.setServiceBase(p.id, base);
+        return !!base;
       });
   }
 
@@ -4511,7 +4532,8 @@
       var s = serviceSpec(p);
       if (!s || serviceConflict(p)) return;
       var cfg = p.configValues || {};
-      if (!cfg.serviceExe || !cfg.baseUrl) return;
+      // 只看「是否已装 exe」：地址由 svc.start 返回后运行时注入，不再要求配置里先有 baseUrl
+      if (!cfg.serviceExe) return;
       if (svcAutoTried[s.id]) return;
       H.call("svc.status", { id: s.id }).then(function (r) {
         if (r && r.running) return;
@@ -4563,6 +4585,8 @@
             return P.configure(pid, Object.assign({}, cfg, { serviceExe: r.exe })).then(function () {
               toast("已安装本地引擎：" + r.exe, { type: "success" });
               renderPluginsCard();
+              // 装完就直接拉起：用户的动作到「选一次 exe」为止
+              autoStartService(pid);
             });
           }).catch(function (e) {
             btn.disabled = false;
@@ -4596,6 +4620,7 @@
         }
         if (act === "uninstall") {
           H.call("svc.forget", { id: s.id }).then(function () {
+            P.setServiceBase(pid, "");
             return P.configure(pid, Object.assign({}, cfg, { serviceExe: "", baseUrl: "" }));
           }).then(function () {
             toast("已卸载引擎登记（不会删除你的 exe）", { type: "success" });
@@ -4619,12 +4644,12 @@
     } else {
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="enable" data-plg-id="' + p.id + '">重试</button>');
     }
-    if ((p.config || []).length) {
+    if (userConfigFields(p).length) {
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="config" data-plg-id="' + p.id + '">配置</button>');
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="save" data-plg-id="' + p.id + '">保存</button>');
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="test" data-plg-id="' + p.id + '">测试</button>');
     }
-    if (p.autoDiscover) {
+    if (p.autoDiscover && !svcManaged(p)) {
       actions.push('<button type="button" class="btn btn-sm" data-plg-act="discover" data-plg-id="' + p.id + '">自动查找</button>');
     }
     if (p.origin === "private") {
@@ -4869,6 +4894,7 @@
         var svc = svcP ? serviceSpec(svcP) : null;
         if (act === "disable" && svc) {
           window.XPlayerHost.call("svc.stop", { id: svc.id }).catch(function () {});
+          P.setServiceBase(id, "");
         }
         btn.disabled = true;
         fn.call(P, id).then(function () {

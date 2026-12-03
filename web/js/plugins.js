@@ -175,8 +175,13 @@
 
   function missingConfig(meta) {
     var cfg = mergedConfig(meta);
+    // 声明了 service 的插件：标了 serviceManaged 的字段（典型是 baseUrl）由宿主托管，不需要用户填
+    var managed = !!(meta && meta.service);
     return (meta.config || []).filter(function (f) {
-      return f && f.required && (cfg[f.key] === undefined || cfg[f.key] === "");
+      if (!f || !f.required) return false;
+      if (managed && f.serviceManaged) return false;
+      var v = cfg[f.key];
+      return v === undefined || v === null || v === "";
     });
   }
 
@@ -333,8 +338,10 @@
       }
       return withTimeout(Promise.resolve().then(function () {
         var spec = execute(id, e.code);
-        var behavior = spec.create(makeCtx(id, e.meta));
+        var ctx = makeCtx(id, e.meta);
+        var behavior = spec.create(ctx);
         e.spec = spec;
+        e.ctx = ctx;
         e.behavior = behavior;
         // 桥进现有的音源注册表：UI 与播放路径都复用 sources.js
         global.XPlayerSources.define({
@@ -371,7 +378,29 @@
     if (!base) throw err("EUNSUPPORTED", "音源运行时未加载（sources.js）");
     base.config = mergedConfig(meta);
     base.unofficial = !!meta.unofficial;
+    // 宿主托管的本地扩展：逻辑地址（svc.localhost）由壳给，只活在内存里
+    base.serviceBase = (entries[id] && entries[id].serviceBase) || "";
     return base;
+  }
+
+  /**
+   * 运行时注入宿主托管的扩展地址（`svc.start` 返回的逻辑地址）。
+   * 只改内存，**不写 localStorage**：地址/端口不是用户配置，写进配置反而会随换端口失效。
+   * 插件侧读 `ctx.serviceBase`（没有则回退 `ctx.config.baseUrl`，兼容无壳/旧壳）。
+   */
+  function setServiceBase(id, url) {
+    var e = entries[id];
+    var v = String(url || "").replace(/\/+$/, "");
+    if (e) {
+      e.serviceBase = v;
+      if (e.ctx) e.ctx.serviceBase = v;
+    }
+    return v;
+  }
+
+  function serviceBaseOf(id) {
+    var e = entries[id];
+    return (e && e.serviceBase) || "";
   }
 
   /* ---------------- 扫描 ---------------- */
@@ -506,6 +535,10 @@
 
     rescan: scan,
 
+    /** 宿主托管扩展的逻辑地址：运行时注入 / 查询（不落 localStorage，端口换了也不用改配置）。 */
+    setServiceBase: setServiceBase,
+    serviceBaseOf: serviceBaseOf,
+
     list: function () {
       return Object.keys(entries).map(function (id) {
         var e = entries[id];
@@ -598,6 +631,8 @@
       e.enabled = false;
       e.behavior = null;
       e.spec = null;
+      e.ctx = null;
+      e.serviceBase = "";
       if (global.XPlayerSources && global.XPlayerSources.remove) global.XPlayerSources.remove(id);
       setStatus(id, "disabled");
       emit();
@@ -656,7 +691,10 @@
       if (!e || !e.spec || typeof e.spec.test !== "function") {
         return Promise.resolve({ ok: false, message: "该插件没有提供测试" });
       }
-      return withTimeout(Promise.resolve(e.spec.test(mergedConfig(e.meta))), 8000)
+      var cfg = mergedConfig(e.meta);
+      // 托管模式下地址不在配置里，测试也要用运行时注入的那个
+      if (e.serviceBase) cfg.baseUrl = e.serviceBase;
+      return withTimeout(Promise.resolve(e.spec.test(cfg)), 8000)
         .catch(function (ex) { return { ok: false, message: (ex && ex.message) || String(ex) }; });
     },
 
