@@ -1046,6 +1046,13 @@ a {
 .sources-wrap .settings-row { padding: var(--s-4) var(--s-5); }
 .sources-wrap .settings-row-info { gap: var(--s-1-5); }
 .sources-wrap .src-warn { padding: var(--s-3) var(--s-5); }
+/* 卡片是动态塞进 #sources-body 的，.sources-wrap 的 gap 管不到孙子节点，
+ * 这里必须自己成列，否则市场/分组/存储/高级会贴在一起。 */
+#sources-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+}
 
 .settings-card {
   background: var(--bg-elev-1);
