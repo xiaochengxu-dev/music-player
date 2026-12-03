@@ -5146,6 +5146,34 @@
     });
   }
 
+  /**
+   * 启动后静默检查一次目录更新（有 pkg.catalog 才做）。
+   * 每个页面会话只查一次；有新版只提示，不自动装（装/启用都还是用户动作）。
+   */
+  function maybeCheckPluginUpdates() {
+    if (!pkgInstallSupported()) return;
+    var H = window.XPlayerHost;
+    if (!H.has || !H.has("pkg.catalog")) return;
+    try {
+      if (window.sessionStorage.getItem("xplayer.pkg.checked") === "1") return;
+      window.sessionStorage.setItem("xplayer.pkg.checked", "1");
+    } catch (e) { /* 隐私模式忽略 */ }
+    H.call("pkg.catalog", { url: PKG_CATALOG_URL }).then(function (r) {
+      var entries = catalogEntries(JSON.stringify((r && r.catalog) || {}));
+      if (!entries) return;
+      var P = window.XPlayerPlugins;
+      var installed = {};
+      (P ? P.list() : []).forEach(function (p) { installed[p.id] = p; });
+      var n = entries.filter(function (p) {
+        var cur = installed[p.id];
+        return cur && verCmp(p.version, cur.version) > 0;
+      }).length;
+      if (n > 0) {
+        toast("有 " + n + " 个插件可更新：设置 → 音源 → 发现插件", { type: "warn" });
+      }
+    }).catch(function () { /* 目录拉不到就算了，不打扰 */ });
+  }
+
   function renderPluginsCard() {
     var box = $("#plugins-card-body");
     if (!box) return;
@@ -5342,6 +5370,7 @@
   window.addEventListener("xplayer:plugins", function () {
     if (app.route && app.route.name === "settings") renderPluginsCard();
     maybeAutoStartServices();
+    maybeCheckPluginUpdates();
   });
 
   window.addEventListener("xplayer:cache", function () {
