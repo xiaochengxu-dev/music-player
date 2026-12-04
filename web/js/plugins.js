@@ -514,6 +514,10 @@
         if (prev[f.id] && prev[f.id].behavior && prev[f.id].fingerprint === e.fingerprint) {
           e.behavior = prev[f.id].behavior;
           e.spec = prev[f.id].spec;
+          // 托管地址是会话内的运行时状态，重建 entries 时要一起带过去：
+          // 丢了它插件会退回「引擎未启动」（服务其实还在跑，壳也不会再告诉页面地址）。
+          e.ctx = prev[f.id].ctx;
+          e.serviceBase = prev[f.id].serviceBase || "";
           e.status = "ready";
         }
         entries[f.id] = e;
