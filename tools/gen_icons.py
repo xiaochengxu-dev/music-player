@@ -18,7 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.abspath(os.path.join(HERE, "..", "web", "icons"))
 
 BG = (255, 122, 69, 255)   # --accent #FF7A45
-FG = (11, 12, 14, 255)     # --bg-base #0B0C0E
+FG = (20, 22, 26, 255)     # 墨色 #14161A（与墨匣 / 云匣 / XUI / XShell 同一支墨，不再用 --bg-base）
 SS = 4                     # 超采样倍数，缩小后得到抗锯齿边缘
 
 # 音符几何（24x24 网格，与 web/index.html 的 favicon 路径一致）
