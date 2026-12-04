@@ -378,7 +378,7 @@
     if (!base) throw err("EUNSUPPORTED", "音源运行时未加载（sources.js）");
     base.config = mergedConfig(meta);
     base.unofficial = !!meta.unofficial;
-    // 宿主托管的本地扩展：逻辑地址（svc.localhost）由壳给，只活在内存里
+    // 宿主托管的插件：逻辑地址（svc.localhost）由壳给，只活在内存里
     base.serviceBase = (entries[id] && entries[id].serviceBase) || "";
     return base;
   }
@@ -584,7 +584,7 @@
           config: (e.meta && e.meta.config) || [],
           configValues: e.meta ? mergedConfig(e.meta) : {},
           autoDiscover: (e.meta && e.meta.autoDiscover) || null,
-          /** 可选：应用自带的本地扩展（壳只做开关 + 转发，v0.4 `svc.*`）。 */
+          /** 可选：应用自带的插件（壳只做开关 + 转发，v0.4 `svc.*`）。 */
           service: (e.meta && e.meta.service) || null,
           missingConfig: e.meta ? missingConfig(e.meta).map(function (f) { return f.key; }) : [],
           fingerprint: e.fingerprint || "",

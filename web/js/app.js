@@ -4502,7 +4502,7 @@
       "</div></div>";
   }
 
-  /* ---------- 应用自带的本地扩展（v0.4：壳只做开关 + 转发） ---------- */
+  /* ---------- 应用声明的插件（v0.4：壳只做开关 + 转发） ---------- */
 
   var svcCache = {}; // service.id -> { installed, running }
   var svcList = { loaded: false, items: [] }; // bridge 0.5：本 App 在 manifest 里声明的服务
@@ -5167,7 +5167,7 @@
     });
   }
 
-  /* ---------- 插件市场：发现 + 一键装（bridge 0.5 的 pkg.install） ---------- */
+  /* ---------- 插件中心：发现 + 一键装（bridge 0.5 的 pkg.install） ---------- */
 
   var PKG_CATALOG_URL = "https://plugins.xiaochengxu.dev/catalog.json";
 
@@ -5179,7 +5179,7 @@
   function storefrontHtml() {
     if (!pkgInstallSupported()) return "";
     return '<section class="settings-card" data-pkg-root>' +
-      '<div class="settings-card-head"><h2 class="section-title">插件市场</h2>' +
+      '<div class="settings-card-head"><h2 class="section-title">插件中心</h2>' +
       '<div class="settings-actions">' +
       '<button type="button" class="btn btn-sm" data-pkg-act="discover">发现插件</button>' +
       '<button type="button" class="btn btn-sm" data-pkg-act="from-url">从链接安装</button>' +
