@@ -4561,6 +4561,34 @@
     return p.service;
   }
 
+  /**
+   * 托管服务的逻辑地址：`https://svc.localhost/<service.id><path>`。
+   * 和壳 `svc.start` 返回的 `baseUrl` 是同一个东西——端口是壳的内部细节，
+   * 所以「服务已经在跑」的时候，页面不调 `svc.start` 也能算出这个地址。
+   */
+  function svcLogicalBase(p) {
+    var s = serviceSpec(p);
+    if (!s) return "";
+    return "https://svc.localhost/" + s.id + (s.path || "");
+  }
+
+  /**
+   * 服务在跑就把它认领下来：把逻辑地址注入插件运行时（只进内存，不落配置）。
+   *
+   * 必须在「页面没有亲自 `svc.start`」的路径上也调一次——壳会按服务声明的
+   * `start_on_open` 自行拉起引擎（插件包自声明的服务默认就是开），这时
+   * `svc.list` / `svc.status` 只给 `running: true`，**永远不返回 baseUrl**。
+   * 不认领的话插件的 `ctx.serviceBase` 是空的，界面上写着「运行中」，
+   * 搜索/解析却报 ENOTCONFIGURED（引擎未启动）。
+   */
+  function adoptRunningService(p) {
+    var base = svcLogicalBase(p);
+    if (!base) return "";
+    var P = window.XPlayerPlugins;
+    if (P && typeof P.setServiceBase === "function") P.setServiceBase(p.id, base);
+    return base;
+  }
+
   /** 同一 App 内 service.id 必须唯一（壳按 (app, service.id) 记录，重复会互相覆盖）。 */
   function serviceCounts() {
     var out = {};
@@ -4655,7 +4683,7 @@
           (sha ? "<span>校验码：<code>" + escapeHtml(sha) + "</code></span>" : "") +
           (exe ? "<span>程序：<code>" + escapeHtml(exe) + "</code></span>" : "") +
           (svcManaged(p)
-            ? "<span>托管地址：<code>" + escapeHtml("https://svc.localhost/" + s.id + (s.path || "")) + "</code></span>"
+            ? "<span>托管地址：<code>" + escapeHtml(svcLogicalBase(p)) + "</code></span>"
             : "") +
           "<span>" + (mode === "manifest"
             ? "服务由应用 manifest 声明：壳负责下载、校验、启动/停止；端口由 XShell 分配，页面不出现。"
@@ -4821,7 +4849,7 @@
       var g = svcGuardOf(s.id);
       if (g.stopped || g.tries >= SVC_RETRY_MAX || now < g.nextAt) return;
       svcIsRunning(p).then(function (running) {
-        if (running) { svcMarkRunning(s.id); return; }
+        if (running) { adoptRunningService(p); svcMarkRunning(s.id); return; }
         if (svcGuardOf(s.id).stopped) return;
         var cur = svcGuardOf(s.id);
         cur.tries++;
@@ -4859,7 +4887,8 @@
         if (mode === "manifest") {
           // 0.5：没声明 / 没安装都要用户点按钮，这里只拉起「已安装且没在跑」的
           var entry = svcEntry(p);
-          if (entry && entry.running) { svcMarkRunning(s.id); return; }
+          // 已经在跑（多半是壳按 start_on_open 自己起的）：拿 running 不等于拿到地址，先认领
+          if (entry && entry.running) { adoptRunningService(p); svcMarkRunning(s.id); return; }
           if (!entry || !entry.installed || entry.running) return;
           svcAutoTried[s.id] = 1;
           return startService(p).then(function () { renderPluginsCard(); }, function () {});
@@ -4869,7 +4898,7 @@
         var cfg = p.configValues || {};
         if (!cfg.serviceExe) return;
         H.call("svc.status", { id: s.id }).then(function (r) {
-          if (r && r.running) { svcMarkRunning(s.id); return; }
+          if (r && r.running) { adoptRunningService(p); svcMarkRunning(s.id); return; }
           if (svcAutoTried[s.id]) return;
           svcAutoTried[s.id] = 1;
           return startService(p).then(function () { renderPluginsCard(); }, function () {});
@@ -4900,6 +4929,8 @@
         } else {
           st = svcCache[s.id] || {};
         }
+        // 界面显示「运行中」就必须同时认领地址：打开设置页本身也是一次自愈机会
+        if (st.running) adoptRunningService(p);
         var state = row.querySelector("[data-svc-state]");
         if (state) state.textContent = serviceStateText(st);
         var dot = row.querySelector("[data-svc-dot]");
@@ -5873,6 +5904,24 @@
       }
     }
 
+    // 最大化后按钮要变「还原」：壳 0.5.7 起 win.chrome 返回 maximized，
+    // 并在状态变化（Win+↑ / 拖到边缘 / 双击标题栏）时推 win.state。
+    var ICON_MAX = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+    var ICON_RESTORE = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.2" y="4.2" width="5.6" height="5.6" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M4.2 4.2V2h5.8v5.6H7.8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>';
+    var maxBtn = $("#tb-max");
+    function setMaximized(on) {
+      if (maxBtn) maxBtn.innerHTML = on ? ICON_RESTORE : ICON_MAX;
+    }
+    function toggleMax() {
+      if (host && typeof host.toggleMaximize === "function") {
+        host.toggleMaximize().then(function (r) {
+          if (r && "maximized" in r) setMaximized(!!r.maximized);
+        }).catch(function (err) {
+          toast("窗口操作失败：" + (err && err.message ? err.message : err), { type: "error" });
+        });
+      }
+    }
+
     bar.addEventListener("mousedown", function (e) {
       if (e.button !== 0) return;
       if (e.target.closest && e.target.closest(".titlebar-btn")) return;
@@ -5882,7 +5931,7 @@
 
     bar.addEventListener("dblclick", function (e) {
       if (e.target.closest && e.target.closest(".titlebar-btn")) return;
-      callHost("toggleMaximize");
+      toggleMax();
     });
 
     var miniBtn = $("#tb-mini");
@@ -5900,10 +5949,21 @@
         }
       });
     }
-    var max = $("#tb-max");
-    if (max) max.addEventListener("click", function () { callHost("toggleMaximize"); });
+    if (maxBtn) maxBtn.addEventListener("click", function () { toggleMax(); });
     var close = $("#tb-close");
     if (close) close.addEventListener("click", function () { callHost("closeWindow"); });
+
+    // 初始状态 + 跟随壳推来的状态变化（旧壳没有这两个能力，静默保持静态图标）。
+    if (host && typeof host.windowState === "function") {
+      host.windowState().then(function (r) {
+        if (r && "maximized" in r) setMaximized(!!r.maximized);
+      }).catch(function () {});
+    }
+    if (host && typeof host.onEvent === "function") {
+      host.onEvent(function (topic, data) {
+        if (topic === "win.state" && data) setMaximized(!!data.maximized);
+      });
+    }
   }
 
   /* ---------- 浮层窗口：共享工具 ---------- */

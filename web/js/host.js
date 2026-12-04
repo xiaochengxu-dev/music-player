@@ -330,6 +330,8 @@
 
   function minimize() { return chrome("minimize"); }
   function toggleMaximize() { return chrome("toggle_maximize"); }
+  /** 只读查询主窗是否最大化（壳 0.5.7+ 返回 `{ ok, maximized }`）。 */
+  function windowState() { return chrome("state"); }
   /** 把隐藏/最小化的主窗口捞回前台。 */
   function restore() { return chrome("restore"); }
   function closeWindow() { return chrome("close"); }
@@ -481,6 +483,7 @@
     chrome: chrome,
     minimize: minimize,
     toggleMaximize: toggleMaximize,
+    windowState: windowState,
     restore: restore,
     closeWindow: closeWindow,
     startDrag: startDrag,
