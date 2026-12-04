@@ -212,7 +212,10 @@ XShell `v0.2.0` 已经实现并自测通过（`cargo test --all-targets` 94 项�
 
 本仓库这轮又给壳补了两项（都在 `window.frameless` 权限下）：
 
-- **`win.chrome`**：`minimize` / `toggle_maximize` / `close` / `start_drag`，主窗口原生控制，无边框时由网页自绘标题栏调用；
+- **`win.chrome`**：`minimize` / `toggle_maximize` / `close` / `start_drag` / `state`（只读查询是否最大化），
+  主窗口原生控制，无边框时由网页自绘标题栏调用。`toggle_maximize` 与 `state` 都返回
+  `{ ok, maximized }`；最大化状态被系统改掉（Win+↑ / 拖到屏幕边缘 / 双击原生标题栏）时壳会推
+  `win.state { maximized }`，页面订阅 `window.__XSHELL_EV__` 即可切换「最大化 / 还原」图标（壳 0.5.7+）；
 - **窗口图标**：`open_app` 用安装时缓存的 manifest PNG 设置窗口图标（`png` crate 解码 → `tao::window::Icon`），失败回退 exe 图标。
 
 仍然没做的：桌面歌词浮层与主窗口的联动（`win.create` + `ev.publish` 已就位，但播放器还没写歌词窗逻辑）；
