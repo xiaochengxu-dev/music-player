@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="512" height="512" role="img" aria-label="音匣">
   <rect width="24" height="24" rx="5.2" fill="#FF7A45"/>
-  <path d="M10 17V6l8-1.6v10" stroke="#14161A" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="7.6" cy="17" r="2.3" fill="#14161A"/>
-  <circle cx="15.6" cy="15.4" r="2.3" fill="#14161A"/>
+  <path d="M10 17.64V6.64l8-1.6v10" stroke="#14161A" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="7.6" cy="17.64" r="2.3" fill="#14161A"/>
+  <circle cx="15.6" cy="16.04" r="2.3" fill="#14161A"/>
 </svg>
