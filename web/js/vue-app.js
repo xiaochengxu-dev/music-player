@@ -1,4 +1,4 @@
-﻿/* Vue 视图层（Phase 3）
+/* Vue 视图层（Phase 3）
  *
  * 归属边界（关键）：
  *   - `#view-host`      仍归 app.js 命令式渲染（其余视图）；
@@ -1199,6 +1199,90 @@
     }
   };
 
+  /** 迷你视图 · 歌词面板（Phase 5 第三块）：接管 #stage-lyric；
+   * 歌词数据与 mini.js 同源（repo.getLyric），当前行跟随播放进度，点行 seek；
+   * 无歌词时降级成专辑 + 歌手 + 下一首。 */
+  var MiniLyric = {
+    name: "MiniLyric",
+    template: "#tpl-mini-lyric",
+    setup: function () {
+      var st = S.stores && S.stores.player;
+      var repo = global.XPlayerRepo;
+      var host = document.getElementById("stage-lyric");
+      var trackEl = Vue.ref(null);
+      var pos = Vue.ref(0);
+      var transform = Vue.ref("");
+      var timer = null;
+      var track = Vue.computed(function () { return st.currentTrack; });
+      var lyric = Vue.computed(function () {
+        var t = track.value;
+        return t && repo && typeof repo.getLyric === "function" ? repo.getLyric(t.id) : null;
+      });
+      var lines = Vue.computed(function () {
+        var raw = (lyric.value && lyric.value.lines) || [];
+        return raw.filter(function (l) { return l && l.text; });
+      });
+      var synced = Vue.computed(function () { return !!(lyric.value && lyric.value.synced); });
+      var activeIdx = Vue.computed(function () {
+        if (!synced.value || !lines.value.length) return -1;
+        var p = pos.value;
+        for (var i = lines.value.length - 1; i >= 0; i--) {
+          if (p >= (Number(lines.value[i].t) || 0)) return i;
+        }
+        return -1;
+      });
+      var emptyTitle = Vue.computed(function () {
+        return track.value ? (track.value.album || track.value.title) : "还没有正在播放的歌曲";
+      });
+      var emptySub = Vue.computed(function () {
+        return track.value ? (track.value.artist || "") : "点播放键开始 · 或选择音乐文件夹";
+      });
+      var emptyNext = Vue.computed(function () {
+        var q = (st && st.queue) || [];
+        if (!q.length) return "";
+        var i = (st.queueIndex || 0) + 1;
+        if (i >= q.length) {
+          if ((st.repeat || "all") !== "all" || q.length < 2) return "";
+          i = 0;
+        }
+        var nt = global.XPlayerRepo.getTrack(q[i]);
+        return nt ? "下一首 · " + nt.title + " — " + nt.artist : "";
+      });
+      function tick() { pos.value = Number(global.XPlayerPlayer.getState().positionMs) || 0; }
+      function applyTransform() {
+        if (!host || !trackEl.value || !lines.value.length) { transform.value = ""; return; }
+        var lh = parseFloat(getComputedStyle(host).getPropertyValue("--mini-lyric-lh")) || 24;
+        var viewH = host.clientHeight || lh * 3;
+        var anchor = activeIdx.value < 0 ? 0 : activeIdx.value;
+        transform.value = "translateY(" + ((viewH - lh) / 2 - anchor * lh) + "px)";
+      }
+      Vue.watch([lines, activeIdx], function () { Vue.nextTick(applyTransform); }, { immediate: true });
+      Vue.watchEffect(function () {
+        if (host) host.classList.toggle("is-empty", !lines.value.length);
+      });
+      Vue.onMounted(function () {
+        tick();
+        timer = setInterval(function () { tick(); applyTransform(); }, 100);
+        window.addEventListener("resize", applyTransform);
+      });
+      Vue.onUnmounted(function () {
+        if (timer) clearInterval(timer);
+        window.removeEventListener("resize", applyTransform);
+      });
+      function seekLine(i) {
+        if (!synced.value) return;
+        var l = lines.value[i];
+        if (!l) return;
+        global.XPlayerPlayer.seek(Number(l.t) || 0);
+      }
+      return {
+        lines: lines, synced: synced, activeIdx: activeIdx, transform: transform,
+        emptyTitle: emptyTitle, emptySub: emptySub, emptyNext: emptyNext,
+        trackEl: trackEl, seekLine: seekLine
+      };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
@@ -1252,6 +1336,22 @@
       miniControlsApp.use(S.pinia);
       miniControlsApp.mount(host);
       global.__XPLAYER_MINI_CONTROLS__ = miniControlsApp;
+    } catch (e) { /* 忽略 */ }
+  };
+
+  /* Phase 5：迷你视图的歌词面板（同样在 mini.js init 末尾挂载） */
+  global.__XPLAYER_MINI_LYRIC_MOUNT__ = function () {
+    if (global.__XPLAYER_MINI_LYRIC__) return;
+    var host = document.getElementById("stage-lyric");
+    if (!host) return;
+    try {
+      var miniLyricApp = Vue.createApp({
+        components: { MiniLyric: MiniLyric },
+        template: "<mini-lyric></mini-lyric>"
+      });
+      miniLyricApp.use(S.pinia);
+      miniLyricApp.mount(host);
+      global.__XPLAYER_MINI_LYRIC__ = miniLyricApp;
     } catch (e) { /* 忽略 */ }
   };
 

@@ -591,8 +591,8 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 动作重渲染分别走 `xplayer:search-rerender` / `xplayer:settings-rerender`；列表页由 `gridPageOf`/`bindGridPage` 共用，
 详情页由 `detailPage`/`bindDetailList`、`playlistDetailPage`/`bindPlaylistDetail` 共用；音源/欢迎页外壳归 Vue，
 内容由 `paintSources`/`paintWizard` 画笔填充。
-**仍命令式**：迷你视图（独立 `view=mini`，不是路由）——Phase 5 起分块迁 Vue：队列列表、曲目/进度/控制区已迁
-（`MiniQueue` / `MiniControls`），歌词面板、外壳/档位/宿主待迁。
+**仍命令式**：迷你视图（独立 `view=mini`，不是路由）——Phase 5 起分块迁 Vue：队列列表、曲目/进度/控制区、
+歌词面板已迁（`MiniQueue` / `MiniControls` / `MiniLyric`），外壳/档位/宿主窗口待迁。
 
 **Phase 1a 落地证据（2026-12-02）**
 
@@ -999,6 +999,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `WelcomeView` | 1001 | L4 | 欢迎向导组件（Phase 4 第十一块：壳归 Vue，步骤内容由 `paintWizard` 填充） |
 | `MiniQueue` | 1012 | L4 | 迷你视图队列列表（Phase 5 第一块：第二个 app 挂在 `#mlist-body`，读 `usePlayerStore`，动作透传引擎） |
 | `MiniControls` | 1062 | L4 | 迷你视图曲目/进度/控制区（Phase 5 第二块：接管 `#mp-controls`，50ms ticker 读引擎进度，动作透传 `usePlayerStore`/引擎） |
+| `MiniLyric` | 1205 | L4 | 迷你视图歌词面板（Phase 5 第三块：接管 `#stage-lyric`，歌词同源 `repo.getLyric`，当前行跟随进度，点行 seek） |
 | app / show / hide | 190-205 | L4 | 挂载与显示切换；`__XPLAYER_VUE__` 供 app.js 反向调用 |
 
 ---
@@ -1065,6 +1066,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `__xplayerRemoteWindows` | window 全局 | boolean | app.js | mock.js | 保留 |
 | `__XPLAYER_MINI_QUEUE__` | window 全局 | Vue app | vue-app.js | mini.js | Phase 5：迷你队列列表由 Vue 接管，mini.js 检测到后不再自己画列表 |
 | `__XPLAYER_MINI_CONTROLS_MOUNT__` / `__XPLAYER_MINI_CONTROLS__` | window 全局 | 函数 / Vue app | vue-app.js | mini.js | Phase 5：迷你曲目/进度/控制区由 Vue 接管；mini.js 在 init 末尾调用挂载函数 |
+| `__XPLAYER_MINI_LYRIC_MOUNT__` / `__XPLAYER_MINI_LYRIC__` | window 全局 | 函数 / Vue app | vue-app.js | mini.js | Phase 5：迷你歌词面板由 Vue 接管，同上 |
 
 ---
 

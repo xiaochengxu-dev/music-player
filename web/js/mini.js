@@ -1610,9 +1610,12 @@
 
     boot();
 
-    /* Phase 5：曲目/进度/控制区交给 Vue（?store=off 时没有这个钩子，仍用本文件的画笔） */
+    /* Phase 5：曲目/进度/控制区 + 歌词面板交给 Vue（?store=off 时没有钩子，仍用本文件的画笔） */
     if (global.__XPLAYER_MINI_CONTROLS_MOUNT__) {
       try { global.__XPLAYER_MINI_CONTROLS_MOUNT__(); } catch (e) { /* 忽略 */ }
+    }
+    if (global.__XPLAYER_MINI_LYRIC_MOUNT__) {
+      try { global.__XPLAYER_MINI_LYRIC_MOUNT__(); } catch (e) { /* 忽略 */ }
     }
 
     return { show: show, hide: hide, toggleList: toggleList, openLyricsWindow: openLyricsWindow };
