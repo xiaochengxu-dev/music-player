@@ -97,6 +97,9 @@ const APP_HOOKS = [
   ["整张播放（在线）", "function playOnlineCollection"],
   ["在线详情返回上下文", "function onlineBack"],
   ["在线结果缓存恢复", "restoreOnlineResults"],
+  ["关注入口（侧栏）", 'data-testid="follow-group"'],
+  ["关注入口（在线详情）", "data-online-follow"],
+  ["收藏范围选择", "function collectionScopeDialog"],
   ["艺术家网格绑定", "function bindArtistGrid"],
   ["歌单网格绑定", "function bindPlaylistGrid"],
   ["分组播放全部", "function playSearchGroup"],
@@ -104,6 +107,12 @@ const APP_HOOKS = [
 ];
 
 APP_HOOKS.forEach(([name, needle]) => check(name, app.includes(needle)));
+
+/* 数据层闭环（library.js）：关注（在线引用）与批量入库 API 不能被删掉 */
+check("数据层：关注 API", library.includes("function listFollows") &&
+  library.includes("function follow(") && library.includes("xplayer.library.follows.v1"));
+check("数据层：批量入库", library.includes("function saveTracks(") &&
+  library.includes("repo.addTracksToPlaylist"));
 
 /* 卡片 / 封面 / 图标 已迁到共享组件层（web/js/ui.js）：
  * testid 目录在组件里，页面只传 kind；这里同时守住「唯一实现」，防止又被复制一份。 */

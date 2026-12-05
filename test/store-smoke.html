@@ -336,6 +336,22 @@
     } catch (e) { v19 = "FAIL"; d19 = "异常：" + ((e && e.message) || e); }
     row("S19", "downloads/online/toast 就位", v19, d19);
 
+    /* S24 在线详情路由参数：bridge 必须原样带回 query（id 在 query 里，曾被白名单丢掉）
+     * 旧行为：收藏/保存 → 库变更 → 桥重渲染 → navigate 重建出没有 id 的 #/online?kind=…，
+     * 详情页掉回列表页，用户只能重新搜索。 */
+    var v24 = "SKIP", d24 = "";
+    try {
+      var hash0 = win.location.hash;
+      win.location.hash = "#/online?kind=playlist&id=fake%3Ap947";
+      var br = S.bridge.route();
+      var keeps = br && br.name === "online" && String(br.query || "").indexOf("id=fake%3Ap947") !== -1;
+      v24 = keeps ? "PASS" : "FAIL";
+      d24 = "route=" + JSON.stringify(br);
+      win.location.hash = hash0;
+      await sleep(60);
+    } catch (e) { v24 = "FAIL"; d24 = "异常：" + ((e && e.message) || e); }
+    row("S24", "在线详情路由参数不丢（桥透传 query）", v24, d24);
+
     /* 清理自检歌单 */
     try {
       lib.playlists.slice().forEach(function (p) {

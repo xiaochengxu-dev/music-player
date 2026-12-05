@@ -340,6 +340,61 @@ async function main() {
   const own4 = path.join(dirs.root, "own4", "library.json");
   check("导入的数据也落了盘", fs.existsSync(own4) && fs.readFileSync(own4, "utf8").includes("备份歌单"));
 
+  /* ---- 6. 关注（在线引用）与批量入库 ---- */
+  console.log("\n[6] 关注与批量入库");
+  const own6 = path.join(dirs.root, "own6");
+  fs.mkdirSync(own6, { recursive: true });
+  const storage6 = makeStorage({});
+  const b6 = await boot({ storage: storage6, ownDir: own6, musicDir: dirs.music });
+  const L6 = b6.win.XPlayerLibrary;
+  let savedEvents = 0;
+  let followEvents = 0;
+  L6.onChange((d) => { if (d === "saved") savedEvents += 1; if (d === "follows") followEvents += 1; });
+
+  const batch = L6.saveTracks([
+    { id: "gomusicdl:j:b1", source: "gomusicdl", sourceId: "b1", title: "批量一", artist: "刘德华", album: "专辑" },
+    { id: "gomusicdl:j:b2", source: "gomusicdl", sourceId: "b2", title: "批量二", artist: "刘德华", album: "专辑" },
+    { id: "gomusicdl:j:b1", source: "gomusicdl", sourceId: "b1", title: "批量一", artist: "刘德华", album: "专辑" }
+  ]);
+  check("批量入库 2 首（同批重复被去掉）", batch === 2, String(batch));
+  check("批量入库只广播一次 saved", savedEvents === 1, String(savedEvents));
+
+  check("follow 新增返回 true",
+    L6.follow({ kind: "artist", source: "gomusicdl", rawId: "artist:x", name: "刘德华", trackCount: 947 }) === true);
+  check("isFollowed 命中", L6.isFollowed("artist", "gomusicdl", "artist:x"));
+  check("重复关注只更新数量，不重复插入",
+    L6.follow({ kind: "artists", source: "gomusicdl", rawId: "artist:x", name: "刘德华", trackCount: 950 }) === false &&
+    L6.listFollows().length === 1 && L6.listFollows()[0].trackCount === 950);
+  check("关注广播 follows 域", followEvents >= 1, String(followEvents));
+
+  await sleep(700);
+  const file6 = JSON.parse(fs.readFileSync(path.join(own6, "library.json"), "utf8"));
+  check("library.json 带 follows", Array.isArray(file6.follows) && file6.follows.length === 1 &&
+    file6.follows[0].name === "刘德华" && file6.follows[0].kind === "artist", JSON.stringify(file6.follows));
+
+  const b6b = await boot({ storage: makeStorage(storage6.dump()), ownDir: own6, musicDir: dirs.music });
+  check("重启后关注仍在（文件/本地任一来源）",
+    b6b.win.XPlayerLibrary.listFollows().some((f) => f.id === "artist:gomusicdl:artist:x"));
+  check("storageInfo 带关注数", b6b.win.XPlayerLibrary.storageInfo().follows === 1,
+    JSON.stringify(b6b.win.XPlayerLibrary.storageInfo()));
+
+  const b6c = await boot({ storage: makeStorage({}), ownDir: path.join(dirs.root, "own6c"), musicDir: dirs.music, withShell: false });
+  fs.mkdirSync(path.join(dirs.root, "own6c"), { recursive: true });
+  const backup6 = {
+    app: "xplayer", kind: "library", schema: 2, updatedAt: Date.now(),
+    savedTracks: [], playlists: [],
+    follows: [{ kind: "album", source: "gomusicdl", rawId: "album:1", name: "在线专辑", trackCount: 12 }]
+  };
+  const brief6 = b6c.win.XPlayerLibrary.previewImport(JSON.stringify(backup6));
+  check("导入预演能数出关注", brief6.newFollows === 1, JSON.stringify(brief6));
+  b6c.win.XPlayerLibrary.importData(JSON.stringify(backup6));
+  check("导入后关注生效", b6c.win.XPlayerLibrary.isFollowed("album", "gomusicdl", "album:1"));
+  check("导出带 follows",
+    JSON.parse(b6c.win.XPlayerLibrary.exportData()).follows.some((f) => f.kind === "album"));
+
+  L6.unfollow("artist", "gomusicdl", "artist:x");
+  check("取消关注后移除", !L6.isFollowed("artist", "gomusicdl", "artist:x"));
+
   /* ---- 5. 浏览器模式：没有壳就只有 localStorage，导出照样能用 ---- */
   console.log("\n[5] 浏览器模式（无壳）");
   const b5 = await boot({
