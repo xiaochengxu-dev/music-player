@@ -24,7 +24,7 @@
 
   var OWNS = {
     songs: true, downloads: true, now: true, search: true, settings: true,
-    albums: true, artists: true, playlists: true, album: true, artist: true
+    albums: true, artists: true, playlists: true, album: true, artist: true, playlist: true
   };
 
   /** 归属判定：songs；以及全部在线路由（浏览 + 详情，详情仍保留命令式兜底给 ?store=off）。 */
@@ -961,11 +961,36 @@
     }
   };
 
+  /** 歌单详情（Phase 4 第九块）：静态歌单与在线引用共用；列表/动作复用
+   * playlistDetailPage/bindPlaylistDetail（根节点只绑一次委托）。 */
+  var PlaylistView = {
+    name: "PlaylistView",
+    template: "#tpl-playlist-view",
+    setup: function () {
+      var lib = S.stores && S.stores.library;
+      var root = Vue.ref(null);
+      var page = Vue.computed(function () {
+        if (lib) lib.version;
+        return App.playlistDetailPage((route.params && route.params.id) || "");
+      });
+      var html = Vue.computed(function () { return page.value.html; });
+      var testid = Vue.computed(function () { return page.value.ref ? "ref-playlist" : "playlist-view-vue"; });
+      function bind() {
+        if (!root.value) return;
+        if (page.value.title) App.setTitle(page.value.title);
+        App.bindPlaylistDetail(root.value, page.value);
+      }
+      Vue.onMounted(bind);
+      Vue.onUpdated(bind);
+      return { root: root, html: html, testid: testid };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
       DownloadsView: DownloadsView, NowView: NowView, SearchView: SearchView, SettingsView: SettingsView,
-      GridView: GridView, DetailView: DetailView
+      GridView: GridView, DetailView: DetailView, PlaylistView: PlaylistView
     },
     setup: function () { return { route: route }; },
     template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
@@ -980,7 +1005,8 @@
       '<grid-view v-if="route.name === \'artists\'" kind="artists"></grid-view>' +
       '<grid-view v-if="route.name === \'playlists\'" kind="playlists"></grid-view>' +
       '<detail-view v-if="route.name === \'album\'" kind="album"></detail-view>' +
-      '<detail-view v-if="route.name === \'artist\'" kind="artist"></detail-view>'
+      '<detail-view v-if="route.name === \'artist\'" kind="artist"></detail-view>' +
+      '<playlist-view v-if="route.name === \'playlist\'"></playlist-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);

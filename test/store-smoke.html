@@ -150,7 +150,7 @@
       lib.addTrackToPlaylist(pl2.id, t2);   // 模拟"另一个入口/窗口"写入
       await sleep(400);
       var rowsB = win.document.querySelectorAll("#playlist-vlist .track-row").length;
-      var meta = win.document.querySelector("#view-host .detail-meta");
+      var meta = win.document.querySelector("#view-host-vue .detail-meta, #view-host .detail-meta");
       var metaText = meta ? meta.textContent : "";
       var bodyHas = metaText.indexOf("2 首歌曲") !== -1;
       verdict10 = rowsB > rowsA && bodyHas ? "PASS" : "FAIL";

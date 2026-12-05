@@ -1642,18 +1642,71 @@
     });
   }
 
-  function renderPlaylistDetail(id) {
+  /** 歌单重命名对话框（Vue/命令式共用）。 */
+  function openRenamePlaylistDialog(pl, onDone) {
+    openDialog({
+      title: "重命名歌单",
+      renderBody: function (body) {
+        var field = el("label", "field-label");
+        field.appendChild(document.createTextNode("歌单名称"));
+        var input = el("input", "text-input");
+        input.type = "text";
+        input.value = pl.name;
+        field.appendChild(input);
+        body.appendChild(field);
+        setTimeout(function () { input.focus(); input.select(); }, 30);
+      },
+      actions: [
+        { label: "取消" },
+        {
+          label: "保存",
+          variant: "primary",
+          onClick: function () {
+            var input = dialogBox.querySelector(".text-input");
+            if (repo.renamePlaylist(pl.id, input.value)) {
+              toast("已重命名", { type: "success" });
+              renderSidebar();
+              if (onDone) onDone(repo.getPlaylist(pl.id));
+            } else {
+              toast("名称不能为空", { type: "error" });
+              return true;
+            }
+          }
+        }
+      ]
+    });
+  }
+
+  /** 删除歌单确认框（Vue/命令式共用）。 */
+  function openDeletePlaylistDialog(pl, onDone) {
+    confirmDialog({
+      title: "删除歌单",
+      message: "「" + pl.name + "」将被永久删除，其中的歌曲本身不会被删除。",
+      confirmLabel: "删除歌单",
+      danger: true,
+      onConfirm: function () {
+        repo.deletePlaylist(pl.id);
+        toast("已删除歌单", { type: "success" });
+        renderSidebar();
+        if (onDone) onDone();
+      }
+    });
+  }
+
+  /** 歌单详情页内容（含引用页）：Vue 与命令式共用。 */
+  function playlistDetailPage(id) {
     var pl = repo.getPlaylist(id);
     if (!pl) {
-      mount(emptyState({ icon: "warn", title: "找不到这个歌单", desc: "它可能已经被删除了。", tone: "danger" }));
-      return;
+      return {
+        found: false, title: "歌单",
+        html: emptyState({ icon: "warn", title: "找不到这个歌单", desc: "它可能已经被删除了。", tone: "danger" })
+      };
     }
-    if (pl.ref) { renderRefPlaylistDetail(pl); return; }
-    setTopbarTitle(pl.name);
+    if (pl.ref) {
+      return { found: true, ref: true, title: pl.name, html: refPlaylistPageHtml(pl), data: { pl: pl } };
+    }
     var tracks = pl.trackIds.map(function (tid) { return repo.getTrack(tid); }).filter(Boolean);
-
-    mount(
-      '<div class="page-scroll">' +
+    var html =
       '<div class="detail-hero">' +
       '<div class="detail-cover">' + coverBox({ key: pl.name, label: pl.name }) + "</div>" +
       '<div class="detail-info">' +
@@ -1670,22 +1723,51 @@
       '<div class="playlist-hint" style="margin-bottom:12px">' + svgIcon("grip", 14) + "按住行首拖拽可调整顺序</div>" +
       '<div class="songs-view playlist-view"><div class="track-table-head no-album"><span class="th-btn">&nbsp;</span><span class="th-btn">#</span><span class="th-btn">标题</span><span class="th-btn th-right">时长</span><span class="th-btn th-right">格式</span></div>' +
       '<div class="vlist-viewport" id="playlist-vlist"></div></div>' +
-      "</div>"
-    );
+      "</div>";
+    return { found: true, ref: false, title: pl.name, html: html, data: { pl: pl, tracks: tracks } };
+  }
 
+  function refPlaylistPageHtml(pl) {
+    var ref = pl.ref;
+    var sourceName = ref.sourceName || sourceNameOf(ref.source);
+    return '<div class="detail-hero">' +
+      '<div class="detail-cover">' + coverBox({ key: pl.name, label: pl.name }) + "</div>" +
+      '<div class="detail-info">' +
+      '<span class="detail-kicker">在线引用</span>' +
+      '<h1 class="detail-title">' + escapeHtml(pl.name) + "</h1>" +
+      '<div class="detail-meta"><span>' +
+      (ref.trackCount ? formatCount(ref.trackCount) + " 首" : "在线条目") +
+      (sourceName ? " · " + escapeHtml(sourceName) : "") +
+      "</span><span>·</span><span>打开时按需加载</span></div>" +
+      '<div class="detail-actions">' +
+      '<button type="button" class="btn btn-primary js-ref-open">' + svgIcon("play", 16) + "打开在线内容</button>" +
+      '<button type="button" class="btn js-ref-switch">' + svgIcon("repeatAll", 16) + "换源</button>" +
+      '<button type="button" class="btn js-playlist-rename">' + svgIcon("edit", 16) + "重命名</button>" +
+      '<button type="button" class="btn btn-danger js-playlist-delete">' + svgIcon("trash", 16) + "删除歌单</button>" +
+      "</div></div></div>" +
+      '<div class="settings-row-desc">这是在线引用：不占用本地曲目；打开时从音源分页加载，源更新后内容跟着更新。</div>';
+  }
+
+  function bindPlaylistDetailList(root, page) {
+    if (!root || !page || page.ref || !page.found) return;
+    var pl = page.data.pl;
+    var tracks = page.data.tracks;
+    var vp = root.querySelector("#playlist-vlist");
+    if (!vp) return;
     if (!tracks.length) {
-      var vs = $("#playlist-vlist");
-      vs.innerHTML = emptyState({
+      vp.innerHTML = emptyState({
         icon: "queue",
         title: "空歌单",
         desc: "在搜索结果或曲库里右键「添加到歌单」，把喜欢的歌收进来。",
         actionId: "btn-goto-songs",
         actionLabel: "去曲库添加"
       });
-      $("#btn-goto-songs").addEventListener("click", function () { navigate("songs"); });
-    } else {
-      var vlist = createVirtualList({
-      viewport: $("#playlist-vlist"),
+      var goto = root.querySelector("#btn-goto-songs");
+      if (goto) goto.addEventListener("click", function () { navigate("songs"); });
+      return;
+    }
+    var vlist = createVirtualList({
+      viewport: vp,
       rowHeight: 44,
       renderRow: function (track, index) {
         var node = rowsFromHtml(trackRowHtml(track, index, { noAlbum: true }));
@@ -1719,8 +1801,8 @@
           var to = before ? index : index + 1;
           if (from === to || from === to - 1) return;
           repo.reorderPlaylist(pl.id, from, to > from ? to - 1 : to);
-          renderPlaylistDetail(pl.id);
           toast("已调整播放顺序", { type: "success" });
+          renderPlaylistDetail(pl.id);
         });
         return node;
       }
@@ -1728,143 +1810,74 @@
     vlist.setItems(tracks, { resetScroll: true });
     currentVirtualList = vlist;
     activeRefresh = function () { vlist.refresh(); };
-    bindTrackListInteractions($("#playlist-vlist"), function () { return vlist.getItems(); }, { playlistId: pl.id });
-    }
+    bindTrackListInteractions(vp, function () { return vlist.getItems(); }, { playlistId: pl.id });
+  }
 
-    onView(function (e) {
-      if (e.target.closest(".js-playlist-play")) {
-        var playable = tracks.filter(function (t) { return !t.missing; });
-        if (playable.length) player.playTrack(playable[0].id, playable.map(function (t) { return t.id; }));
-        else toast("这个歌单里没有可播放的歌曲", { type: "warn" });
-      }
-      if (e.target.closest(".js-playlist-rename")) {
-        openDialog({
-          title: "重命名歌单",
-          renderBody: function (body) {
-            var field = el("label", "field-label");
-            field.appendChild(document.createTextNode("歌单名称"));
-            var input = el("input", "text-input");
-            input.type = "text";
-            input.value = pl.name;
-            field.appendChild(input);
-            body.appendChild(field);
-            setTimeout(function () { input.focus(); input.select(); }, 30);
-          },
-          actions: [
-            { label: "取消" },
-            {
-              label: "保存",
-              variant: "primary",
-              onClick: function () {
-                var input = dialogBox.querySelector(".text-input");
-                if (repo.renamePlaylist(pl.id, input.value)) {
-                  toast("已重命名", { type: "success" });
-                  renderSidebar();
-                  renderPlaylistDetail(pl.id);
-                } else {
-                  toast("名称不能为空", { type: "error" });
-                  return true;
-                }
-              }
-            }
-          ]
-        });
-      }
-      if (e.target.closest(".js-playlist-delete")) {
-        confirmDialog({
-          title: "删除歌单",
-          message: "「" + pl.name + "」将被永久删除，其中的歌曲本身不会被删除。",
-          confirmLabel: "删除歌单",
-          danger: true,
-          onConfirm: function () {
-            repo.deletePlaylist(pl.id);
-            toast("已删除歌单", { type: "success" });
-            renderSidebar();
-            navigate("playlists");
-          }
-        });
-      }
+  function handlePlaylistAction(page, e) {
+    var pl = page.data.pl;
+    if (e.target.closest(".js-playlist-play")) {
+      var playable = page.data.tracks.filter(function (t) { return !t.missing; });
+      if (playable.length) player.playTrack(playable[0].id, playable.map(function (t) { return t.id; }));
+      else toast("这个歌单里没有可播放的歌曲", { type: "warn" });
+      return;
+    }
+    if (e.target.closest(".js-playlist-rename")) {
+      openRenamePlaylistDialog(pl, function () { renderPlaylistDetail(pl.id); });
+      return;
+    }
+    if (e.target.closest(".js-playlist-delete")) {
+      openDeletePlaylistDialog(pl, function () { navigate("playlists"); });
+    }
+  }
+
+  function handleRefPlaylistAction(page, e) {
+    var pl = page.data.pl;
+    if (e.target.closest(".js-ref-open")) { openPlaylistRef(pl); return; }
+    if (e.target.closest(".js-ref-switch")) { switchRefSource(pl); return; }
+    if (e.target.closest(".js-playlist-rename")) {
+      openRenamePlaylistDialog(pl, function (next) { if (next) renderRefPlaylistDetail(next); });
+      return;
+    }
+    if (e.target.closest(".js-playlist-delete")) {
+      openDeletePlaylistDialog(pl, function () { navigate("playlists"); });
+    }
+  }
+
+  /** 把歌单详情的列表/动作挂到根节点（Vue：只绑一次委托；命令式：用 onView）。 */
+  function bindPlaylistDetail(root, page) {
+    if (!root || !page || !page.found) return;
+    root.__xPage = page;
+    bindPlaylistDetailList(root, page);
+    if (root.__xPlaylistBound) return;
+    root.__xPlaylistBound = true;
+    root.addEventListener("click", function (e) {
+      var pg = root.__xPage;
+      if (!pg || !pg.found) return;
+      if (pg.ref) handleRefPlaylistAction(pg, e);
+      else handlePlaylistAction(pg, e);
     });
   }
 
-  /** 引用型歌单：不存曲目，只是"在线条目的书签"。给打开/换源/重命名/删除四个动作。 */
+  function renderPlaylistDetail(id) {
+    if (window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns && window.__XPLAYER_VUE__.owns(app.route) && app.route.name === "playlist") return;
+    var page = playlistDetailPage(id);
+    if (!page.found) {
+      setTopbarTitle("歌单");
+      mount(page.html);
+      return;
+    }
+    setTopbarTitle(page.title);
+    mount('<div class="page-scroll">' + page.html + "</div>");
+    bindPlaylistDetailList(viewHost, page);
+    onView(function (e) { if (page.ref) handleRefPlaylistAction(page, e); else handlePlaylistAction(page, e); });
+  }
+
   function renderRefPlaylistDetail(pl) {
-    var ref = pl.ref;
-    var sourceName = ref.sourceName || sourceNameOf(ref.source);
+    if (window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns && window.__XPLAYER_VUE__.owns(app.route) && app.route.name === "playlist") return;
+    var page = { found: true, ref: true, title: pl.name, html: refPlaylistPageHtml(pl), data: { pl: pl } };
     setTopbarTitle(pl.name);
-    mount(
-      '<div class="page-scroll" data-testid="ref-playlist">' +
-      '<div class="detail-hero">' +
-      '<div class="detail-cover">' + coverBox({ key: pl.name, label: pl.name }) + "</div>" +
-      '<div class="detail-info">' +
-      '<span class="detail-kicker">在线引用</span>' +
-      '<h1 class="detail-title">' + escapeHtml(pl.name) + "</h1>" +
-      '<div class="detail-meta"><span>' +
-      (ref.trackCount ? formatCount(ref.trackCount) + " 首" : "在线条目") +
-      (sourceName ? " · " + escapeHtml(sourceName) : "") +
-      "</span><span>·</span><span>打开时按需加载</span></div>" +
-      '<div class="detail-actions">' +
-      '<button type="button" class="btn btn-primary js-ref-open">' + svgIcon("play", 16) + "打开在线内容</button>" +
-      '<button type="button" class="btn js-ref-switch">' + svgIcon("repeatAll", 16) + "换源</button>" +
-      '<button type="button" class="btn js-playlist-rename">' + svgIcon("edit", 16) + "重命名</button>" +
-      '<button type="button" class="btn btn-danger js-playlist-delete">' + svgIcon("trash", 16) + "删除歌单</button>" +
-      "</div></div></div>" +
-      '<div class="settings-row-desc">这是在线引用：不占用本地曲目；打开时从音源分页加载，源更新后内容跟着更新。</div>' +
-      "</div>"
-    );
-    onView(function (e) {
-      if (e.target.closest(".js-ref-open")) { openPlaylistRef(pl); return; }
-      if (e.target.closest(".js-ref-switch")) { switchRefSource(pl); return; }
-      if (e.target.closest(".js-playlist-rename")) {
-        openDialog({
-          title: "重命名歌单",
-          renderBody: function (body) {
-            var field = el("label", "field-label");
-            field.appendChild(document.createTextNode("歌单名称"));
-            var input = el("input", "text-input");
-            input.type = "text";
-            input.value = pl.name;
-            field.appendChild(input);
-            body.appendChild(field);
-            setTimeout(function () { input.focus(); input.select(); }, 30);
-          },
-          actions: [
-            { label: "取消" },
-            {
-              label: "保存",
-              variant: "primary",
-              onClick: function () {
-                var input = dialogBox.querySelector(".text-input");
-                if (repo.renamePlaylist(pl.id, input.value)) {
-                  toast("已重命名", { type: "success" });
-                  renderSidebar();
-                  var next = repo.getPlaylist(pl.id);
-                  if (next) renderRefPlaylistDetail(next);
-                } else {
-                  toast("名称不能为空", { type: "error" });
-                  return true;
-                }
-              }
-            }
-          ]
-        });
-        return;
-      }
-      if (e.target.closest(".js-playlist-delete")) {
-        confirmDialog({
-          title: "删除歌单",
-          message: "「" + pl.name + "」的在线引用将被移除（源上的歌单本身不受影响）。",
-          confirmLabel: "删除歌单",
-          danger: true,
-          onConfirm: function () {
-            repo.deletePlaylist(pl.id);
-            toast("已删除歌单", { type: "success" });
-            renderSidebar();
-            navigate("playlists");
-          }
-        });
-      }
-    });
+    mount('<div class="page-scroll" data-testid="ref-playlist">' + page.html + "</div>");
+    onView(function (e) { handleRefPlaylistAction(page, e); });
   }
 
   /** 引用歌单换源：按名字在其它已启用音源里找同名条目，选一个就把 ref 换过去。 */
@@ -7194,6 +7207,9 @@
     playArtist: playArtist,
     redownloadAlbumOnline: redownloadAlbumOnline,
     removeAlbumFromLibrary: removeAlbumFromLibrary,
+    /* Phase 4：歌单详情（静态 + 引用）迁 Vue 后复用 */
+    playlistDetailPage: playlistDetailPage,
+    bindPlaylistDetail: bindPlaylistDetail,
     /* Phase 4：设置页迁 Vue 后复用（HTML 生成 + 交互绑定共用） */
     settingsPage: settingsPageHtml,
     bindSettingsDom: bindSettingsDom,
@@ -7872,8 +7888,10 @@
                     : app.route.name === "playlists" ? "歌单"
                       : app.route.name === "album" ? "专辑"
                         : app.route.name === "artist" ? "艺术家" : "全部歌曲";
-      // album/artist 的标题由详情组件按实际数据设置（这里先设会被组件的 onMounted 覆盖/反覆盖）
-      if (app.route.name !== "album" && app.route.name !== "artist") setTopbarTitle(vueTitle);
+      // album/artist/playlist 的标题由详情组件按实际数据设置（这里先设会被组件的 onMounted 覆盖/反覆盖）
+      if (app.route.name !== "album" && app.route.name !== "artist" && app.route.name !== "playlist") {
+        setTopbarTitle(vueTitle);
+      }
       renderSidebar();
       updateTopbarActiveNav();
       viewHost.setAttribute("data-last-view", viewKey);
