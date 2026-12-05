@@ -712,6 +712,75 @@
     </div>
   </script>
 
+  <script type="text/x-template" id="tpl-mini-bar">
+    <span class="mbar-grip" aria-hidden="true">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+        <circle cx="9" cy="6" r="1.5"></circle><circle cx="15" cy="6" r="1.5"></circle>
+        <circle cx="9" cy="12" r="1.5"></circle><circle cx="15" cy="12" r="1.5"></circle>
+        <circle cx="9" cy="18" r="1.5"></circle><circle cx="15" cy="18" r="1.5"></circle>
+      </svg>
+    </span>
+    <span class="mbar-title">音匣 · 迷你</span>
+    <span class="mbar-now" data-testid="mini-bar-vue">{{ nowText }}</span>
+    <span class="mbar-spacer"></span>
+
+    <button type="button" class="mtb" id="btn-viz" :class="{ 'is-on': vizWave }"
+            :title="vizWave ? '波形（V）' : '频谱（V）'" aria-label="切换可视化样式" @click="toggleViz">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <line x1="5" y1="19" x2="5" y2="12"></line>
+        <line x1="9.5" y1="19" x2="9.5" y2="7"></line>
+        <line x1="14" y1="19" x2="14" y2="14"></line>
+        <line x1="18.5" y1="19" x2="18.5" y2="4"></line>
+      </svg>
+    </button>
+    <button type="button" class="mtb" id="btn-theme" title="切换白天 / 暗色（T）" aria-label="切换主题" @click="toggleTheme">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+        <circle cx="12" cy="12" r="8"></circle>
+        <path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor" stroke="none"></path>
+      </svg>
+    </button>
+    <button type="button" class="mtb" id="btn-skin" title="换皮（S）" aria-label="切换皮肤" @click="cycleSkin">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+        <path d="M12 3s5.5 6.2 5.5 10a5.5 5.5 0 1 1-11 0C6.5 9.2 12 3 12 3z"></path>
+      </svg>
+    </button>
+    <button type="button" class="mtb" id="btn-pin" title="窗口置顶（由壳层生效）" aria-label="窗口置顶"
+            :class="{ 'is-on': pin }" :aria-pressed="pin ? 'true' : 'false'" @click="togglePin">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M15 3l6 6-3 1-3.6 3.6L15 19l-2 2-4-4-5 5"></path>
+      </svg>
+    </button>
+    <button type="button" class="mtb" id="btn-settings" title="设置（回完整界面）" aria-label="打开设置" @click="openSettings">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="3.2"></circle>
+        <path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"></path>
+      </svg>
+    </button>
+    <button type="button" class="mtb" id="btn-pop" title="回完整界面" aria-label="回完整界面" @click="openFull">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 4h6v6"></path><path d="M20 4l-8 8"></path>
+        <path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path>
+      </svg>
+    </button>
+    <button type="button" class="mtb" id="btn-full-win" title="完整界面" aria-label="切换到完整界面" @click="openFull">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+        <line x1="3" y1="9" x2="21" y2="9"></line>
+        <line x1="9" y1="9" x2="9" y2="20"></line>
+      </svg>
+    </button>
+    <button type="button" class="mtb" id="btn-min" title="隐藏到托盘" aria-label="隐藏到托盘" @click="minimize">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+    </button>
+    <button type="button" class="mtb mtb-close" id="btn-close" title="关闭" aria-label="关闭" @click="closeWin">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+        <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    </button>
+  </script>
+
   <script src="js/app.js"></script>
   <script src="js/store/bridge.js"></script>
   <script src="js/vue-app.js"></script>

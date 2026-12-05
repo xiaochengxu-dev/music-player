@@ -38,7 +38,11 @@
     ];
 
     var LS_KEY = "xplayer.mini.prefs";
-    var prefs = { mode: "player", theme: "dark", skin: "amber", pin: false, viz: "bars" };
+    /* Phase 5：prefs 做成 reactive 并暴露给 Vue 的 mbar（置顶/可视化按钮状态） */
+    var prefs = (global.Vue && typeof global.Vue.reactive === "function")
+      ? global.Vue.reactive({ mode: "player", theme: "dark", skin: "amber", pin: false, viz: "bars" })
+      : { mode: "player", theme: "dark", skin: "amber", pin: false, viz: "bars" };
+    global.__XPLAYER_MINI_PREFS__ = prefs;
 
     var params = new URLSearchParams(location.search);
     /* 单文档多视图后，迷你视图就是应用窗口本身（壳里常驻，或 ?win=1 铺满调试），
@@ -830,16 +834,18 @@
       commitTheme(prefs.theme === "dark" ? "light" : "dark");
     });
 
-    btnSkin.addEventListener("click", function () {
+    function cycleSkin() {
       var idx = SKINS.findIndex(function (s) { return s.id === prefs.skin; });
       commitSkin(SKINS[(idx + 1) % SKINS.length].id);
-    });
+    }
+    btnSkin.addEventListener("click", cycleSkin);
 
-    btnPin.addEventListener("click", function () {
+    function togglePin() {
       applyPin(!prefs.pin);
       savePrefs();
       toast(prefs.pin ? "已请求置顶（壳层生效）" : "已取消置顶");
-    });
+    }
+    btnPin.addEventListener("click", togglePin);
 
     /* =======================================================
      * 频谱可视化
@@ -1344,12 +1350,15 @@
     btnLyrics && btnLyrics.addEventListener("click", openLyricsWindow);
     btnLyricsWin && btnLyricsWin.addEventListener("click", openLyricsWindow);
 
-    btnViz.addEventListener("click", function () {
+    btnViz.addEventListener("click", toggleViz);
+    function toggleViz() {
       prefs.viz = prefs.viz === "bars" ? "wave" : "bars";
-      btnViz.classList.toggle("is-on", prefs.viz === "wave");
-      btnViz.title = prefs.viz === "wave" ? "波形（V）" : "频谱（V）";
+      if (btnViz) {
+        btnViz.classList.toggle("is-on", prefs.viz === "wave");
+        btnViz.title = prefs.viz === "wave" ? "波形（V）" : "频谱（V）";
+      }
       savePrefs();
-    });
+    }
 
     function chromeWindowId() {
       var host = window.XPlayerHost;
@@ -1362,7 +1371,8 @@
       return chromeWindowId().indexOf("overlay:") === 0;
     }
 
-    btnClose.addEventListener("click", function () {
+    btnClose.addEventListener("click", closeWindow);
+    function closeWindow() {
       var host = window.XPlayerHost;
       if (host && isOverlayWindow() && host.has("win.close")) {
         host.closeOverlay(chromeWindowId()).catch(function () {});
@@ -1374,26 +1384,28 @@
       }
       if (IS_BARE) window.close();
       else toast("原型预览：点「弹出为独立小窗」后在窗口里可关闭");
-    });
+    }
+
+    function minimizeWindow() {
+      var host = window.XPlayerHost;
+      if (isOverlayWindow()) {
+        toast("浮层小窗不支持最小化，可直接关闭");
+        return;
+      }
+      if (host && host.has("win.chrome")) {
+        // 和大播放器一致：收进托盘（从壳面板点应用可再唤出来）
+        if (typeof host.hideToTray === "function") {
+          host.hideToTray().catch(function () { host.minimize().catch(function () {}); });
+        } else {
+          host.minimize().catch(function () {});
+        }
+      } else {
+        toast("最小化由壳提供（需要 XShell v0.2 无边框窗口）");
+      }
+    }
 
     if (btnMin) {
-      btnMin.addEventListener("click", function () {
-        var host = window.XPlayerHost;
-        if (isOverlayWindow()) {
-          toast("浮层小窗不支持最小化，可直接关闭");
-          return;
-        }
-        if (host && host.has("win.chrome")) {
-          // 和大播放器一致：收进托盘（从壳面板点应用可再唤出来）
-          if (typeof host.hideToTray === "function") {
-            host.hideToTray().catch(function () { host.minimize().catch(function () {}); });
-          } else {
-            host.minimize().catch(function () {});
-          }
-        } else {
-          toast("最小化由壳提供（需要 XShell v0.2 无边框窗口）");
-        }
-      });
+      btnMin.addEventListener("click", minimizeWindow);
       if (isOverlayWindow()) btnMin.style.display = "none";
       window.addEventListener("xplayer:host", function () {
         if (isOverlayWindow() && btnMin) btnMin.style.display = "none";
@@ -1610,15 +1622,24 @@
 
     boot();
 
-    /* Phase 5：曲目/进度/控制区 + 歌词面板交给 Vue（?store=off 时没有钩子，仍用本文件的画笔） */
+    /* Phase 5：曲目/进度/控制区 + 歌词面板 + 标题栏交给 Vue（?store=off 时没有钩子，仍用本文件的画笔） */
     if (global.__XPLAYER_MINI_CONTROLS_MOUNT__) {
       try { global.__XPLAYER_MINI_CONTROLS_MOUNT__(); } catch (e) { /* 忽略 */ }
     }
     if (global.__XPLAYER_MINI_LYRIC_MOUNT__) {
       try { global.__XPLAYER_MINI_LYRIC_MOUNT__(); } catch (e) { /* 忽略 */ }
     }
+    if (global.__XPLAYER_MINI_BAR_MOUNT__) {
+      try { global.__XPLAYER_MINI_BAR_MOUNT__(); } catch (e) { /* 忽略 */ }
+    }
 
-    return { show: show, hide: hide, toggleList: toggleList, openLyricsWindow: openLyricsWindow };
+    return {
+      show: show, hide: hide,
+      toggleList: toggleList, openLyricsWindow: openLyricsWindow,
+      toggleViz: toggleViz, cycleSkin: cycleSkin, togglePin: togglePin,
+      openSettings: openSettings, openFullUi: openFullUi,
+      minimizeWindow: minimizeWindow, closeWindow: closeWindow
+    };
   }
 
   global.XPlayerMiniView = {
@@ -1630,7 +1651,14 @@
     show: function () { if (api) api.show(); },
     hide: function () { if (api) api.hide(); },
     toggleList: function () { if (api && api.toggleList) api.toggleList(); },
-    openLyricsWindow: function () { if (api && api.openLyricsWindow) api.openLyricsWindow(); }
+    openLyricsWindow: function () { if (api && api.openLyricsWindow) api.openLyricsWindow(); },
+    toggleViz: function () { if (api && api.toggleViz) api.toggleViz(); },
+    cycleSkin: function () { if (api && api.cycleSkin) api.cycleSkin(); },
+    togglePin: function () { if (api && api.togglePin) api.togglePin(); },
+    openSettings: function () { if (api && api.openSettings) api.openSettings(); },
+    openFullUi: function () { if (api && api.openFullUi) api.openFullUi(); },
+    minimizeWindow: function () { if (api && api.minimizeWindow) api.minimizeWindow(); },
+    closeWindow: function () { if (api && api.closeWindow) api.closeWindow(); }
   };
 
   /* app.js 比本文件先加载：启动视图就是迷你时，它那时还拿不到 XPlayerMiniView，

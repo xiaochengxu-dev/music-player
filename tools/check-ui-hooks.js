@@ -152,6 +152,8 @@ check("Vue 视图：迷你控制区模板", indexHtml.includes('id="tpl-mini-con
   vueApp.includes("MiniControls") && read("js/mini.js").includes("__XPLAYER_MINI_CONTROLS_MOUNT__"));
 check("Vue 视图：迷你歌词模板", indexHtml.includes('id="tpl-mini-lyric"') &&
   vueApp.includes("MiniLyric") && read("js/mini.js").includes("__XPLAYER_MINI_LYRIC_MOUNT__"));
+check("Vue 视图：迷你标题栏模板", indexHtml.includes('id="tpl-mini-bar"') &&
+  vueApp.includes("MiniBar") && read("js/mini.js").includes("__XPLAYER_MINI_BAR_MOUNT__"));
 check("Vue 视图：在线接管（详情动作转调 XPlayerApp）", vueApp.includes("OnlineDetailView") &&
   app.includes("onlineFetchPage: fetchOnlineDetailPage") && app.includes("scopeDialog: collectionScopeDialog"));
 check("Vue 视图：在线浏览页接管（详情仍走命令式）", vueApp.includes("function ownsRoute(") &&

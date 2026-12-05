@@ -1283,6 +1283,46 @@
     }
   };
 
+  /** 迷你视图 · 标题栏（Phase 5 第四块）：接管 #mbar 的子元素（header 本身保留，拖拽仍由 mini.js 绑在 header 上）。 */
+  var MiniBar = {
+    name: "MiniBar",
+    template: "#tpl-mini-bar",
+    setup: function () {
+      var st = S.stores && S.stores.player;
+      var nowText = Vue.computed(function () {
+        var t = st.currentTrack;
+        return t ? t.title + " — " + t.artist : "";
+      });
+      var vizWave = Vue.computed(function () {
+        var p = global.__XPLAYER_MINI_PREFS__ || {};
+        return p.viz === "wave";
+      });
+      var pin = Vue.computed(function () {
+        var p = global.__XPLAYER_MINI_PREFS__ || {};
+        return !!p.pin;
+      });
+      function call(name) {
+        var V = global.XPlayerMiniView;
+        if (V && typeof V[name] === "function") V[name]();
+      }
+      return {
+        nowText: nowText, vizWave: vizWave, pin: pin,
+        toggleViz: function () { call("toggleViz"); },
+        toggleTheme: function () {
+          if (global.XPlayerPrefs) {
+            global.XPlayerPrefs.setTheme(global.XPlayerPrefs.get().theme === "dark" ? "light" : "dark");
+          }
+        },
+        cycleSkin: function () { call("cycleSkin"); },
+        togglePin: function () { call("togglePin"); },
+        openSettings: function () { call("openSettings"); },
+        openFull: function () { call("openFullUi"); },
+        minimize: function () { call("minimizeWindow"); },
+        closeWin: function () { call("closeWindow"); }
+      };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
@@ -1352,6 +1392,22 @@
       miniLyricApp.use(S.pinia);
       miniLyricApp.mount(host);
       global.__XPLAYER_MINI_LYRIC__ = miniLyricApp;
+    } catch (e) { /* 忽略 */ }
+  };
+
+  /* Phase 5：迷你视图的标题栏（header 保留，拖拽仍由 mini.js 绑定） */
+  global.__XPLAYER_MINI_BAR_MOUNT__ = function () {
+    if (global.__XPLAYER_MINI_BAR__) return;
+    var host = document.getElementById("mbar");
+    if (!host) return;
+    try {
+      var miniBarApp = Vue.createApp({
+        components: { MiniBar: MiniBar },
+        template: "<mini-bar></mini-bar>"
+      });
+      miniBarApp.use(S.pinia);
+      miniBarApp.mount(host);
+      global.__XPLAYER_MINI_BAR__ = miniBarApp;
     } catch (e) { /* 忽略 */ }
   };
 
