@@ -127,6 +127,9 @@ check("数据层：在线浏览现场进 store",
   read("js/store/online.js").includes("browseCache") && app.includes("setOnlineKeywordState"));
 check("Vue 视图：在线浏览页模板", indexHtml.includes('id="tpl-online-view"') &&
   indexHtml.includes('data-testid="online-view-vue"'));
+check("Vue 视图：在线详情页模板", indexHtml.includes('id="tpl-online-detail"'));
+check("Vue 视图：在线接管（详情动作转调 XPlayerApp）", vueApp.includes("OnlineDetailView") &&
+  app.includes("onlineFetchPage: fetchOnlineDetailPage") && app.includes("scopeDialog: collectionScopeDialog"));
 check("Vue 视图：在线浏览页接管（详情仍走命令式）", vueApp.includes("function ownsRoute(") &&
   vueApp.includes('r.name === "online"') && app.includes("vue.owns(app.route)"));
 

@@ -2032,6 +2032,40 @@
     });
   }
 
+  /* ---------- Vue 在线详情复用的动作（不复制命令式渲染逻辑） ---------- */
+
+  function playOnlineList(list, label) {
+    var items = (list || []).filter(function (t) { return t && t.id; });
+    if (!items.length) {
+      toast("这个在线条目里没有可播放的曲目", { type: "warn" });
+      return;
+    }
+    window.XPlayerLibrary.addTracks(items);
+    playOnlineTrack(items[0], { queue: items.map(function (t) { return t.id; }), label: label });
+  }
+
+  function queueOnlineList(list) {
+    var items = (list || []).filter(function (t) { return t && t.id; });
+    if (!items.length) {
+      toast("这个在线条目里没有可播放的曲目", { type: "warn" });
+      return;
+    }
+    window.XPlayerLibrary.addTracks(items);
+    var n = player.appendQueue(items.map(function (t) { return t.id; }));
+    toast(n ? "已加入 " + n + " 首到队列" : "已经在队列里了", { type: n ? "success" : "warn" });
+  }
+
+  function toggleOnlineFollowEntry(entry) {
+    var L = window.XPlayerLibrary;
+    if (!L || typeof L.toggleFollow !== "function" || !entry) return "";
+    var res = L.toggleFollow(entry);
+    var name = entry.name || "在线条目";
+    if (res === "on") toast("已关注「" + name + "」：侧栏「关注」可随时回来（不复制曲目）", { type: "success" });
+    else if (res === "off") toast("已取消关注「" + name + "」", { type: "warn" });
+    renderSidebar();
+    return res;
+  }
+
   /* ---------- 入库 / 移出曲库（入库 = 下载保存到本地） ---------- */
 
   function savedMeta(t, extra) {
@@ -2970,10 +3004,12 @@
     if (app.route.name === "search") {
       renderSearchView(app.route.params.q || app.searchQuery, { type: app.route.params.type || "" });
     } else if (app.route.name === "online") {
+      var vueOwnsOnline = !!(window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns &&
+        window.__XPLAYER_VUE__.owns(app.route));
       if (app.route.params.kind && app.route.params.id) {
-        renderOnlineDetail(app.route.params.kind, app.route.params.id);
-      } else if (!(window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns &&
-                   window.__XPLAYER_VUE__.owns(app.route))) {
+        // 在线详情已迁 Vue：库变更由组件自己订阅（徽标就地更新），不再走命令式重挂
+        if (!vueOwnsOnline) renderOnlineDetail(app.route.params.kind, app.route.params.id);
+      } else if (!vueOwnsOnline) {
         // 在线浏览页已迁 Vue：命令式只作为 ?store=off / Vue 不可用时的兜底
         renderOnlineView();
       }
@@ -4179,6 +4215,23 @@
     else navigate("online");
   }
 
+  /** 在线详情某一页：首屏请求共享（库变更重渲染不打两次源）。Vue 详情页与命令式兜底共用。 */
+  function fetchOnlineDetailPage(kind, id, page) {
+    var S = window.XPlayerSources;
+    var isPlaylist = kind === "playlist" || kind === "playlists";
+    var fn = kind === "artists" || kind === "artist" ? S.getArtist : isPlaylist ? S.getPlaylist : S.getAlbum;
+    if (page > 1) return Promise.resolve(fn.call(S, id, { page: page }));
+    app.online = app.online || {};
+    var inflight = app.online.inflight || (app.online.inflight = {});
+    var key = kind + "|" + id;
+    if (inflight[key]) return inflight[key];
+    var p = Promise.resolve(fn.call(S, id));
+    inflight[key] = p;
+    var clear = function () { if (inflight[key] === p) delete inflight[key]; };
+    p.then(clear, clear);
+    return p;
+  }
+
   function renderOnlineDetail(kind, id) {
     var S = window.XPlayerSources;
     var isPlaylist = kind === "playlist" || kind === "playlists";
@@ -4196,10 +4249,6 @@
       live.__syncSaved();
       return;
     }
-
-    var fn = kind === "artists" || kind === "artist" ? S.getArtist
-      : isPlaylist ? S.getPlaylist
-        : S.getAlbum;
 
     var state = {
       info: {},
@@ -4275,18 +4324,7 @@
     }
 
     function fetchPage(page) {
-      if (page > 1) return Promise.resolve(fn.call(S, id, { page: page }));
-      /* 首屏请求共享：库变更触发的 rAF 重渲染，经常在首屏请求还没回来时又进来一次，
-       * 以前会打两次源（第二次还会把第一次已加载的页挤掉）。 */
-      app.online = app.online || {};
-      var inflight = app.online.inflight || (app.online.inflight = {});
-      var key = kind + "|" + id;
-      if (inflight[key]) return inflight[key];
-      var p = Promise.resolve(fn.call(S, id));
-      inflight[key] = p;
-      var clear = function () { if (inflight[key] === p) delete inflight[key]; };
-      p.then(clear, clear);
-      return p;
+      return fetchOnlineDetailPage(kind, id, page);
     }
 
     /** 头部元信息：歌单显示「已载入 X / 共 N 首」，专辑/艺术家保持原有信息。 */
@@ -7015,6 +7053,24 @@
     setOnlineTab: setOnlineTabState,
     onlineKeyword: onlineKeywordState,
     setOnlineKeyword: setOnlineKeywordState,
+    /* Phase 4：在线详情迁 Vue 后复用的动作（组件只编排，不复制业务） */
+    onlineFetchPage: fetchOnlineDetailPage,
+    onlineRowHtml: onlineRowHtml,
+    onlineBack: onlineBack,
+    onlineSourceName: sourceNameOf,
+    playOnlineTrack: playOnlineTrack,
+    enqueueOnlineTrack: enqueueOnlineTrack,
+    openOnlineMenu: openOnlineMenu,
+    playOnlineList: playOnlineList,
+    queueOnlineList: queueOnlineList,
+    saveOnlineTracks: saveOnlineTracks,
+    saveOnlinePlaylist: saveOnlinePlaylist,
+    downloadOnlineTracks: downloadOnlineTracks,
+    toggleOnlineFollow: toggleOnlineFollowEntry,
+    scopeDialog: collectionScopeDialog,
+    notify: toast,
+    setTitle: setTopbarTitle,
+    formatCount: formatCount,
     loadOnlineTab: function (tab) {
       var S = window.XPlayerSources;
       if (!S) return Promise.resolve([]);
@@ -7664,7 +7720,10 @@
     if (vue && vue.owns(app.route)) {
       vue.show(app.route);
       // Vue 接管后也要维护顶栏标题（以前 songs 在 Vue 下标题会停在上一个视图）
-      setTopbarTitle(app.route.name === "online" ? "在线" : "全部歌曲");
+      var vueTitle = app.route.name === "online"
+        ? (app.route.params && app.route.params.kind === "playlist" ? "在线歌单" : "在线")
+        : "全部歌曲";
+      setTopbarTitle(vueTitle);
       renderSidebar();
       updateTopbarActiveNav();
       viewHost.setAttribute("data-last-view", viewKey);

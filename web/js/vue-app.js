@@ -24,13 +24,10 @@
 
   var OWNS = { songs: true };
 
-  /** 归属判定：songs；以及"在线浏览页"（online 且没有 kind/id —— 有 kind/id 的是在线详情，仍走命令式）。 */
+  /** 归属判定：songs；以及全部在线路由（浏览 + 详情，详情仍保留命令式兜底给 ?store=off）。 */
   function ownsRoute(r) {
     if (!r) return false;
-    if (r.name === "online") {
-      var p = r.params || {};
-      return !(p.kind && p.id);
-    }
+    if (r.name === "online") return true;
     return !!OWNS[r.name];
   }
 
@@ -334,11 +331,322 @@
     }
   };
 
+  /** 在线详情页（Phase 4 第二块）：分页 / 关注 / 范围收藏 / 引用保存 / 下载 / 返回，
+   * 动作全部转调 XPlayerApp；命令式详情保留给 ?store=off。 */
+  var OnlineDetailView = {
+    name: "OnlineDetailView",
+    template: "#tpl-online-detail",
+    props: { kind: { type: String, default: "" }, id: { type: String, default: "" } },
+    setup: function (props) {
+      var lib = S.stores && S.stores.library;
+      var kind = String(props.kind || "");
+      var id = String(props.id || "");
+      var isPlaylist = kind === "playlist" || kind === "playlists";
+      var followKind = isPlaylist ? "playlist" : kind;
+      var sourceId = id.split(":")[0];
+      var rawId = id.slice(sourceId.length + 1);
+      var sourceName = App.onlineSourceName(sourceId);
+      var followLabel = kind === "artist" ? "艺术家" : kind === "album" ? "专辑" : "歌单";
+
+      var root = Vue.ref(null);
+      var info = Vue.ref({});
+      var tracks = Vue.shallowRef([]);
+      var seen = Object.create(null);
+      var page = 1;
+      var total = Vue.ref(0);
+      var hasMore = Vue.ref(false);
+      var loading = Vue.ref(false);
+      var loaded = Vue.ref(false);
+      var error = Vue.ref("");
+      var followed = Vue.ref(false);
+      var badgeVersion = Vue.ref(0);
+      var fillBudget = 0;
+      var fillingAll = false;
+      var mounted = true;
+
+      var title = Vue.computed(function () { return info.value.title || info.value.name || "详情"; });
+
+      if (lib) {
+        Vue.watch(function () { return lib.version; }, function () { badgeVersion.value += 1; });
+      }
+
+      function isFollowing() {
+        var L = global.XPlayerLibrary;
+        return !!(L && typeof L.isFollowed === "function" && L.isFollowed(followKind, sourceId, rawId));
+      }
+      function followEntry() {
+        return {
+          kind: followKind, source: sourceId, rawId: rawId,
+          name: title.value, trackCount: total.value || tracks.value.length
+        };
+      }
+      function metaHtmlStr() {
+        var pieces = [];
+        if (isPlaylist) {
+          var t = total.value || tracks.value.length;
+          pieces.push(tracks.value.length < t ? "已载入 " + tracks.value.length + " / 共 " + t + " 首" : t + " 首");
+        } else {
+          if (info.value.artist) pieces.push(info.value.artist);
+          if (info.value.year) pieces.push(String(info.value.year));
+          pieces.push(tracks.value.length + " 首");
+        }
+        if (sourceName) pieces.push(sourceName);
+        return pieces.map(function (x) { return "<span>" + UI.escape(x) + "</span>"; }).join("<span>·</span>");
+      }
+      var headerHtml = Vue.computed(function () {
+        followed.value;
+        tracks.value;
+        var back = '<button type="button" class="btn btn-sm" data-online-back data-testid="online-back">‹ 返回</button>';
+        var actions = '<div class="detail-actions" data-testid="online-detail-actions">' +
+          '<button type="button" class="btn btn-primary" data-online-detail-play' + (tracks.value.length ? "" : " disabled") + ">" +
+          UI.icon("play", 16) + "播放全部</button>" +
+          '<button type="button" class="btn" data-online-detail-queue' + (tracks.value.length ? "" : " disabled") + ">加入队列</button>" +
+          '<button type="button" class="btn" data-online-follow' + (isFollowing() ? ' data-followed="1"' : "") + ">" +
+          UI.icon("heart", 16) + (isFollowing() ? "已关注" : "关注" + followLabel) + "</button>";
+        if (isPlaylist) {
+          actions += '<button type="button" class="btn btn-primary" data-online-detail-saveplaylist' + (tracks.value.length ? "" : " disabled") +
+            ' title="把歌单存进「我的歌单」；超过 100 首可选已载入 / 前 100 / 全部">' + UI.icon("plus", 16) + "保存为我的歌单</button>" +
+            '<button type="button" class="btn" data-online-detail-download' + (tracks.value.length ? "" : " disabled") +
+            ' title="逐首下载到本地（会先确认）">下载整个歌单</button>' +
+            '<button type="button" class="btn" data-online-detail-save' + (tracks.value.length ? "" : " disabled") +
+            ' title="只收藏到曲库，不下载；超过 100 首可选已载入 / 前 100 / 全部">收藏到曲库</button>';
+        } else {
+          actions += '<button type="button" class="btn" data-online-detail-download' + (tracks.value.length ? "" : " disabled") +
+            ' title="逐首下载到本地（会先确认）">下载整张</button>' +
+            '<button type="button" class="btn" data-online-detail-save' + (tracks.value.length ? "" : " disabled") +
+            ' title="只收藏到曲库，不下载整张；超过 100 首可选已载入 / 前 100 / 全部">收藏整张</button>';
+        }
+        actions += "</div>";
+        if (isPlaylist) {
+          return '<div style="margin-bottom:var(--s-3)">' + back + "</div>" +
+            '<div class="detail-hero">' +
+            '<div class="detail-cover" data-testid="online-detail-cover">' +
+            UI.cover({ key: id, label: title.value, hasArt: !!info.value.coverUrl, url: info.value.coverUrl || "" }) + "</div>" +
+            '<div class="detail-info">' +
+            '<span class="detail-kicker">在线歌单</span>' +
+            '<h1 class="detail-title">' + UI.escape(title.value) + "</h1>" +
+            '<div class="detail-meta" id="online-detail-meta">' + metaHtmlStr() + "</div>" +
+            actions + "</div></div>";
+        }
+        return '<div class="page-header"><div>' + back +
+          '<h1 class="page-title" style="margin-top:var(--s-3)">' + UI.escape(title.value) + "</h1>" +
+          '<p class="page-subtitle" id="online-detail-meta">' + metaHtmlStr() + "</p></div>" + actions + "</div>";
+      });
+      var rowsHtml = Vue.computed(function () {
+        badgeVersion.value;
+        return tracks.value.map(function (t, i) { return App.onlineRowHtml(t, i); }).join("");
+      });
+      var footHtml = Vue.computed(function () {
+        if (hasMore.value) {
+          return '<div class="online-load-more">' +
+            '<button type="button" class="btn btn-sm" data-online-load-more-btn' + (loading.value ? " disabled" : "") + ">" +
+            (loading.value ? "加载中…" : "加载更多") + "</button>" +
+            '<span class="settings-row-desc" data-testid="online-playlist-truncated">已载入 ' + tracks.value.length +
+            " / 共 " + (total.value || "?") + " 首 · 滚动到底会自动加载</span></div>";
+        }
+        return page > 1 ? '<div class="settings-row-desc">已全部载入（' + tracks.value.length + " 首）</div>" : "";
+      });
+      var errorHtml = Vue.computed(function () {
+        return '<div class="page-header"><div>' +
+          '<button type="button" class="btn btn-sm" data-online-back>‹ 返回</button>' +
+          '<h1 class="page-title" style="margin-top:var(--s-3)">在线条目加载失败</h1>' +
+          '<p class="page-subtitle">' + UI.escape(error.value) + "</p></div></div>" +
+          '<div class="detail-actions"><button type="button" class="btn btn-primary" data-online-retry>重试</button></div>';
+      });
+
+      function appendTracks(list) {
+        var fresh = [];
+        (list || []).forEach(function (t) {
+          if (!t || !t.id || seen[t.id]) return;
+          seen[t.id] = true;
+          fresh.push(t);
+        });
+        if (fresh.length) tracks.value = tracks.value.concat(fresh);
+        return fresh.length;
+      }
+      function footNearViewport() {
+        var el = root.value;
+        if (!el) return false;
+        return el.scrollTop + el.clientHeight >= el.scrollHeight - 300;
+      }
+      function autoFill() {
+        if (fillingAll || !hasMore.value || loading.value || !mounted) return;
+        if (fillBudget >= 5) return;
+        if (!footNearViewport()) return;
+        fillBudget += 1;
+        setTimeout(function () {
+          if (mounted && hasMore.value && !loading.value && footNearViewport()) loadMore();
+        }, 60);
+      }
+      function loadMore() {
+        if (loading.value || !hasMore.value || !mounted) return Promise.resolve(0);
+        loading.value = true;
+        var next = page + 1;
+        return App.onlineFetchPage(kind, id, next).then(function (res) {
+          if (!mounted) return 0;
+          page = Number(res && res.page) || next;
+          total.value = Number(res && res.total) || total.value;
+          var added = appendTracks((res && res.tracks) || []);
+          hasMore.value = !!(res && res.hasMore) && added > 0;
+          loading.value = false;
+          Vue.nextTick(function () { autoFill(); });
+          return added;
+        }, function (e) {
+          loading.value = false;
+          if (mounted) App.notify("加载下一页失败：" + ((e && e.message) || e), { type: "error" });
+          return 0;
+        });
+      }
+      function loadUntil(target) {
+        var want = Math.max(1, Math.min(Number(target) || 0, total.value || Number.MAX_SAFE_INTEGER));
+        var pages = 0;
+        fillingAll = true;
+        function finish(list) { fillingAll = false; return list; }
+        function step() {
+          if (!mounted) return Promise.resolve(finish(null));
+          if (!hasMore.value || tracks.value.length >= want) return Promise.resolve(finish(tracks.value.slice()));
+          if (pages >= 40) return Promise.resolve(finish(tracks.value.slice()));
+          pages += 1;
+          return loadMore().then(function (added) {
+            if (!added) return finish(tracks.value.slice());
+            return step();
+          });
+        }
+        return step();
+      }
+      function withScope(dialogTitle, action, extra) {
+        var t = total.value || tracks.value.length;
+        var loadedN = tracks.value.length;
+        var needDialog = t > loadedN || !!(extra && t > 100);
+        if (!needDialog) { action(tracks.value.slice(), t, "all"); return; }
+        App.scopeDialog({
+          title: dialogTitle,
+          total: t,
+          loaded: loadedN,
+          extraLabel: extra && extra.label,
+          onExtra: extra && function () { extra.pick(); },
+          onPick: function (scope) {
+            if (scope === "loaded") { action(tracks.value.slice(), t, "loaded"); return; }
+            var target = scope === "100" ? Math.min(100, t) : t;
+            App.notify("正在向音源加载 " + App.formatCount(Math.min(target, t)) + " 首…");
+            loadUntil(target).then(function (list) {
+              if (!list) return;
+              action(list, t, scope);
+            });
+          }
+        });
+      }
+      function saveTracks() {
+        withScope("收藏到曲库", function (list, t, scope) {
+          App.saveOnlineTracks(list, title.value, { trackCount: t, partial: scope === "loaded" });
+        });
+      }
+      function savePlaylist() {
+        withScope("保存为我的歌单", function (list, t, scope) {
+          App.saveOnlinePlaylist(list, title.value, { trackCount: t, partial: scope === "loaded" });
+        }, {
+          label: "只保存在线引用（不复制曲目）",
+          pick: function () {
+            App.saveOnlinePlaylist([], title.value, {
+              ref: {
+                kind: "playlist", source: sourceId, sourceName: sourceName,
+                rawId: rawId, name: title.value, trackCount: total.value || tracks.value.length
+              }
+            });
+          }
+        });
+      }
+      function downloadAll() {
+        withScope("下载整张", function (list) {
+          App.downloadOnlineTracks(list, title.value);
+        });
+      }
+      function onRootClick(e) {
+        if (e.target.closest("[data-online-back]")) { App.onlineBack(); return; }
+        if (e.target.closest("[data-online-retry]")) { error.value = ""; loadFirst(0); return; }
+        if (e.target.closest("[data-online-load-more-btn]")) { fillBudget = 0; loadMore(); return; }
+        if (e.target.closest("[data-online-detail-play]")) { App.playOnlineList(tracks.value, title.value); return; }
+        if (e.target.closest("[data-online-detail-queue]")) { App.queueOnlineList(tracks.value); return; }
+        if (e.target.closest("[data-online-follow]")) {
+          var res = App.toggleOnlineFollow(followEntry());
+          followed.value = res === "on";
+          return;
+        }
+        if (e.target.closest("[data-online-detail-saveplaylist]")) { savePlaylist(); return; }
+        if (e.target.closest("[data-online-detail-download]")) { downloadAll(); return; }
+        if (e.target.closest("[data-online-detail-save]")) { saveTracks(); }
+      }
+      function onRowsClick(e) {
+        var row = e.target.closest ? e.target.closest(".online-row") : null;
+        if (!row) return;
+        var t = tracks.value[Number(row.getAttribute("data-i"))];
+        if (!t) return;
+        var act = e.target.closest("[data-online-act]");
+        if (act) {
+          if (act.getAttribute("data-online-act") === "queue") { App.enqueueOnlineTrack(t); return; }
+          var rect = act.getBoundingClientRect();
+          App.openOnlineMenu(t, rect.left, rect.bottom + 4);
+          return;
+        }
+        App.playOnlineTrack(t);
+      }
+      function onScroll() {
+        fillBudget = 0;
+        if (!footNearViewport() || loading.value || !hasMore.value) return;
+        loadMore();
+      }
+
+      function loadFirst(attempt) {
+        var p;
+        try { p = App.onlineFetchPage(kind, id, 1); } catch (e) { p = Promise.reject(e); }
+        p.then(function (res) {
+          if (!mounted) return;
+          info.value = (res && res.info) || {};
+          page = Number(res && res.page) || 1;
+          total.value = Number(res && res.total) || Number(info.value.trackCount) || 0;
+          hasMore.value = !!(res && res.hasMore);
+          loaded.value = true;
+          appendTracks((res && res.tracks) || []);
+          followed.value = isFollowing();
+          App.setTitle(isPlaylist ? "在线歌单" : "在线");
+          Vue.nextTick(function () { autoFill(); });
+        }, function (e) {
+          if (!mounted) return;
+          var msg = (e && e.message) || String(e);
+          if (attempt < 12 && /没启用|ENOENT|EUNSUPPORTED/.test(msg)) {
+            setTimeout(function () { if (mounted) loadFirst(attempt + 1); }, 300);
+            return;
+          }
+          error.value = msg;
+        });
+      }
+
+      Vue.onMounted(function () { loadFirst(0); });
+      Vue.onUnmounted(function () { mounted = false; });
+
+      return {
+        root: root,
+        isPlaylist: isPlaylist,
+        loaded: loaded,
+        error: error,
+        errorHtml: errorHtml,
+        headerHtml: headerHtml,
+        rowsHtml: rowsHtml,
+        footHtml: footHtml,
+        onRootClick: onRootClick,
+        onRowsClick: onRowsClick,
+        onScroll: onScroll
+      };
+    }
+  };
+
   var app = Vue.createApp({
-    components: { SongsView: SongsView, OnlineView: OnlineView },
+    components: { SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView },
     setup: function () { return { route: route }; },
     template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
-      '<online-view v-if="route.name === \'online\' && !(route.params && route.params.id) && !(route.params && route.params.kind)"></online-view>'
+      '<online-view v-if="route.name === \'online\' && !(route.params && route.params.kind && route.params.id)"></online-view>' +
+      '<online-detail-view v-if="route.name === \'online\' && route.params && route.params.kind && route.params.id"' +
+      ' :key="route.params.kind + \'|\' + route.params.id" :kind="route.params.kind" :id="route.params.id"></online-detail-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);
@@ -377,6 +685,14 @@
       var p = kv.split("=");
       params[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || "");
     });
-    if (!App.isMiniView() && ownsRoute({ name: name, params: params })) App.go(name, params);
+    /* 在线详情走 query 形态（#/online?kind=…&id=…）：原样带回 query，别改写成路径形态；
+     * 只有路径形态（#/online/<id>）才把 id/kind 交给 navigate。 */
+    var bootParams = {};
+    if (name === "online" && queryPart) bootParams.query = queryPart;
+    else if (params.id) {
+      bootParams.id = params.id;
+      if (params.kind) bootParams.kind = params.kind;
+    }
+    if (!App.isMiniView() && ownsRoute({ name: name, params: params })) App.go(name, bootParams);
   } catch (e) { /* 忽略 */ }
 })(window);
