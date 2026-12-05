@@ -23,6 +23,17 @@
   if (!hostVue || !hostImp) return;
 
   var OWNS = { songs: true };
+
+  /** 归属判定：songs；以及"在线浏览页"（online 且没有 kind/id —— 有 kind/id 的是在线详情，仍走命令式）。 */
+  function ownsRoute(r) {
+    if (!r) return false;
+    if (r.name === "online") {
+      var p = r.params || {};
+      return !(p.kind && p.id);
+    }
+    return !!OWNS[r.name];
+  }
+
   var route = Vue.reactive({ name: "", params: {} });
 
   function toggleId(list, id) {
@@ -212,10 +223,120 @@
     }
   };
 
+  /** 在线浏览页（Phase 4 第一块）：tab + 列表 / 关键词搜索；卡片与打开/播放复用 app.js 的动作。 */
+  var OnlineView = {
+    name: "OnlineView",
+    template: "#tpl-online-view",
+    setup: function () {
+      var Sources = global.XPlayerSources;
+      var caps = (Sources && Sources.browseCaps) ? Sources.browseCaps() : {};
+      var tabs = [];
+      if (caps.albums) tabs.push(["albums", "专辑"]);
+      if (caps.artists) tabs.push(["artists", "艺术家"]);
+      if (caps.playlists) tabs.push(["playlists", "歌单"]);
+
+      var tab = Vue.ref(App.onlineTab() || "");
+      if (!tabs.some(function (t) { return t[0] === tab.value; })) tab.value = tabs.length ? tabs[0][0] : "";
+
+      var items = Vue.ref([]);
+      var status = Vue.ref("");
+      var keyword = Vue.ref("");
+      var label = Vue.computed(function () {
+        return tab.value === "albums" ? "专辑" : tab.value === "artists" ? "艺术家" : "歌单";
+      });
+      var placeholder = Vue.computed(function () {
+        if (tab.value === "albums") return "搜专辑，例如：ZARD / 1993";
+        if (tab.value === "artists") return "搜艺术家，例如：刘德华 / ZARD";
+        return "搜歌单，例如：ZARD / 摇滚 / 深夜";
+      });
+      var searchable = Vue.computed(function () {
+        if (!Sources || !Sources.supports) return false;
+        if (tab.value === "albums") return !Sources.supports("listAlbums");
+        if (tab.value === "artists") return !Sources.supports("listArtists");
+        if (tab.value === "playlists") return !Sources.supports("listPlaylists");
+        return false;
+      });
+      var cardsHtml = Vue.computed(function () {
+        return items.value.map(function (it) { return App.onlineCardHtml(it, tab.value); }).join("");
+      });
+
+      function load() {
+        items.value = [];
+        if (!tabs.length) { status.value = "还没有在线音源：去「音源」页启用一个。"; return; }
+        if (searchable.value) {
+          var cached = App.onlineKeyword(tab.value);
+          keyword.value = cached && cached.q ? cached.q : "";
+          if (cached && cached.list && cached.list.length) {
+            items.value = cached.list;
+            status.value = "";
+          } else {
+            status.value = "输入关键词后搜" + label.value + "；结果点卡片进详情。";
+          }
+          return;
+        }
+        status.value = "加载中…";
+        App.loadOnlineTab(tab.value).then(function (list) {
+          items.value = list || [];
+          status.value = items.value.length ? "" : "这个音源没有返回条目（可能是空库或接口受限）";
+        }, function (e) {
+          status.value = "加载失败：" + ((e && e.message) || e);
+        });
+      }
+      function selectTab(t) {
+        if (tab.value === t) return;
+        tab.value = t;
+        App.setOnlineTab(t);
+        load();
+      }
+      function runSearch() {
+        var q = String(keyword.value || "").trim();
+        if (!q) { items.value = []; status.value = "先输入关键词"; return; }
+        status.value = "正在搜「" + q + "」…";
+        App.searchOnlineTab(tab.value, q).then(function (list) {
+          items.value = list || [];
+          App.setOnlineKeyword(tab.value, { q: q, list: items.value });
+          status.value = items.value.length ? "" : "没有搜到" + label.value + "，换个关键词试试。";
+        }, function (e) {
+          status.value = "搜索失败：" + ((e && e.message) || e);
+        });
+      }
+      function onCardClick(e) {
+        var card = e.target.closest ? e.target.closest("[data-ui-id]") : null;
+        if (!card) return;
+        var kind = card.getAttribute("data-online-kind");
+        var id = card.getAttribute("data-online-id");
+        var title = card.getAttribute("data-online-title") || "";
+        if (!kind || !id) return;
+        if (e.target.closest("[data-ui-action]")) {
+          App.quickPlayOnline(kind, id, title);
+          return;
+        }
+        App.openOnlineDetail(kind, id);
+      }
+
+      Vue.onMounted(load);
+      return {
+        tabs: tabs,
+        tab: tab,
+        label: label,
+        placeholder: placeholder,
+        searchable: searchable,
+        items: items,
+        status: status,
+        keyword: keyword,
+        cardsHtml: cardsHtml,
+        selectTab: selectTab,
+        runSearch: runSearch,
+        onCardClick: onCardClick
+      };
+    }
+  };
+
   var app = Vue.createApp({
-    components: { SongsView: SongsView },
+    components: { SongsView: SongsView, OnlineView: OnlineView },
     setup: function () { return { route: route }; },
-    template: '<songs-view v-if="route.name === \'songs\'"></songs-view>'
+    template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
+      '<online-view v-if="route.name === \'online\' && !(route.params && route.params.id) && !(route.params && route.params.kind)"></online-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);
@@ -232,16 +353,28 @@
   }
 
   global.__XPLAYER_VUE__ = {
-    owns: function (name) { return !!OWNS[name]; },
+    owns: ownsRoute,
     show: show,
     hide: hide,
     app: app
   };
 
-  /* boot 时 app.js 先跑（那时本文件还没加载）→ 启动视图是 songs 的话，这里补一次切位。 */
+  /* boot 时 app.js 先跑（那时本文件还没加载）→ 启动视图归 Vue 的话，这里补一次切位。
+   * 必须把参数一起带回（否则直接打开 #/online?kind=…&id=… 会被当成浏览页）。 */
   try {
     var raw = String(global.location.hash || "#/songs").replace(/^#\/?/, "");
-    var name = raw.split("?")[0].split("/").filter(Boolean)[0] || "songs";
-    if (OWNS[name] && !App.isMiniView()) App.go(name, {});
+    var qIdx = raw.indexOf("?");
+    var pathPart = qIdx === -1 ? raw : raw.slice(0, qIdx);
+    var queryPart = qIdx === -1 ? "" : raw.slice(qIdx + 1);
+    var segs = pathPart.split("/").filter(Boolean);
+    var name = segs[0] || "songs";
+    var params = {};
+    if (segs[1]) params.id = decodeURIComponent(segs[1]);
+    queryPart.split("&").forEach(function (kv) {
+      if (!kv) return;
+      var p = kv.split("=");
+      params[decodeURIComponent(p[0])] = decodeURIComponent(p[1] || "");
+    });
+    if (!App.isMiniView() && ownsRoute({ name: name, params: params })) App.go(name, params);
   } catch (e) { /* 忽略 */ }
 })(window);

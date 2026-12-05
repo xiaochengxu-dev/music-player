@@ -2941,7 +2941,9 @@
     } else if (app.route.name === "online") {
       if (app.route.params.kind && app.route.params.id) {
         renderOnlineDetail(app.route.params.kind, app.route.params.id);
-      } else {
+      } else if (!(window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns &&
+                   window.__XPLAYER_VUE__.owns(app.route))) {
+        // 在线浏览页已迁 Vue：命令式只作为 ?store=off / Vue 不可用时的兜底
         renderOnlineView();
       }
     } else if (app.route.name === "songs" || app.route.name === "albums" ||
@@ -6978,6 +6980,38 @@
     },
     sorting: app.sorting,
     route: function () { return app.route; },
+    /* Phase 4：在线浏览页迁 Vue 后复用的动作与数据访问（Vue 不复制业务逻辑） */
+    onlineCardHtml: onlineCardHtml,
+    openOnlineDetail: openOnlineDetail,
+    quickPlayOnline: quickPlayOnline,
+    onlineTab: function () { return (app.online && app.online.tab) || ""; },
+    setOnlineTab: function (tab) {
+      if (!app.online) app.online = {};
+      app.online.tab = tab;
+      onlinePublish();
+    },
+    onlineKeyword: function (tab) {
+      return (app.online && app.online.browseCache && app.online.browseCache[tab]) || null;
+    },
+    setOnlineKeyword: function (tab, data) {
+      if (!app.online) app.online = {};
+      app.online.browseCache = app.online.browseCache || {};
+      app.online.browseCache[tab] = data;
+    },
+    loadOnlineTab: function (tab) {
+      var S = window.XPlayerSources;
+      if (!S) return Promise.resolve([]);
+      if (tab === "albums") return S.listAlbums({ limit: 60 });
+      if (tab === "artists") return S.listArtists();
+      return S.listPlaylists();
+    },
+    searchOnlineTab: function (tab, q) {
+      var S = window.XPlayerSources;
+      if (!S) return Promise.resolve([]);
+      return S.search(q, { sources: S.capSources(tab), limit: 200, timeoutMs: 12000 }).then(function (r) {
+        return (tab === "albums" ? (r && r.albums) : tab === "artists" ? (r && r.artists) : (r && r.playlists)) || [];
+      });
+    },
     lyricWindow: {
       open: openLyricWindow,
       close: closeLyricWindow,
@@ -7607,11 +7641,13 @@
       var leaving = viewHost.querySelector(".page-scroll");
       if (leaving) viewScroll[prevKey] = leaving.scrollTop;
     }
-    /* Phase 3：Vue 接管的视图（目前只有 songs）与命令式渲染互斥。
+    /* Phase 3/4：Vue 接管的视图（songs、在线浏览页）与命令式渲染互斥。
      * 注意：侧栏/导航仍由命令式维护，所以这里照样渲染，只是不 mount 视图内容。 */
     var vue = window.__XPLAYER_VUE__;
-    if (vue && vue.owns(app.route.name)) {
+    if (vue && vue.owns(app.route)) {
       vue.show(app.route);
+      // Vue 接管后也要维护顶栏标题（以前 songs 在 Vue 下标题会停在上一个视图）
+      setTopbarTitle(app.route.name === "online" ? "在线" : "全部歌曲");
       renderSidebar();
       updateTopbarActiveNav();
       viewHost.setAttribute("data-last-view", viewKey);

@@ -31,6 +31,8 @@ const library = read("js/library.js");
 const mock = read("js/mock.js");
 const cache = read("js/cache.js");
 const sources = read("js/sources.js");
+const vueApp = read("js/vue-app.js");
+const indexHtml = read("index.html");
 const itunes = read("plugins/itunes/main.js");
 const subsonic = read("plugins/subsonic/main.js");
 
@@ -121,6 +123,10 @@ check("数据层：批量入库", library.includes("function saveTracks(") &&
 check("数据层：引用型歌单", library.includes("function normalizeRef(") &&
   library.includes("normalizeRef(pl.ref)"));
 check("数据层：引用换源", library.includes("repo.updatePlaylistRef"));
+check("Vue 视图：在线浏览页模板", indexHtml.includes('id="tpl-online-view"') &&
+  indexHtml.includes('data-testid="online-view-vue"'));
+check("Vue 视图：在线浏览页接管（详情仍走命令式）", vueApp.includes("function ownsRoute(") &&
+  vueApp.includes('r.name === "online"') && app.includes("vue.owns(app.route)"));
 
 /* 卡片 / 封面 / 图标 已迁到共享组件层（web/js/ui.js）：
  * testid 目录在组件里，页面只传 kind；这里同时守住「唯一实现」，防止又被复制一份。 */
@@ -150,7 +156,6 @@ check("主题：切视图不闪（head 预加载）", /<head>[\s\S]*js\/prefs\.j
 /* ---------- 单文档多视图（P1）----------
  * 迷你播放器不再是独立页面：DOM 常驻 index.html 的 #mini-view，切视图不销毁 <audio>。
  * 这几条防止回退成"两个页面 / 两个引擎 / 两份运行时"。 */
-const indexHtml = read("index.html");
 const indexScripts = Array.from(indexHtml.matchAll(/<script src="([^"]+)"><\/script>/g), (m) => m[1]);
 /* Phase 1a：vendored 运行时与 store 层也纳入装配顺序校验（vendor → store → app → bridge） */
 const RUNTIME_ORDER = [

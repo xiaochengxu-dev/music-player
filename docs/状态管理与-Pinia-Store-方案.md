@@ -582,6 +582,10 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 | **5** 迷你视图 | mini.js 重写为组件，删 `view` 副本 + `applyState`；`xplayer.mini.prefs` 缩为 `{mode,pin,viz}` | `useLyricStore` + 组件 | 单 `<audio>`、切视图不断播；mini 与主窗状态一致 | mini 出现第二份 player 状态 |
 | **6** 收尾 | 删旧 CustomEvent / 旧渲染器；可选引入 Vite 仅做打包 | — | 门禁恢复单轨 | — |
 
+**Phase 4 进展（2026-12-05）**：`#/online` 的**浏览页**已迁 Vue（`vue-app.js` 的 `OnlineView` + `ownsRoute` 按参数判定，
+详情仍命令式）；命令式浏览页保留为 `?store=off` 兜底。search / now / downloads / settings 待迁，
+视图现场（tab/关键词）下一步收进 `useOnlineStore`。
+
 **Phase 1a 落地证据（2026-12-02）**
 
 - 新增：`web/vendor/`（Vue 3.5.13 runtime-only + Pinia 3.0.3 + LICENSE + README）、`web/js/store/{index,library,bridge}.js`、`tools/check-vendor.js`、`test/store-smoke.html`。
@@ -790,21 +794,21 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `dlBatches` | 2324 | L0 | 含回调 → `markRaw` Map |
 | `dlNotifyTimer` | 2393 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 4709 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4803 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4823 | 常量 | |
-| `PLUGIN_STATUS` | 5059 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4711 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4805 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 4825 | 常量 | |
+| `PLUGIN_STATUS` | 5061 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 6891 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 7155 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 6893 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 7189 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 7853 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 5136 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 5416 | L4 | 同上：自动启动去重集合 |
-| `svcList` | 5137 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `mainSizeTimer` | 7889 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 5138 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 5418 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 5139 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
-| `PKG_CATALOG_URL` | 5974 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7596 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `PKG_CATALOG_URL` | 5976 | 常量 | 插件目录地址（验签后使用） |
+| `viewScroll` | 7630 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 
@@ -970,9 +974,10 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | 标识 | 行 | 归属 | 说明 |
 |---|---|---|---|
 | `hostVue` / `hostImp` | 21/22 | L4 | 两个互斥容器：Vue 的 `#view-host-vue` 与命令式的 `#view-host` |
-| `OWNS` | 25 | L4 | Vue 接管的视图白名单（目前只有 `songs`） |
-| `route` | 26 | L4 | 镜像 `app.route`（只读；真值仍在 app.js） |
-| `SongsView` | 36 | L4 | 歌曲视图组件（虚拟列表 + 排序 + 行交互复用 `XPlayerApp`） |
+| `OWNS` | 25 | L4 | Vue 接管的视图白名单（目前只有 `songs`；`online` 由 `ownsRoute()` 按有无 kind/id 判定） |
+| `route` | 37 | L4 | 镜像 `app.route`（只读；真值仍在 app.js） |
+| `SongsView` | 47 | L4 | 歌曲视图组件（虚拟列表 + 排序 + 行交互复用 `XPlayerApp`） |
+| `OnlineView` | 227 | L4 | 在线浏览页组件（Phase 4 第一块：tab / 列表 / 关键词搜索；卡片与打开/播放复用 `XPlayerApp`） |
 | app / show / hide | 190-205 | L4 | 挂载与显示切换；`__XPLAYER_VUE__` 供 app.js 反向调用 |
 
 ---
