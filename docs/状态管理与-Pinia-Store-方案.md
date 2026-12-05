@@ -761,7 +761,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `SCHEMA` / `dataSchema` | 607/622 | 常量+L1 | `SCHEMA=2` 表示曲目 id 用路径哈希；`dataSchema` 是「当前这份数据实际是哪个 schema」，迁移完成前必须保持 1 |
 | `storageState` / `storageListeners` | 612/619 | L1 | 落盘状态（backend/lastSavedAt/lastError/errorKind）与订阅表；设置页只读投影 |
 | `pendingFile` / `fileTimer` / `fileChain` | 740-742 | L1 | 文件写排队：500ms 防抖 + 串行链，两次写不会交错 |
-| `LEGACY_TRACK_ID` | 993 | 常量 | 旧「序号 id」正则，只在一次性迁移里用 |
+| `LEGACY_TRACK_ID` | 994 | 常量 | 旧「序号 id」正则，只在一次性迁移里用 |
 | `savedTracks` | 613 | L2 | → `useLibraryStore.savedTracks`（shallow） |
 | `extraById` | 614 | L1 | 会话挂载，不进视图 |
 | `playlists` | 615 | L2 | → `useLibraryStore.playlists`（深）；每条可选 `ref`（在线引用：只存 source+rawId，不复制曲目，打开时转在线详情） |
@@ -787,24 +787,24 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `viewHost` | 1136 | L4 | Vue 挂载点（Phase 3） |
 | `currentVirtualList` | 1137 | L4 | 虚拟列表实例 |
 | `DL_KEY` / `DL_PAUSE_KEY` / `dlState` | 2023-2025 | L2 | → `useDownloadsStore` |
-| `dlBatches` | 2251 | L0 | 含回调 → `markRaw` Map |
-| `dlNotifyTimer` | 2320 | L4 | 400ms 节流定时器 |
+| `dlBatches` | 2324 | L0 | 含回调 → `markRaw` Map |
+| `dlNotifyTimer` | 2393 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 4635 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4729 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4749 | 常量 | |
-| `PLUGIN_STATUS` | 4985 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4709 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4803 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 4823 | 常量 | |
+| `PLUGIN_STATUS` | 5059 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 6817 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 7081 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 6891 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 7155 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 7779 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 5062 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 5342 | L4 | 同上：自动启动去重集合 |
-| `svcList` | 5063 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `mainSizeTimer` | 7853 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 5136 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 5416 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 5137 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
-| `PKG_CATALOG_URL` | 5900 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7522 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `PKG_CATALOG_URL` | 5974 | 常量 | 插件目录地址（验签后使用） |
+| `viewScroll` | 7596 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 

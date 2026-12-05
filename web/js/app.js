@@ -1710,10 +1710,10 @@
     });
   }
 
-  /** 引用型歌单：不存曲目，只是"在线条目的书签"。给打开/重命名/删除三个动作。 */
+  /** 引用型歌单：不存曲目，只是"在线条目的书签"。给打开/换源/重命名/删除四个动作。 */
   function renderRefPlaylistDetail(pl) {
     var ref = pl.ref;
-    var sourceName = sourceNameOf(ref.source);
+    var sourceName = ref.sourceName || sourceNameOf(ref.source);
     setTopbarTitle(pl.name);
     mount(
       '<div class="page-scroll" data-testid="ref-playlist">' +
@@ -1728,6 +1728,7 @@
       "</span><span>·</span><span>打开时按需加载</span></div>" +
       '<div class="detail-actions">' +
       '<button type="button" class="btn btn-primary js-ref-open">' + svgIcon("play", 16) + "打开在线内容</button>" +
+      '<button type="button" class="btn js-ref-switch">' + svgIcon("repeatAll", 16) + "换源</button>" +
       '<button type="button" class="btn js-playlist-rename">' + svgIcon("edit", 16) + "重命名</button>" +
       '<button type="button" class="btn btn-danger js-playlist-delete">' + svgIcon("trash", 16) + "删除歌单</button>" +
       "</div></div></div>" +
@@ -1736,6 +1737,7 @@
     );
     onView(function (e) {
       if (e.target.closest(".js-ref-open")) { openPlaylistRef(pl); return; }
+      if (e.target.closest(".js-ref-switch")) { switchRefSource(pl); return; }
       if (e.target.closest(".js-playlist-rename")) {
         openDialog({
           title: "重命名歌单",
@@ -1785,6 +1787,77 @@
           }
         });
       }
+    });
+  }
+
+  /** 引用歌单换源：按名字在其它已启用音源里找同名条目，选一个就把 ref 换过去。 */
+  function switchRefSource(pl) {
+    var ref = pl && pl.ref;
+    if (!ref) return;
+    var S = window.XPlayerSources;
+    var others = (S && S.list) ? S.list().filter(function (s) { return s.id !== ref.source; }) : [];
+    if (!others.length) {
+      toast("还没有启用其它音源：去「音源」页启用一个再换源", { type: "warn" });
+      return;
+    }
+    var label = ref.kind === "artist" ? "艺术家" : ref.kind === "album" ? "专辑" : "歌单";
+    var name = ref.name || pl.name;
+    toast("正在其它音源里找「" + name + "」…");
+    S.search(name, { limit: 200, timeoutMs: 12000 }).then(function (r) {
+      var pool = (ref.kind === "artist" ? (r && r.artists) : ref.kind === "album" ? (r && r.albums) : (r && r.playlists)) || [];
+      var list = pool.filter(function (it) {
+        return it && it.source !== ref.source && (it.rawId || it.id);
+      });
+      var want = String(name || "").trim().toLowerCase();
+      function score(it) {
+        var n = String(it.title || it.name || "").trim().toLowerCase();
+        return (n === want ? 1000 : n.indexOf(want) === 0 ? 500 : 0) + (Number(it.trackCount) || 0);
+      }
+      list.sort(function (a, b) { return score(b) - score(a); });
+      list = list.slice(0, 5);
+      if (!list.length) { toast("没有在其它音源找到同名" + label, { type: "warn" }); return; }
+      openDialog({
+        title: "换源：" + name,
+        message: "选一个其它音源上的同名" + label + "：",
+        renderBody: function (body) {
+          body.style.display = "flex";
+          body.style.flexDirection = "column";
+          body.style.gap = "var(--s-2)";
+          list.forEach(function (it) {
+            var itemName = it.title || it.name || "(未命名)";
+            var btn = el("button", "btn");
+            btn.type = "button";
+            btn.style.width = "100%";
+            btn.style.justifyContent = "space-between";
+            btn.innerHTML = "<span>" + escapeHtml(itemName) + "</span>" +
+              '<span class="settings-row-desc">' + escapeHtml(it.sourceName || it.source) +
+              (it.trackCount ? " · " + formatCount(it.trackCount) + " 首" : "") + "</span>";
+            btn.addEventListener("click", function () {
+              var next = {
+                kind: ref.kind,
+                source: it.source,
+                sourceName: it.sourceName || it.source,
+                rawId: String(it.rawId || String(it.id || "").slice(String(it.source || "").length + 1)),
+                name: itemName,
+                trackCount: Number(it.trackCount) || 0
+              };
+              if (repo.updatePlaylistRef(pl.id, next)) {
+                closeDialog();
+                toast("已换到「" + (it.sourceName || it.source) + "」", { type: "success" });
+                renderSidebar();
+                var updated = repo.getPlaylist(pl.id);
+                if (updated) renderRefPlaylistDetail(updated);
+              } else {
+                toast("换源失败", { type: "error" });
+              }
+            });
+            body.appendChild(btn);
+          });
+        },
+        actions: [{ label: "取消" }]
+      });
+    }).catch(function (e) {
+      toast("搜索失败：" + ((e && e.message) || e), { type: "error" });
     });
   }
 
@@ -4419,6 +4492,7 @@
               ref: {
                 kind: "playlist",
                 source: sourceId,
+                sourceName: sourceNameOf(sourceId),
                 rawId: rawId,
                 name: currentTitle(),
                 trackCount: state.total || state.tracks.length

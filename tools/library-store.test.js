@@ -423,6 +423,18 @@ async function main() {
   const got7b = b7b.win.XPlayerRepo.getPlaylists()[0];
   check("重启后引用仍在", !!got7b.ref && got7b.ref.rawId === "j%3Apl" && got7b.trackIds.length === 0);
 
+  const R7b = b7b.win.XPlayerRepo;
+  check("引用歌单换源",
+    R7b.updatePlaylistRef(got7b.id, {
+      kind: "playlist", source: "alt", rawId: "x", name: "刘德华", sourceName: "备选源", trackCount: 500
+    }) === true &&
+    R7b.getPlaylist(got7b.id).ref.source === "alt" &&
+    R7b.getPlaylist(got7b.id).ref.sourceName === "备选源" &&
+    R7b.getPlaylist(got7b.id).trackIds.length === 0);
+  const static7 = R7b.createPlaylist("静态歌单");
+  check("静态歌单不能换源",
+    R7b.updatePlaylistRef(static7.id, { kind: "playlist", source: "alt", rawId: "x", name: "x" }) === false);
+
   const b7c = await boot({ storage: makeStorage({}), ownDir: path.join(dirs.root, "own7c"), musicDir: dirs.music, withShell: false });
   fs.mkdirSync(path.join(dirs.root, "own7c"), { recursive: true });
   b7c.win.XPlayerLibrary.importData(JSON.stringify({

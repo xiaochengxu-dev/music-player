@@ -722,7 +722,7 @@
     });
   }
 
-  /* 引用型歌单的 ref：{ kind: "playlist"|"album"|"artist", source, rawId, name, trackCount } */
+  /* 引用型歌单的 ref：{ kind: "playlist"|"album"|"artist", source, rawId, name, sourceName, trackCount } */
   var REF_KINDS = { playlist: 1, album: 1, artist: 1 };
   function normalizeRef(ref) {
     if (!ref || !REF_KINDS[ref.kind]) return null;
@@ -734,6 +734,7 @@
       source: source,
       rawId: rawId,
       name: String(ref.name || ""),
+      sourceName: String(ref.sourceName || ""),
       trackCount: Number(ref.trackCount) || 0
     };
   }
@@ -1326,8 +1327,19 @@
     emitChange("playlists");
     return pl;
   };
-  repo.renamePlaylist = function (id, newName) {
-    if (!ownRepo()) return original.renamePlaylist(id, newName);
+  /** 引用型歌单换源：更新 ref（source/rawId/name/…），曲目仍为空。 */
+  repo.updatePlaylistRef = function (id, ref) {
+    if (!ownRepo()) return false;
+    var pl = findPlaylist(id);
+    var next = normalizeRef(ref);
+    if (!pl || !pl.ref || !next) return false;
+    pl.ref = next;
+    pl.trackIds = [];
+    touchPlaylist(pl);
+    emitChange("playlists");
+    return true;
+  };
+  repo.renamePlaylist = function (id, newName) {    if (!ownRepo()) return original.renamePlaylist(id, newName);
     var pl = findPlaylist(id);
     var trimmed = String(newName || "").trim();
     if (!pl || !trimmed) return false;
