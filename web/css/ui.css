@@ -460,6 +460,13 @@
   min-height: var(--s-0);
 }
 
+/* 空曲库：让 .state-center（flex:1）在整块视图里居中 */
+.songs-empty {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
 .track-table-head {
   display: grid;
   grid-template-columns: var(--col-num-w) minmax(0, 2.2fr) minmax(0, 1.4fr) var(--col-dur-w) var(--col-fmt-w);

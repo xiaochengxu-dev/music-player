@@ -59,6 +59,7 @@ node tools/check-plugins.js      # L1 门禁：unofficial 禁止 / 未授权域�
 | 本地起服务 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1`（默认 <http://127.0.0.1:8787/>） |
 | 语法门 | `Get-ChildItem web/js -Recurse -Filter *.js \| ForEach-Object { node --check $_.FullName }; node --check web/sw.js`（**必须递归**：Phase 1a 起新增 `web/js/store/*.js`；发布流水线也跑这条；`node --check web/js/*.js` 不展开通配符，会报 MODULE_NOT_FOUND） |
 | 插件 L1 门禁 | `node tools/check-plugins.js` |
+| 曲库持久化自检 | `node tools/library-store.test.js`（假宿主 + 真文件系统：稳定 id / 旧序号迁移 / `library.json` 与 `.bak` / 导出导入） |
 | UI 契约/结构门禁 | `node tools/check-ui-hooks.js`（组件唯一实现、单文档多视图契约、只有一个播放引擎、运行时装配顺序、样式作用域、歌词数据源） |
 | 视图切换自检 | 仓库根 `python -m http.server 8790` → 打开 `/test/view-switch-smoke.html` → 「开始自检」，标题变 `done-PASS` 即通过（断言切视图不重建 `<audio>`、currentTime 连续、快捷键分流、歌词 provider） |
 | 插件冒烟 | `node tools/plugin-smoke.js`（假宿主跑加载器 → 搜索 → resolve，末行 `全部通过`） |

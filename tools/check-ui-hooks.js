@@ -173,6 +173,15 @@ check("数据层：移出 API", library.includes("removeSavedTrack: removeSavedT
 check("数据层：歌单搜索", library.includes("playlists: playlists.filter"));
 check("数据层：真实模式不再空歌单", library.includes("function ownRepo()"));
 check("数据层：同名艺术家归并", library.includes("artistCanon"));
+/* 曲库持久化（2026-12-05）：id 必须跟路径走、数据必须落到 library.json、旧序号 id 要迁移、
+ * 写失败必须让用户看见。这四条掉了，就是「歌单重启错位 / 卸载即清空」回潮。 */
+check("数据层：曲目 id 用路径哈希", library.includes('"lib_t_" + hash64(rel)'));
+check("数据层：落盘到 library.json 且写前备份", library.includes('DATA_FILE = "library.json"') && library.includes('DATA_BAK = "library.json.bak"'));
+check("数据层：旧序号 id 一次性迁移（含播放进度）", library.includes("function migrateTrackIds") && library.includes("function migratePlaybackIds"));
+check("数据层：写失败要响", library.includes("function noteStorageError") && app.includes("data-data-warn"));
+check("数据层：导出/导入入口", library.includes("function exportData") && library.includes("function importData") &&
+  app.includes("btn-data-export") && app.includes("btn-data-import"));
+check("数据层：持久化自检脚本存在", fs.existsSync(path.join(__dirname, "library-store.test.js")));
 
 check("播放器：重启恢复", mock.includes("xplayer.playback.v1") && mock.includes("function restorePlayback"));
 check("播放器：在线曲目解析", mock.includes("function resolveOnline"));

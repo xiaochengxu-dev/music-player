@@ -502,11 +502,37 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 | `xplayer.main.size` | 迁移 | [app.js:4836](../web/js/app.js#L4836)、[mini.js:184](../web/js/mini.js#L184) |
 | `xplayer.lastMode` / `xplayer.startupMode` | **保留**（引导期键，index.html 内联脚本先读） | — |
 | `xplayer.playback.v1` / `xplayer.audio.*` | **保留**（引擎单写） | — |
-| `xplayer.library.*` / `xplayer.plugins.*` / `xplayer.cache.*` / `xplayer.libGrant` | **保留**（L1 域键） | — |
+| `xplayer.library.*` / `xplayer.plugins.*` / `xplayer.cache.*` / `xplayer.libGrant` | **保留**（L1 域键）；`xplayer.library.*` 现在还会镜像到应用数据目录的 `library.json`，见下 | — |
 | `xplayer.downloads.v1` / `.paused.v1` | **保留**（DownloadsStore 经 L1 写） | — |
 | `xplayer.src.<id>.*` | **不动**（插件 ABI 私有命名空间） | — |
 | `xplayer:pwa-install-dismissed` | **保留** | — |
 | `xplayer:reload-for:<id>`（sessionStorage） | **保留**（防刷新死循环） | — |
+
+#### 曲库数据三级落盘（2026-12-05 落地）
+
+歌单与「入库」曲目原来只有 localStorage 一级：**关窗重开还在，卸载重装就没了**（壳卸载会删
+`apps/<app_id>/` 与整个 WebView 分区，见 `xshell/src/main.rs` 的 `uninstall`）。现在的口径：
+
+| 级 | 位置 | 谁写 | 覆盖的场景 | 卸载会不会丢 |
+|---|---|---|---|---|
+| L1 | `xplayer.library.savedTracks.v1` / `.playlists.v1` / `.meta.v1` | [library.js](../web/js/library.js) | 浏览器模式；壳里的同步兜底 | 丢 |
+| L2 | `<DataRoot>/apps/<app_id>/data/library.json`（`fs.own`）+ `library.json.bak` | 同上（500ms 防抖、写前备份） | 关窗 / 崩溃 / 重启 | 丢（`core.uninstall` 删目录） |
+| L3 | 用户导出的 `xplayer-library-<日期>.json` | 设置 →「数据与备份」 | 卸载重装 / 换机器 | 不丢（在用户手里） |
+
+规则：
+
+- **冲突取新**：两份载荷都带 `updatedAt`，启动时取更新的一份并回写另一边；文件缺失时把 localStorage 现状种进文件（首次升级）。
+- **损坏回滚**：`library.json` 解析失败就读 `library.json.bak`，并用 `storageState.lastError` 在设置页明示；不再静默。
+- **写失败要响**：`writeJSON` 的配额失败以前被吞掉，现在进 `storageState.lastError`（`errorKind` 区分 local/file）。
+- **schema 2 = 曲目 id 用路径哈希**：`lib_t_<fnv64(相对路径)>`，替代原来的 `lib_t_<排序下标>`。
+  旧序号 id 在**真实曲库扫描完成后**一次性迁移（歌单、`xplayer.playback.v1` 的 trackId 与 queue 一起改）；
+  demo 模式不迁，等重新授权目录后再做。两条安全边界：扫描被 `MAX_FILES`（8000）截断时本轮不迁
+  （`lib.scanComplete === false`，顺序不可信）；映射不上的旧 id **原样保留**（旧版也只是显示「不可用」，
+  静默删掉等于替用户销毁引用）。
+- **为什么不能只靠 localStorage**：5MB 配额、隐私模式、被清理工具清掉，都会在用户不知情时丢数据。
+- **为什么 L3 不能自动化**：壳没给应用「写 DataRoot 其他位置」的能力；自动备份到用户选的云盘目录要另立需求（`fs.dir.external` 的 rw 授权）。
+
+回归自检：`node tools/library-store.test.js`（假宿主 + 真文件系统，34 项断言）。
 
 ### 6.10 明确删除项
 
@@ -723,12 +749,17 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `AUDIO_EXT` / `FORMAT_LABEL` / `MAX_FILES` / `MAX_DEPTH` | 31-39 | 常量 | |
 | `GRANT_KEY` | 37 | L1 | 授权键，保持 |
 | `lib` | 41 | L1+L2 | 标量 → `useLibraryStore`；`tracks/albums/artists` → store `shallowRef`；`byId/albumById/artistById` 留 L1 |
-| `USE_MOCK` | 60 | L1 | 启动标志 |
-| `SAVED_KEY` / `PLAYLISTS_KEY` | 536/537 | L1 | 域键，保持 |
-| `savedTracks` | 575 | L2 | → `useLibraryStore.savedTracks`（shallow） |
-| `extraById` | 576 | L1 | 会话挂载，不进视图 |
-| `playlists` | 577 | L2 | → `useLibraryStore.playlists`（深） |
-| `changeListeners` | 71 | L1 | Phase 1a 新增：写后变更订阅表，`emitChange(domain)` 的唯一派发点（§5.2 写漏斗） |
+| `USE_MOCK` | 61 | L1 | 启动标志 |
+| `SAVED_KEY` / `PLAYLISTS_KEY` | 602/603 | L1 | 域键，保持（写时同步镜像到 `library.json`） |
+| `META_KEY` / `DATA_FILE` / `DATA_BAK` | 604-606 | L1 | 三级落盘的键与文件名：`library.json` 主文件、写前备份 |
+| `SCHEMA` / `dataSchema` | 607/622 | 常量+L1 | `SCHEMA=2` 表示曲目 id 用路径哈希；`dataSchema` 是「当前这份数据实际是哪个 schema」，迁移完成前必须保持 1 |
+| `storageState` / `storageListeners` | 612/619 | L1 | 落盘状态（backend/lastSavedAt/lastError/errorKind）与订阅表；设置页只读投影 |
+| `pendingFile` / `fileTimer` / `fileChain` | 740-742 | L1 | 文件写排队：500ms 防抖 + 串行链，两次写不会交错 |
+| `LEGACY_TRACK_ID` | 927 | 常量 | 旧「序号 id」正则，只在一次性迁移里用 |
+| `savedTracks` | 612 | L2 | → `useLibraryStore.savedTracks`（shallow） |
+| `extraById` | 613 | L1 | 会话挂载，不进视图 |
+| `playlists` | 614 | L2 | → `useLibraryStore.playlists`（深） |
+| `changeListeners` | 72 | L1 | Phase 1a 新增：写后变更订阅表，`emitChange(domain)` 的唯一派发点（§5.2 写漏斗） |
 
 ### A.3 `web/js/app.js`
 
@@ -744,24 +775,28 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `activeRefresh` | 548 | L4 | 当前视图刷新钩子，Phase 3 删 |
 | `navHistory` / `navPointer` | 771/772 | L2 | → `useUiStore` |
 | `searchInput` / `searchBox` | 904/905 | L4 | DOM 引用 |
-| `searchDebounce` | 947 | L4 | 定时器（250ms） |
-| `viewHost` | 1040 | L4 | Vue 挂载点（Phase 3） |
-| `currentVirtualList` | 1041 | L4 | 虚拟列表实例 |
+| `searchDebounce` | 951 | L4 | 定时器（250ms） |
+| `viewHost` | 1044 | L4 | Vue 挂载点（Phase 3） |
+| `currentVirtualList` | 1045 | L4 | 虚拟列表实例 |
 | `DL_KEY` / `DL_PAUSE_KEY` / `dlState` | 2023-2025 | L2 | → `useDownloadsStore` |
-| `dlBatches` | 2067 | L0 | 含回调 → `markRaw` Map |
-| `dlNotifyTimer` | 2136 | L4 | 400ms 节流定时器 |
+| `dlBatches` | 2075 | L0 | 含回调 → `markRaw` Map |
+| `dlNotifyTimer` | 2144 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 4076 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4170 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4190 | 常量 | |
-| `PLUGIN_STATUS` | 4345 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4080 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4174 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 4194 | 常量 | |
+| `PLUGIN_STATUS` | 4430 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 5261 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 5551 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 6262 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 6554 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 6223 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 4400 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 4502 | L4 | 同上：自动启动去重集合 |
+| `mainSizeTimer` | 7227 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 4507 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 4787 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 4508 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
+| `PKG_CATALOG_URL` | 5345 | 常量 | 插件目录地址（验签后使用） |
+| `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 
 `app` 字段分解：
@@ -797,7 +832,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `STATE_KEY` / `CONFIG_KEY` | 14/15 | L1 | 持久化键，保持 |
 | `host` | 24 | L1 | |
 | `entries` / `defining` / `listeners` / `scanning` | 20-23 | L1 | 扫描瞬态 |
-| `api` | 489 | L1 | 对外 API |
+| `api` | 550 | L1 | 对外 API |
 | `list()` 投影 | 476-504 | L2 | `PluginSummary`（**剔除 `configValues`**） |
 
 ### A.6 `web/js/cache.js`
@@ -831,7 +866,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `shell` / `capIndex` | 24/25 | L1 | 桥对象与能力索引 |
 | `state` | 32 | L2 | → `useHostStore` 只读投影 |
 | `picker`（`state.picker`） | 41 | L1 | 浏览器降级时的目录句柄，`listDir`/`openMedia` 依赖它，**不进 store** |
-| `ready` | 437 | L1 | Promise，保持 |
+| `ready` | 439 | L1 | Promise，保持 |
 
 ### A.9 `web/js/pwa.js`
 
@@ -931,7 +966,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 
 ---
 
-## 附录 B：持久化键表（全量 25 个）
+## 附录 B：持久化键表（全量 26 个）
 
 | 键 | 写入者 | 读取者 | 归属 | 处置 |
 |---|---|---|---|---|
@@ -941,8 +976,9 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `xplayer.audio.normalize` | mock.js | mock.js | L0 | 保留 |
 | `xplayer.audio.normalize.cache` | mock.js | mock.js | L0 | 保留 |
 | `xplayer.audio.preload` | mock.js | mock.js | L0 | 保留 |
-| `xplayer.library.savedTracks.v1` | library.js | library.js | L1 | 保留 |
-| `xplayer.library.playlists.v1` | library.js | library.js | L1 | 保留 |
+| `xplayer.library.savedTracks.v1` | library.js | library.js | L1 | 保留（同步镜像到 `library.json`） |
+| `xplayer.library.playlists.v1` | library.js | library.js | L1 | 保留（同步镜像到 `library.json`） |
+| `xplayer.library.meta.v1` | library.js | library.js | L1 | 新增：`{schema, updatedAt}`，用于「文件 vs 本地」取新与迁移判定 |
 | `xplayer.libGrant` | library.js | library.js、app.js | L1 | 保留 |
 | `xplayer.cache.index` | cache.js | cache.js | L1 | 保留 |
 | `xplayer.library.media.index` | cache.js | cache.js | L1 | 保留 |

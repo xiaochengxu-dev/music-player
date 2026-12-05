@@ -1067,7 +1067,7 @@
   }
 
   /* ---------- P1 Songs ---------- */
-  /** 曲库还在解析（壳授权恢复 / 示例曲库拉取）：显示载入中，而不是 5000 首原型数据 */
+  /** 曲库还在解析（壳授权恢复中）：显示载入中，而不是拿原型/示例数据充数 */
   function libraryPending() {
     var library = window.XPlayerLibrary;
     return !!(library && library.state && library.state.pending);
@@ -1079,7 +1079,7 @@
       mount(emptyState({
         icon: "music",
         title: "正在载入曲库…",
-        desc: "正在恢复授权目录 / 载入内置示例曲库，稍等一下。"
+        desc: "正在恢复上次授权的音乐目录，稍等一下。"
       }));
       return;
     }
@@ -4264,6 +4264,8 @@
       }).join("") +
       "</section>" +
 
+      dataCardHtml() +
+
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">音源</h2>' +
       '<button type="button" class="btn btn-sm" id="btn-goto-sources">管理音源</button></div>' +
       '<div class="settings-row" id="sources-settings-summary"><div class="settings-row-info">' +
@@ -4331,8 +4333,6 @@
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">关于</h2></div>' +
       '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">音匣 XPlayer</span>' +
       '<span class="settings-row-desc">PWA · 真实 &lt;audio&gt; 播放 · XShell v0.2 集成（持久曲库 / 迷你窗 / 桌面歌词）。</span></div></div>' +
-      '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">示例曲库来源</span>' +
-      '<a class="settings-row-desc" href="demo/ATTRIBUTION.md" target="_blank" rel="noopener">公有领域录音 · Wikimedia Commons（查看来源与许可）</a></div></div>' +
       "</section>" +
       "</div></div>"
     );
@@ -5196,6 +5196,148 @@
         }
       });
     });
+  }
+
+  /* ---------- 数据与备份（歌单 / 入库曲目 / 艺术家索引） ----------
+   *
+   * 落盘实现在 library.js（localStorage + 应用数据目录 library.json 双写）。
+   * 这里只负责：把状态说清楚（存哪儿、上次什么时候）、给一个导出/导入的逃生口。
+   * 「卸载应用会删掉应用数据目录」是壳的既定行为，所以重装/换机只能靠导出的 .json 回来。
+   */
+
+  function humanTime(ms) {
+    if (!ms) return "还没保存过";
+    try {
+      return new Date(ms).toLocaleString("zh-CN", { hour12: false });
+    } catch (e) {
+      return new Date(ms).toISOString();
+    }
+  }
+
+  function dataCardHtml() {
+    var L = window.XPlayerLibrary;
+    if (!L || typeof L.storageInfo !== "function") return "";
+    var info = L.storageInfo();
+    var hasData = info.playlists > 0 || info.savedTracks > 0;
+    var where = info.backend === "file"
+      ? "应用数据目录 · library.json（每次改动自动落盘，旧版本留 library.json.bak）"
+      : "浏览器本地存储（装进 XShell 运行时会自动改写成 library.json）";
+    var warn = info.lastError
+      ? '<span class="settings-row-warn" data-data-warn>' + escapeHtml(info.lastError) + "</span>"
+      : '<span class="settings-row-warn" data-data-warn hidden></span>';
+
+    return '<section class="settings-card" data-data-card><div class="settings-card-head">' +
+      '<h2 class="section-title">数据与备份</h2>' +
+      '<span class="settings-row-desc">歌单 · 入库曲目 · 艺术家/专辑索引</span></div>' +
+      '<div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-title">我的曲库数据</span>' +
+      '<span class="settings-row-desc" data-data-summary>' +
+      (hasData
+        ? "歌单 " + info.playlists + " 个 · 入库 " + info.savedTracks + " 首"
+        : "还没有歌单或入库曲目") +
+      " · 上次保存 " + escapeHtml(humanTime(info.lastSavedAt)) + "</span>" +
+      '<span class="settings-row-desc" data-data-where>' + escapeHtml(where) + "</span>" +
+      warn +
+      "</div></div>" +
+      '<div class="settings-row"><div class="settings-row-info">' +
+      '<span class="settings-row-title">导出 / 导入</span>' +
+      '<span class="settings-row-desc">导出成 .json；卸载重装或换机器后导入即可恢复歌单与入库曲目' +
+      "（不含音频文件本身，本地曲库重新选目录就会回来）</span></div>" +
+      '<div class="settings-actions">' +
+      '<button type="button" class="btn btn-sm" id="btn-data-export">导出</button>' +
+      '<button type="button" class="btn btn-sm" id="btn-data-import">导入</button>' +
+      '<input type="file" id="data-import-file" accept=".json,application/json" hidden>' +
+      "</div></div></section>";
+  }
+
+  function dataExport() {
+    var L = window.XPlayerLibrary;
+    if (!L || typeof L.exportData !== "function") return;
+    try {
+      var blob = new Blob([L.exportData()], { type: "application/json" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "xplayer-library-" + new Date().toISOString().slice(0, 10) + ".json";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      var info = L.storageInfo();
+      toast("已导出 " + info.playlists + " 个歌单、" + info.savedTracks + " 首入库曲目", { type: "success" });
+    } catch (e) {
+      toast("导出失败：" + ((e && e.message) || e), { type: "error" });
+    }
+  }
+
+  function dataImportText(text) {
+    var L = window.XPlayerLibrary;
+    var prev;
+    try {
+      prev = L.previewImport(text);
+    } catch (e) {
+      toast("这个文件不是音匣的曲库备份：" + ((e && e.message) || e), { type: "error" });
+      return;
+    }
+    confirmDialog({
+      title: "导入曲库备份？",
+      message: "备份含 " + prev.playlists + " 个歌单、" + prev.savedTracks + " 首入库曲目。" +
+        "会新增 " + prev.newPlaylists + " 个歌单、" + prev.newSavedTracks + " 首曲目、" +
+        prev.newItems + " 条歌单曲目；同 id 或同名的歌单会合并进现有歌单，不会覆盖你已有的内容。",
+      confirmLabel: "导入",
+      onConfirm: function () {
+        try {
+          var r = L.importData(text);
+          toast("已导入：" + r.newPlaylists + " 个歌单、" + r.newSavedTracks + " 首曲目", { type: "success" });
+          if (app.route.name === "settings") renderSettingsView();
+        } catch (e) {
+          toast("导入失败：" + ((e && e.message) || e), { type: "error" });
+        }
+      }
+    });
+  }
+
+  function bindDataCard() {
+    var box = $("[data-data-card]");
+    if (!box) return;
+    var L = window.XPlayerLibrary;
+    var exp = $("#btn-data-export");
+    var imp = $("#btn-data-import");
+    var file = $("#data-import-file");
+    if (exp) exp.addEventListener("click", dataExport);
+    if (imp && file) {
+      imp.addEventListener("click", function () { file.click(); });
+      file.addEventListener("change", function () {
+        var picked = file.files && file.files[0];
+        file.value = "";
+        if (!picked) return;
+        var reader = new FileReader();
+        reader.onload = function () { dataImportText(String(reader.result || "")); };
+        reader.onerror = function () { toast("读取文件失败", { type: "error" }); };
+        reader.readAsText(picked);
+      });
+    }
+    // 落盘失败/恢复时只改这一行，不整页重渲染（避免打断正在输入的导入对话框）。
+    // 只订阅一次：设置页会反复重渲染，每次订阅会让回调越积越多。
+    if (L && typeof L.onStorage === "function" && !bindDataCard.subscribed) {
+      bindDataCard.subscribed = true;
+      L.onStorage(function (info) {
+        var warn = document.querySelector("[data-data-warn]");
+        if (!warn) return;   // 不在设置页：不用改 DOM，状态仍在 library 里
+        warn.textContent = info.lastError || "";
+        warn.hidden = !info.lastError;
+        var summary = document.querySelector("[data-data-summary]");
+        if (summary) {
+          summary.textContent = (info.playlists || info.savedTracks
+            ? "歌单 " + info.playlists + " 个 · 入库 " + info.savedTracks + " 首"
+            : "还没有歌单或入库曲目") + " · 上次保存 " + humanTime(info.lastSavedAt);
+        }
+        var where = document.querySelector("[data-data-where]");
+        if (where) {
+          where.textContent = info.backend === "file"
+            ? "应用数据目录 · library.json（每次改动自动落盘，旧版本留 library.json.bak）"
+            : "浏览器本地存储（装进 XShell 运行时会自动改写成 library.json）";
+        }
+      });
+    }
   }
 
   /* ---------- 插件中心：发现 + 一键装（bridge 0.5 的 pkg.install） ---------- */
@@ -6404,6 +6546,8 @@
         if (app.route.name === "songs") renderSongsView();
       });
     }
+
+    bindDataCard();
   }
 
   /* ---------- P9 Welcome ---------- */

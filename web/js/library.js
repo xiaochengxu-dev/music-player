@@ -52,7 +52,8 @@
     artists: [],
     artistById: Object.create(null),
     builtAt: 0,
-    scanning: false
+    scanning: false,
+    scanComplete: false    // 本次扫描是否完整（被 MAX_FILES 截断 / 中途失败 → false，不据此迁移旧 id）
   };
 
   // 启动即接管数据层：曲库解析完成前返回空集，UI 显示「载入中」，
@@ -99,6 +100,21 @@
     return h >>> 0;
   }
   function slug(str) { return hash(str).toString(16); }
+
+  /** 64 位路径哈希：曲目 id 用，避免 8000 首时 32 位生日碰撞（碰撞 = 两首歌合并成一条）。 */
+  function hash64(str) {
+    var a = 2166136261;
+    var b = 0x9e3779b9;
+    var s = String(str || "");
+    for (var i = 0; i < s.length; i += 1) {
+      var c = s.charCodeAt(i);
+      a ^= c; a = Math.imul(a, 16777619);
+      b ^= c; b = Math.imul(b, 2246822519);
+      b = (b << 13) | (b >>> 19);
+    }
+    a >>>= 0; b >>>= 0;
+    return ("0000000" + a.toString(16)).slice(-8) + ("0000000" + b.toString(16)).slice(-8);
+  }
 
   function host() { return global.XPlayerHost || null; }
   function shellReady() {
@@ -207,7 +223,9 @@
     var name = segs[segs.length - 1] || rel;
     var ext = extOf(name);
     var track = Object.assign({}, template, {
-      id: "lib_t_" + (extra && extra.idx != null ? extra.idx : slug(rel)),
+      // id 必须是「文件相对路径」的函数，不能是排序序号：序号会在加/删/改名后整体位移，
+      // 歌单里存的 id 就会悄悄指向别的歌（2026-12-05 修）。旧序号由 migrateTrackIds 一次性迁移。
+      id: "lib_t_" + hash64(rel),
       title: cleanTitle(name),
       artist: artist,
       artistId: "lib_ar_" + slug(artist),
@@ -270,7 +288,9 @@
     lib.displayPath = rootName;
     lib.grantId = null;
     lib.builtAt = Date.now();
+    lib.scanComplete = true;   // File API 一次性拿到全部文件，不存在截断
     rebuildIndexes(tracks);
+    migrateTrackIds();     // 浏览器 File 模式同样是「序号 id」，升级后一次性迁移
     resetPlayback();
     try { global.localStorage.removeItem(GRANT_KEY); } catch (e) {}
     refreshUI();
@@ -450,7 +470,10 @@
       lib.displayPath = displayPath || label || "音乐库";
       lib.builtAt = Date.now();
       lib.scanning = false;
+      // 扫描被 MAX_FILES 截断时，后面那些文件的序号不存在 → 这次不迁移（否则会把映射不上的旧 id 当成"已消失"）
+      lib.scanComplete = files.length < MAX_FILES;
       rebuildIndexes(tracks);
+      migrateTrackIds();   // 旧「序号 id」→「路径哈希 id」：真正曲库刚扫完，顺序才是可信的
       resetPlayback();
       refreshUI();
       return tracks.length;
@@ -563,18 +586,85 @@
     }
   }
 
-  /* ---------------- 持久化：我的曲库 / 歌单 ----------------
+  /* ---------------- 持久化：我的曲库 / 歌单（三级落盘） ----------------
    *
-   * 两类数据只在真实曲库模式生效，mock=1 时仍用原型数据：
+   * 数据只在真实曲库模式生效，mock=1 时仍用原型数据：
    *   savedTracks —— 显式「入库」的在线曲目（重启仍在；参与专辑/艺术家索引）
    *   extraById   —— 本次会话播放/入队过的在线曲目（不进列表；只为播放器能按 id 找到它）
-   *   playlists   —— 用户歌单（真实模式可用；不再是内存空数组）
+   *   playlists   —— 用户歌单
+   *
+   * 三级落盘（为什么这么排，见 docs/状态管理与-Pinia-Store-方案.md §6.1）：
+   *   L1 localStorage  —— 同步、最快；浏览器模式只有这一级；也是壳里写文件前的兜底。
+   *   L2 <own>/library.json —— 壳里同一份数据写进应用数据目录（fs.own，bridge 0.1 就有，
+   *      不用改壳）。写前把上一版存成 library.json.bak，主文件读坏可回滚。
+   *   L3 导出 / 导入 —— 设置页给一个 .json，卸载重装 / 换机器时靠它把歌单带回来。
+   *
+   * 冲突：两边都带 updatedAt，启动时取**更新**的一份，并把结果回写到另一边。
+   * 失败：以前 writeJSON 吞掉配额错误等于静默丢数据，现在记进 storageState.lastError，
+   *       设置页会显示——「保存失败」必须让用户看见。
    */
   var SAVED_KEY = "xplayer.library.savedTracks.v1";
   var PLAYLISTS_KEY = "xplayer.library.playlists.v1";
+  var META_KEY = "xplayer.library.meta.v1";
+  var DATA_FILE = "library.json";
+  var DATA_BAK = "library.json.bak";
+  var SCHEMA = 2;                       // 2 = 曲目 id 用路径哈希（1 = 排序序号，见 migrate）
   var savedTracks = [];
   var extraById = Object.create(null);
   var playlists = [];
+
+  var storageState = {
+    backend: "localStorage",            // "file" | "localStorage"
+    lastSavedAt: 0,
+    lastError: "",
+    errorKind: "",                      // "local" | "file"：决定哪种成功可以把提示清掉
+    file: false                         // 本次会话是否真的写成功过文件
+  };
+  var storageListeners = [];
+  /* 当前落盘数据所用的 schema。迁移完成前必须是 1，否则「先写了一次 schema=2」会让
+   * 迁移以为自己已经做过，旧序号 id 就永久留在歌单里。 */
+  var dataSchema = 1;
+
+  function storageInfo() {
+    return {
+      backend: storageState.backend,
+      file: storageState.file,
+      lastSavedAt: storageState.lastSavedAt,
+      lastError: storageState.lastError,
+      errorKind: storageState.errorKind,
+      schema: dataSchema,
+      playlists: playlists.length,
+      savedTracks: savedTracks.length
+    };
+  }
+
+  function onStorage(fn) {
+    if (typeof fn !== "function") return function () {};
+    storageListeners.push(fn);
+    return function () {
+      var at = storageListeners.indexOf(fn);
+      if (at >= 0) storageListeners.splice(at, 1);
+    };
+  }
+
+  function emitStorage() {
+    var info = storageInfo();
+    for (var i = 0; i < storageListeners.length; i += 1) {
+      try { storageListeners[i](info); } catch (e) { /* 单个订阅者出错不影响落盘 */ }
+    }
+  }
+
+  function noteStorageError(message, kind) {
+    var text = message ? String(message) : "";
+    var nextKind = text ? (kind || "file") : "";
+    if (text === storageState.lastError && nextKind === storageState.errorKind) return;
+    storageState.lastError = text;
+    storageState.errorKind = nextKind;
+    if (text && global.console && global.console.warn) {
+      global.console.warn("[library] 曲库数据保存失败：", text);
+    }
+    emitStorage();
+  }
 
   function readJSON(key, fallback) {
     try {
@@ -596,24 +686,419 @@
     }
   }
 
+  /* ---------------- 载荷：一个 schema，三处复用（本地 / 文件 / 导出） ---------------- */
+
+  function sanitizeSaved(list) {
+    if (!Array.isArray(list)) return [];
+    var seen = Object.create(null);
+    return list.filter(function (tr) {
+      if (!tr || !tr.id || !tr.source || !tr.title) return false;
+      if (seen[tr.id]) return false;
+      seen[tr.id] = true;
+      return true;
+    });
+  }
+
+  function sanitizePlaylists(list) {
+    if (!Array.isArray(list)) return [];
+    var seen = Object.create(null);
+    return list.filter(function (pl) {
+      if (!pl || typeof pl.id !== "string" || typeof pl.name !== "string" || !Array.isArray(pl.trackIds)) return false;
+      if (seen[pl.id]) return false;
+      seen[pl.id] = true;
+      pl.trackIds = pl.trackIds.filter(function (id) { return typeof id === "string" && id; });
+      return true;
+    });
+  }
+
+  function makePayload(at) {
+    return {
+      app: "xplayer",
+      kind: "library",
+      schema: dataSchema,
+      updatedAt: at || Date.now(),
+      savedTracks: savedTracks,
+      playlists: playlists
+    };
+  }
+
+  function adoptPayload(payload) {
+    savedTracks = sanitizeSaved(payload && payload.savedTracks);
+    playlists = sanitizePlaylists(payload && payload.playlists);
+  }
+
+  /** 本地已有的时间戳：meta 优先，老版本没有 meta 就按 0（= 文件更新会赢）。 */
+  function localUpdatedAt() {
+    var meta = readJSON(META_KEY, null);
+    return (meta && Number(meta.updatedAt)) || 0;
+  }
+
   function loadPersisted() {
-    var saved = readJSON(SAVED_KEY, []);
-    if (Array.isArray(saved)) {
-      var seen = Object.create(null);
-      savedTracks = saved.filter(function (tr) {
-        return tr && tr.id && tr.source && tr.title && !seen[tr.id] && (seen[tr.id] = true);
-      });
+    savedTracks = sanitizeSaved(readJSON(SAVED_KEY, []));
+    playlists = sanitizePlaylists(readJSON(PLAYLISTS_KEY, []));
+    dataSchema = readSchema();
+    storageState.lastSavedAt = localUpdatedAt();   // 重启后设置页仍能显示「上次保存」
+  }
+
+  /* ---------------- L1 + L2 写：一次调用，两处落地 ---------------- */
+
+  var pendingFile = null;      // 已序列化的待写 JSON（快照，避免排队期间数组被继续改）
+  var fileTimer = null;
+  var fileChain = Promise.resolve();
+
+  /** 唯一写入口：先同步写 localStorage（永不失败也永不静默），再排队写文件。 */
+  function persist() {
+    var payload = makePayload();
+    var okSaved = writeJSON(SAVED_KEY, payload.savedTracks);
+    var okLists = writeJSON(PLAYLISTS_KEY, payload.playlists);
+    var okMeta = writeJSON(META_KEY, { schema: dataSchema, updatedAt: payload.updatedAt });
+    storageState.lastSavedAt = payload.updatedAt;
+    storageState.backend = storageState.file ? "file" : "localStorage";
+    if (!okSaved || !okLists || !okMeta) {
+      noteStorageError("浏览器存储空间不足，歌单只存在于本次会话；请先「导出」备份。", "local");
+    } else if (storageState.errorKind === "local") {
+      noteStorageError("");   // 只有 local 自己的错能被下一行成功写清掉；文件损坏的提示留给文件写恢复
     }
-    var pls = readJSON(PLAYLISTS_KEY, []);
-    if (Array.isArray(pls)) {
-      playlists = pls.filter(function (pl) {
-        return pl && typeof pl.id === "string" && typeof pl.name === "string" && Array.isArray(pl.trackIds);
+    scheduleFileWrite(payload);
+    emitStorage();
+    return okSaved && okLists && okMeta;
+  }
+
+  function persistSaved() { persist(); }
+  function persistPlaylists() { persist(); }
+
+  function scheduleFileWrite(payload) {
+    try {
+      pendingFile = JSON.stringify(payload);
+    } catch (e) {
+      noteStorageError("曲库数据无法序列化：" + (e && e.message));
+      return;
+    }
+    if (fileTimer) return;
+    fileTimer = global.setTimeout(function () {
+      fileTimer = null;
+      flushFileWrite();
+    }, 500);
+  }
+
+  function flushFileWrite() {
+    if (!pendingFile) return Promise.resolve(false);
+    var json = pendingFile;
+    pendingFile = null;
+    fileChain = fileChain.then(function () {
+      return writeDataFile(json);
+    }).catch(function () { /* 已在 writeDataFile 里记账 */ });
+    return fileChain;
+  }
+
+  /** 壳里的私有目录授权（fs.own，source === "own"）。浏览器模式返回 null。 */
+  function ownGrant() {
+    return shellReady().then(function (h) {
+      if (!h || !h.has("fs.write") || !h.state || !h.state.info) return null;
+      var dirs = (h.state.info && h.state.info.dirs) || [];
+      for (var i = 0; i < dirs.length; i += 1) {
+        if (dirs[i] && dirs[i].source === "own" && dirs[i].grant_id) return dirs[i].grant_id;
+      }
+      return null;
+    }).catch(function () { return null; });
+  }
+
+  function hostWrite(grant, rel, text) {
+    var h = host();
+    return h.call("fs.write", { dir: grant, rel: rel, data: text, encoding: "utf8" });
+  }
+
+  /** 读文本文件；不存在时把 ENOENT 原样抛给调用方（缺文件 ≠ 文件损坏）。 */
+  function hostRead(grant, rel) {
+    var h = host();
+    return h.call("fs.read", { dir: grant, rel: rel, encoding: "utf8" }).then(function (res) {
+      return res && typeof res.data === "string" ? res.data : "";
+    });
+  }
+
+  function readOptional(grant, rel) {
+    return hostRead(grant, rel).catch(function (err) {
+      if (err && err.code === "ENOENT") return null;
+      throw err;
+    });
+  }
+
+  /** 写主文件前先留一份上一版：主文件写坏（断电/崩溃）时还能从 .bak 回来。 */
+  function writeDataFile(json) {
+    return ownGrant().then(function (grant) {
+      if (!grant) return false;
+      return hostRead(grant, DATA_FILE).then(function (prev) {
+        if (!prev) return null;
+        return hostWrite(grant, DATA_BAK, prev).catch(function () { return null; });
+      }).catch(function () { return null; }).then(function () {
+        return hostWrite(grant, DATA_FILE, json);
+      }).then(function () {
+        storageState.backend = "file";
+        storageState.file = true;
+        noteStorageError("");
+        emitStorage();
+        return true;
       });
+    }).catch(function (err) {
+      noteStorageError("写入应用数据目录失败（" + ((err && (err.message || err.code)) || "未知错误") + "）；数据仍在浏览器存储里。");
+      return false;
+    });
+  }
+
+  /* ---------------- L2 读：启动时接管（文件比本地新就采用文件） ---------------- */
+
+  function parsePayload(text) {
+    if (!text) return null;
+    try {
+      var v = JSON.parse(text);
+      if (!v || typeof v !== "object") return null;
+      if (!Array.isArray(v.savedTracks) && !Array.isArray(v.playlists)) return null;
+      return v;
+    } catch (e) {
+      return null;
     }
   }
 
-  function persistSaved() { writeJSON(SAVED_KEY, savedTracks); }
-  function persistPlaylists() { writeJSON(PLAYLISTS_KEY, playlists); }
+  /** 启动：读 library.json（读坏退 .bak），比本地新就采用；文件缺失但本地有数据则把本地种出去。 */
+  function hydrateFromFile() {
+    return ownGrant().then(function (grant) {
+      if (!grant) return false;
+      var localAt = localUpdatedAt();
+      return readOptional(grant, DATA_FILE).then(function (text) {
+        // 没有文件 = 首次在壳里运行（或刚清过数据）：把浏览器里的现状种出去，不是错误
+        if (text === null) {
+          persist();
+          return false;
+        }
+        var payload = parsePayload(text);
+        if (!payload) {
+          return readOptional(grant, DATA_BAK).then(function (bakText) {
+            var bak = parsePayload(bakText);
+            if (!bak) {
+              noteStorageError("library.json 读不出来，也不是有效的备份；先不要卸载应用，立即「导出」一次。", "file");
+              return false;
+            }
+            noteStorageError("library.json 损坏，已从 library.json.bak 恢复。", "file");
+            adoptPayload(bak);
+            dataSchema = Number(bak.schema) || 1;
+            rebuildIndexes();
+            persist();
+            return true;
+          });
+        }
+        var at = Number(payload.updatedAt) || 0;
+        if (at > localAt) {
+          adoptPayload(payload);
+          dataSchema = Number(payload.schema) || 1;
+          rebuildIndexes();
+          writeJSON(SAVED_KEY, savedTracks);
+          writeJSON(PLAYLISTS_KEY, playlists);
+          writeJSON(META_KEY, { schema: Number(payload.schema) || 1, updatedAt: at });
+          storageState.backend = "file";
+          storageState.file = true;
+          storageState.lastSavedAt = at;
+          emitChange("library");
+          emitStorage();
+          return true;
+        }
+        // 本地不旧于文件：把本地现状同步进文件（首次升级 / 上次崩溃后补写）
+        persist();
+        return false;
+      });
+    }).catch(function (err) {
+      noteStorageError("读取应用数据目录失败（" + ((err && (err.message || err.code)) || "未知错误") + "）。");
+      return false;
+    });
+  }
+
+  function readSchema() {
+    var meta = readJSON(META_KEY, null);
+    var n = meta && Number(meta.schema);
+    return n > 0 ? n : 1;
+  }
+
+  /* ---------------- 迁移：旧的「排序序号 id」→「路径哈希 id」 ----------------
+   *
+   * schema 1 的曲目 id 是 `lib_t_<排序下标>`：加/删/改名任意一首，后面全部位移，
+   * 歌单里的 id 就会指向别的歌（静默错位，比丢失更难发现）。
+   * 这里只在**真实曲库刚扫描完**时按当前顺序做一次性映射；demo 模式不动，
+   * 等用户重新授权目录后再迁（那时顺序才对得上）。
+   */
+  var LEGACY_TRACK_ID = /^lib_t_\d+$/;
+
+  function migratePlaybackIds(map) {
+    var raw = readJSON("xplayer.playback.v1", null);
+    if (!raw || typeof raw !== "object") return false;
+    var changed = false;
+    var trackId = raw.trackId;
+    if (trackId && LEGACY_TRACK_ID.test(trackId)) {
+      var mapped = map[trackId] || null;
+      if (mapped) { raw.trackId = mapped; changed = true; }
+      else { raw.trackId = null; changed = true; }   // 原来那首已不在曲库：不留悬空 id
+    }
+    if (Array.isArray(raw.queue)) {
+      var seen = Object.create(null);
+      var next = [];
+      raw.queue.forEach(function (id) {
+        var out = LEGACY_TRACK_ID.test(id) ? (map[id] || null) : id;
+        if (!out || seen[out]) return;
+        seen[out] = 1;
+        next.push(out);
+      });
+      if (next.join("\u0001") !== raw.queue.join("\u0001")) { raw.queue = next; changed = true; }
+    }
+    if (!changed) return false;
+    if (!raw.trackId) {
+      try { global.localStorage.removeItem("xplayer.playback.v1"); } catch (e) { /* 忽略 */ }
+      return true;
+    }
+    writeJSON("xplayer.playback.v1", raw);
+    return true;
+  }
+
+  /** 返回是否真的迁移了（true = 调用方需要重渲染）。 */
+  function migrateTrackIds() {
+    if (readSchema() >= SCHEMA) return false;
+    if (!(lib.mode === "shell" || lib.mode === "file") || !lib.tracks.length) return false;
+    // 扫描不完整（超 8000 首被截断 / 目录临时读不到）时顺序不可信：这次不迁移，等下次完整扫描
+    if (!lib.scanComplete) return false;
+
+    var map = Object.create(null);
+    lib.tracks.forEach(function (tr, i) { map["lib_t_" + i] = tr.id; });
+
+    var changed = false;
+    var unmapped = 0;
+    playlists.forEach(function (pl) {
+      var next = [];
+      var seen = Object.create(null);
+      pl.trackIds.forEach(function (id) {
+        // 映射不上就**原样保留**：旧版遇到这种 id 也只是显示「不可用」，
+        // 静默删掉等于替用户销毁引用（删除文件后才该出现「不可用」）。
+        var out = LEGACY_TRACK_ID.test(id) ? (map[id] || id) : id;
+        if (LEGACY_TRACK_ID.test(id) && !map[id]) unmapped += 1;
+        if (seen[out]) return;
+        seen[out] = 1;
+        next.push(out);
+      });
+      if (next.join("\u0001") !== pl.trackIds.join("\u0001")) {
+        pl.trackIds = next;
+        pl.updatedAt = Date.now();
+        changed = true;
+      }
+    });
+    migratePlaybackIds(map);
+
+    dataSchema = SCHEMA;   // 先升级 schema，再落盘；否则 persist 会继续写 schema=1
+    persist();             // 写进去的 meta.schema 从此是 2，不会重复迁移
+    if (changed) emitChange("playlists");
+    if (unmapped && global.console && global.console.warn) {
+      global.console.warn("[library] 迁移旧序号 id：有 " + unmapped + " 个 id 在当前曲库里找不到对应序号，已原样保留（显示为「不可用」）");
+    }
+    return changed;
+  }
+
+  /* ---------------- 导出 / 导入：卸载重装、换机器的唯一通道 ---------------- */
+
+  function exportData() {
+    var payload = makePayload();
+    payload.exportedAt = new Date().toISOString();
+    return JSON.stringify(payload, null, 2);
+  }
+
+  function payloadOf(raw) {
+    if (typeof raw === "string") {
+      var parsed = parsePayload(raw);
+      if (!parsed) throw new Error("不是有效的音匣曲库备份（JSON 解析失败或字段缺失）");
+      return parsed;
+    }
+    if (!raw || typeof raw !== "object") throw new Error("不是有效的音匣曲库备份");
+    if (!Array.isArray(raw.savedTracks) && !Array.isArray(raw.playlists)) {
+      throw new Error("备份里没有 playlists / savedTracks");
+    }
+    return raw;
+  }
+
+  function previewImport(raw) {
+    var payload = payloadOf(raw);
+    var saved = sanitizeSaved(payload.savedTracks);
+    var pls = sanitizePlaylists(payload.playlists);
+
+    var known = Object.create(null);
+    savedTracks.forEach(function (t) { known[t.id] = 1; });
+    var newSavedTracks = saved.filter(function (t) { return !known[t.id]; }).length;
+
+    var byId = Object.create(null);
+    var byName = Object.create(null);
+    playlists.forEach(function (p) { byId[p.id] = p; byName[p.name] = p; });
+    var newPlaylists = 0;
+    var newItems = 0;
+    pls.forEach(function (p) {
+      var target = byId[p.id] || byName[p.name];
+      if (!target) { newPlaylists += 1; newItems += p.trackIds.length; return; }
+      var have = Object.create(null);
+      target.trackIds.forEach(function (id) { have[id] = 1; });
+      p.trackIds.forEach(function (id) { if (!have[id]) newItems += 1; });
+    });
+
+    return {
+      playlists: pls.length,
+      savedTracks: saved.length,
+      newPlaylists: newPlaylists,
+      newSavedTracks: newSavedTracks,
+      newItems: newItems,
+      exportedAt: payload.exportedAt || (payload.updatedAt ? new Date(Number(payload.updatedAt)).toISOString() : "")
+    };
+  }
+
+  /** 合并式导入：歌单按 id、其次按名字对齐；曲目按 id 去重。返回预览计数。 */
+  function importData(raw, opts) {
+    var payload = payloadOf(raw);
+    var preview = previewImport(payload);
+    if (opts && opts.dryRun) return preview;
+
+    var saved = sanitizeSaved(payload.savedTracks);
+    var pls = sanitizePlaylists(payload.playlists);
+    var known = Object.create(null);
+    savedTracks.forEach(function (t) { known[t.id] = 1; });
+    saved.forEach(function (t) {
+      if (known[t.id]) return;
+      known[t.id] = 1;
+      savedTracks.push(t);
+    });
+
+    var byId = Object.create(null);
+    var byName = Object.create(null);
+    playlists.forEach(function (p) { byId[p.id] = p; byName[p.name] = p; });
+    pls.forEach(function (p) {
+      var target = byId[p.id] || byName[p.name];
+      if (!target) {
+        var copy = {
+          id: p.id, name: p.name, trackIds: p.trackIds.slice(),
+          createdAt: Number(p.createdAt) || Date.now(), updatedAt: Date.now()
+        };
+        playlists.push(copy);
+        byId[copy.id] = copy;
+        if (!byName[copy.name]) byName[copy.name] = copy;
+        return;
+      }
+      var have = Object.create(null);
+      target.trackIds.forEach(function (id) { have[id] = 1; });
+      var added = 0;
+      p.trackIds.forEach(function (id) {
+        if (have[id]) return;
+        have[id] = 1;
+        target.trackIds.push(id);
+        added += 1;
+      });
+      if (added) target.updatedAt = Date.now();
+    });
+
+    persist();
+    rebuildIndexes();
+    emitChange("saved");
+    emitChange("playlists");
+    return preview;
+  }
 
   function allTracks() { return lib.tracks.concat(savedTracks); }
 
@@ -958,20 +1443,27 @@
     trackCount: trackCount,
     /** 状态变更订阅（Phase 1a）：fn(domain)，返回 unsubscribe。 */
     onChange: onChange,
+    /* 数据持久化：状态 / 订阅 / 导出 / 导入 / 立即落盘（设置页的「数据」卡用） */
+    storageInfo: storageInfo,
+    onStorage: onStorage,
+    exportData: exportData,
+    previewImport: previewImport,
+    importData: importData,
+    flush: function () { return flushFileWrite(); },
     rescan: function () { return lib.grantId ? scanGrant(lib.grantId, lib.rootName, lib.displayPath) : Promise.resolve(0); }
   });
 
   loadPersisted();
   rebuildIndexes();
 
-  // 启动：壳授权优先 → 内置示例曲库 → 都没有就显示空曲库（不拿 mock 原型数据充数）
+  // 启动第一步：把 library.json 接管进来（文件比浏览器存储新就用文件；首次升级把本地种进文件）。
+  hydrateFromFile();
+
+  // 启动：壳授权优先。**不再自动载入示例曲库**——demo 曲目会混进用户的歌曲/专辑/艺术家，
+  // 空曲库就该显示空态（示例曲库只留 XPlayerLibrary.loadDemo() 给调试/演示显式调用）。
   if (!USE_MOCK) global.setTimeout(function () {
     restore()
-      .then(function (ok) {
-        if (!ok) return loadDemo();
-        return 0;
-      })
-      .catch(function () { return loadDemo(); })
+      .catch(function () { return false; })
       .then(function () {
         if (!lib.tracks.length) {
           lib.pending = false;

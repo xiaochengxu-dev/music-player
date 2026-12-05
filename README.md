@@ -96,20 +96,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy-xiaozhai.ps1 -D
   只弹提示、等 `pause` / `ended` 再刷；点「稍后」连这个等待也取消。
 
 
-## 内置示例曲库（不用准备音乐）
+## 空曲库就是空态
 
-应用启动时会自动载入 `web/demo/` 里的 **4 首公有领域录音**（萨蒂《裸体舞曲》1–3、德彪西《月光》铜管改编），
-直接双击就能听：
-
-- 无需选文件夹、无需联网授权；断网首启如果清单没缓存会退回 demo 数据；
-- 想换成自己的音乐：设置 → 选择音乐文件夹，选中后示例曲库自动让位；
-- 来源与许可见 [web/demo/ATTRIBUTION.md](web/demo/ATTRIBUTION.md)（均为 Public domain，转码为 128k MP3）。
+没选过音乐目录时，应用**不会**塞给你任何示例/演示曲目：歌曲、专辑、艺术家都是空的，
+显示「还没有音乐 → 选择文件夹」。示例曲库只保留给开发调试（`XPlayerLibrary.loadDemo()`、
+`web/demo/` 里的 4 首公有领域录音，来源见 [web/demo/ATTRIBUTION.md](web/demo/ATTRIBUTION.md)）。
 
 ## 放你自己的音乐（XShell grant / 浏览器 File API）
 
 1. 打开应用 → 设置 → **曲库目录 → 选择音乐文件夹**；
 2. 选 `D:\Music` 这类目录，曲目按「上一层 = 艺术家、本层 = 专辑、文件名 = 标题」建索引，双击即播（FLAC / MP3 / M4A / OGG / WAV…）；
-3. 播放走真实 `<audio>`（拖动进度、音量、上一首/下一首、循环、随机都生效），没有真实音源的 demo 曲目仍用假时钟，方便看界面。
+3. 播放走真实 `<audio>`（拖动进度、音量、上一首/下一首、循环、随机都生效）；`?mock=1` 的压测数据用假时钟，方便看界面。
 
 - **在 XShell v0.2 里**：点「选择音乐文件夹」会弹壳的系统目录框，选完把 `grant_id` 记在本地，**重启自动恢复**（目录被移走 / 授权被撤销时自动清掉）；
 - **在浏览器里**：走 `<input webkitdirectory>`，File 句柄不跨会话，每次启动要重选一次。
@@ -256,7 +253,7 @@ docs/images/           文档截图（被 README/docs 引用的那些）
 - XShell v0.2.0 已构建并重启：`win.chrome`（含 8 方向 `start_resize`）、窗口图标、持久 grant、`win.create`/`ev.publish` 可用；
 - 桌面歌词接线：`win.create` 浮层 + `ev.publish(xplayer.sync)` 状态/歌词同步 + `Ctrl+Alt+O` 编辑/穿透 + 关闭命令回主窗；
 - 迷你播放器窗：`win.create` 第二窗口 + 浮层拖拽/关闭 + 启动模式自动开小窗；播放器只在有浮层时广播（避免空转 ev.publish）；
-- 内置示例曲库：4 首公有领域录音（ffmpeg 转码 128k MP3），启动自动载入，双击可听；线上实测 0:05 进度、队列/时长正确；
+- 空曲库：不再自动载入示例曲库（示例曲目会混进用户的歌曲/专辑/艺术家），改为「还没有音乐 + 选择文件夹」空态；
 - 旧版应用需在面板「检查更新」批准新增权限（`fs.dir.external` / `win.overlay` / `window.frameless` / `hotkey.global`）。
 - 截图见 `docs/images/`（`pwa-home` / `pwa-settings` / `pwa-offline` / `pwa-host-check` / `pwa-mini` / `pwa-overlay` / `live-home` / `live-settings` / `live-host-check`）。
 

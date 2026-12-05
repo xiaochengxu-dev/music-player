@@ -457,6 +457,8 @@
   <!-- Phase 3：Vue 视图模板（运行时编译；模板放 HTML 里，门禁仍可 grep testid） -->
   <script type="text/x-template" id="tpl-songs-view">
     <div class="songs-view" :class="{ 'track-list-compact': compact }" data-testid="songs-view-vue">
+      <div v-if="emptyHtml" class="songs-empty" v-html="emptyHtml" @click="onEmptyClick"></div>
+      <template v-else>
       <div class="track-table-head" id="songs-head">
         <button v-for="c in cols" :key="c.key" type="button"
                 class="th-btn" :class="[c.cls, { 'is-sorted': sorting.key === c.key }]"
@@ -474,6 +476,7 @@
         <span>共 {{ total }} 首 · {{ albumCount }} 张专辑</span>
         <span>双击播放 · 右键更多操作</span>
       </div>
+      </template>
     </div>
   </script>
 

@@ -80,6 +80,26 @@
 
       var total = Vue.computed(function () { return tracks.value.length; });
       var albumCount = Vue.computed(function () { return (lib.albums || []).length; });
+      /* 空曲库必须有空态：曲库解析中 / 一首都没有。以前这里靠「自动载入示例曲库」把空态盖住了，
+       * 拿掉 demo 之后（2026-12-05）空曲库会露出一个只有表头的空表格，所以这里补上。
+       * 空态一律走 UI.emptyState（唯一实现，见 check-ui-hooks）。 */
+      var emptyHtml = Vue.computed(function () {
+        if (lib.pending) {
+          return UI.emptyState({
+            icon: "music",
+            title: "正在载入曲库…",
+            desc: "正在恢复上次授权的音乐目录，稍等一下。"
+          });
+        }
+        if (total.value) return "";
+        return UI.emptyState({
+          icon: "folder",
+          title: "还没有音乐",
+          desc: "去设置里把曲库文件夹指给我们，然后这里的歌单就能对上。",
+          actionId: "btn-vue-empty-folder",
+          actionLabel: "选择文件夹"
+        });
+      });
       var start = Vue.computed(function () {
         return Math.max(0, Math.floor(scrollTop.value / rowH.value) - OVERSCAN);
       });
@@ -156,6 +176,13 @@
         App.openTrackMenu(id, e.clientX, e.clientY);
       }
 
+      /** 空态是 v-html 渲染的，按钮点击用委托。 */
+      function onEmptyClick(e) {
+        if (e.target && e.target.closest && e.target.closest("#btn-vue-empty-folder")) {
+          App.go("settings", {});
+        }
+      }
+
       Vue.onMounted(function () {
         measure();
         window.addEventListener("resize", measure);
@@ -171,6 +198,7 @@
         rowH: rowH,
         total: total,
         albumCount: albumCount,
+        emptyHtml: emptyHtml,
         start: start,
         rowsHtml: rowsHtml,
         viewport: viewport,
@@ -178,7 +206,8 @@
         sortBy: sortBy,
         onDblClick: onDblClick,
         onClick: onClick,
-        onContextMenu: onContextMenu
+        onContextMenu: onContextMenu,
+        onEmptyClick: onEmptyClick
       };
     }
   };
