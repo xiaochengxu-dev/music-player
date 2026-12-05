@@ -1,4 +1,4 @@
-/* Vue 视图层（Phase 3）
+﻿/* Vue 视图层（Phase 3）
  *
  * 归属边界（关键）：
  *   - `#view-host`      仍归 app.js 命令式渲染（其余视图）；
@@ -1056,6 +1056,149 @@
     }
   };
 
+  /** 迷你视图 · 曲目/进度/控制（Phase 5 第二块）：接管 #mp-controls 整块，
+   * 20Hz 进度用本地 50ms ticker（与 mini.js 的画笔同频），动作透传引擎；
+   * mini.js 检测到 __XPLAYER_MINI_CONTROLS__ 后不再更新这块（?store=off 仍走命令式）。 */
+  var MiniControls = {
+    name: "MiniControls",
+    template: "#tpl-mini-controls",
+    setup: function () {
+      var st = S.stores && S.stores.player;
+      var player = global.XPlayerPlayer;
+      var pos = Vue.ref(0);
+      var dragging = Vue.ref(false);
+      var dragRatio = Vue.ref(0);
+      var volDrag = Vue.ref(null);
+      var timer = null;
+      var ICONS = {
+        play: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="7 4.5 19.5 12 7 19.5"></polygon></svg>',
+        pause: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="3.6" height="14" rx="1"></rect><rect x="13.9" y="5" width="3.6" height="14" rx="1"></rect></svg>',
+        repeat: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"></path><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><path d="M7 22l-4-4 4-4"></path><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>',
+        repeatOne: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"></path><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><path d="M7 22l-4-4 4-4"></path><path d="M21 13v2a4 4 0 0 1-4 4H3"></path><text x="12" y="15.4" font-size="9" fill="currentColor" stroke="none" text-anchor="middle" font-weight="700">1</text></svg>',
+        volume: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="4 9 8 9 13 5 13 19 8 15 4 15 4 9" fill="currentColor" stroke="none"></polygon><path d="M16.5 9.2a4 4 0 0 1 0 5.6"></path></svg>',
+        mute: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="4 9 8 9 13 5 13 19 8 15 4 15 4 9" fill="currentColor" stroke="none"></polygon><line x1="16" y1="9.5" x2="21" y2="14.5"></line><line x1="21" y1="9.5" x2="16" y2="14.5"></line></svg>'
+      };
+      var track = Vue.computed(function () { return st.currentTrack; });
+      var dur = Vue.computed(function () { return st.durationMs || (track.value && track.value.durationMs) || 0; });
+      var pct = Vue.computed(function () {
+        return dur.value > 0 ? Math.min(pos.value, dur.value) / dur.value * 100 : 0;
+      });
+      var displayPos = Vue.computed(function () {
+        return dragging.value ? dragRatio.value * dur.value : Math.min(pos.value, dur.value || pos.value);
+      });
+      var seekPct = Vue.computed(function () { return dragging.value ? dragRatio.value * 100 : pct.value; });
+      var volume = Vue.computed(function () { return st.volume; });
+      var volPct = Vue.computed(function () {
+        return volDrag.value != null ? volDrag.value * 100 : volume.value * 100;
+      });
+      var playing = Vue.computed(function () { return st.status === "playing"; });
+      var shuffle = Vue.computed(function () { return !!st.shuffle; });
+      var repeat = Vue.computed(function () { return st.repeat || "all"; });
+      var coverStyle = Vue.computed(function () {
+        if (!track.value) return "var(--cover-empty-bg)";
+        var idx = global.XPlayerRepo.hashColorIndex(track.value.album || track.value.title);
+        return "var(--cover-grad-" + idx + ")";
+      });
+      var coverChar = Vue.computed(function () {
+        return track.value ? String(track.value.album || track.value.title).slice(0, 1) : "♪";
+      });
+      var playIcon = Vue.computed(function () { return playing.value ? ICONS.pause : ICONS.play; });
+      var repeatIcon = Vue.computed(function () { return repeat.value === "one" ? ICONS.repeatOne : ICONS.repeat; });
+      var muteIcon = Vue.computed(function () { return volume.value === 0 ? ICONS.mute : ICONS.volume; });
+      var repeatLabel = Vue.computed(function () {
+        return "循环模式：" + (repeat.value === "one" ? "单曲" : repeat.value === "all" ? "列表" : "关闭");
+      });
+
+      function tick() { pos.value = Number(player.getState().positionMs) || 0; }
+      Vue.onMounted(function () { tick(); timer = setInterval(tick, 50); });
+      Vue.onUnmounted(function () { if (timer) clearInterval(timer); });
+
+      function ratioFrom(e, el) {
+        var rect = el.getBoundingClientRect();
+        var x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+        return Math.max(0, Math.min(1, x / Math.max(1, rect.width)));
+      }
+      function seekDown(e) {
+        dragging.value = true;
+        dragRatio.value = ratioFrom(e, e.currentTarget);
+        try { if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件忽略 */ }
+      }
+      function seekMove(e) {
+        if (!dragging.value) return;
+        dragRatio.value = ratioFrom(e, e.currentTarget);
+      }
+      function seekUp(e) {
+        if (!dragging.value) return;
+        dragging.value = false;
+        var r = ratioFrom(e, e.currentTarget);
+        if (dur.value > 0) player.seek(r * dur.value);
+      }
+      function seekKey(e) {
+        var step = e.shiftKey ? 0.1 : 0.02;
+        var cur = dur.value > 0 ? Math.min(pos.value, dur.value) / dur.value : 0;
+        if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+          e.preventDefault();
+          if (dur.value > 0) player.seek(Math.min(1, cur + step) * dur.value);
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+          e.preventDefault();
+          if (dur.value > 0) player.seek(Math.max(0, cur - step) * dur.value);
+        }
+      }
+      function volDown(e) {
+        volDrag.value = ratioFrom(e, e.currentTarget);
+        try { if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件忽略 */ }
+        player.setVolume(volDrag.value);
+      }
+      function volMove(e) {
+        if (volDrag.value == null) return;
+        volDrag.value = ratioFrom(e, e.currentTarget);
+        player.setVolume(volDrag.value);
+      }
+      function volUp(e) {
+        if (volDrag.value == null) return;
+        volDrag.value = null;
+        player.setVolume(ratioFrom(e, e.currentTarget));
+      }
+      function volKey(e) {
+        var step = e.shiftKey ? 0.1 : 0.02;
+        if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+          e.preventDefault();
+          player.setVolume(Math.min(1, volume.value + step));
+        } else if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+          e.preventDefault();
+          player.setVolume(Math.max(0, volume.value - step));
+        }
+      }
+      function fmt(ms) {
+        var s = Math.round((Number(ms) || 0) / 1000);
+        var m = Math.floor(s / 60);
+        s = s % 60;
+        return m + ":" + (s < 10 ? "0" : "") + s;
+      }
+      function toggleList() {
+        if (global.XPlayerMiniView && global.XPlayerMiniView.toggleList) global.XPlayerMiniView.toggleList();
+      }
+      function openLyrics() {
+        if (global.XPlayerMiniView && global.XPlayerMiniView.openLyricsWindow) global.XPlayerMiniView.openLyricsWindow();
+      }
+      return {
+        track: track, dur: dur, pct: pct, displayPos: displayPos, seekPct: seekPct,
+        volume: volume, volPct: volPct, playing: playing, shuffle: shuffle, repeat: repeat,
+        coverStyle: coverStyle, coverChar: coverChar, playIcon: playIcon, repeatIcon: repeatIcon,
+        muteIcon: muteIcon, repeatLabel: repeatLabel, fmt: fmt,
+        toggle: function () { st.toggle(); },
+        prev: function () { st.prev(); },
+        next: function () { st.next(false); },
+        toggleShuffle: function () { st.toggleShuffle(); },
+        cycleRepeat: function () { st.cycleRepeat(); },
+        mute: function () { st.toggleMute(); },
+        toggleList: toggleList, openLyrics: openLyrics,
+        seekDown: seekDown, seekMove: seekMove, seekUp: seekUp, seekKey: seekKey,
+        volDown: volDown, volMove: volMove, volUp: volUp, volKey: volKey
+      };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
@@ -1094,6 +1237,23 @@
       global.__XPLAYER_MINI_QUEUE__ = miniApp;
     }
   } catch (e) { /* 迷你视图不可用时忽略 */ }
+
+  /* Phase 5：迷你视图的曲目/进度/控制区，由 mini.js 在 init 末尾调用挂载
+   * （必须先让 mini.js 抓到旧节点，再替换成 Vue 的 DOM，避免它的初始化找不到元素） */
+  global.__XPLAYER_MINI_CONTROLS_MOUNT__ = function () {
+    if (global.__XPLAYER_MINI_CONTROLS__) return;
+    var host = document.getElementById("mp-controls");
+    if (!host) return;
+    try {
+      var miniControlsApp = Vue.createApp({
+        components: { MiniControls: MiniControls },
+        template: "<mini-controls></mini-controls>"
+      });
+      miniControlsApp.use(S.pinia);
+      miniControlsApp.mount(host);
+      global.__XPLAYER_MINI_CONTROLS__ = miniControlsApp;
+    } catch (e) { /* 忽略 */ }
+  };
 
   function show(r) {
     hostVue.hidden = false;

@@ -1610,7 +1610,12 @@
 
     boot();
 
-    return { show: show, hide: hide };
+    /* Phase 5：曲目/进度/控制区交给 Vue（?store=off 时没有这个钩子，仍用本文件的画笔） */
+    if (global.__XPLAYER_MINI_CONTROLS_MOUNT__) {
+      try { global.__XPLAYER_MINI_CONTROLS_MOUNT__(); } catch (e) { /* 忽略 */ }
+    }
+
+    return { show: show, hide: hide, toggleList: toggleList, openLyricsWindow: openLyricsWindow };
   }
 
   global.XPlayerMiniView = {
@@ -1620,7 +1625,9 @@
     },
     isReady: function () { return !!api; },
     show: function () { if (api) api.show(); },
-    hide: function () { if (api) api.hide(); }
+    hide: function () { if (api) api.hide(); },
+    toggleList: function () { if (api && api.toggleList) api.toggleList(); },
+    openLyricsWindow: function () { if (api && api.openLyricsWindow) api.openLyricsWindow(); }
   };
 
   /* app.js 比本文件先加载：启动视图就是迷你时，它那时还拿不到 XPlayerMiniView，

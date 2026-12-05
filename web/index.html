@@ -625,6 +625,81 @@
     </div>
   </script>
 
+  <script type="text/x-template" id="tpl-mini-controls">
+    <div class="mp-now" data-testid="mini-controls-vue">
+      <div class="mp-cover" :style="{ backgroundImage: coverStyle }"><span class="mp-cover-char">{{ coverChar }}</span></div>
+      <div class="mp-meta">
+        <div class="mp-title">{{ track ? track.title : '没有正在播放的歌曲' }}</div>
+        <div class="mp-artist">{{ track ? track.artist + ' · ' + track.album : '点播放键开始' }}</div>
+      </div>
+      <button type="button" class="cbtn" id="btn-list" title="显示 / 隐藏列表（L）" aria-label="显示或隐藏播放列表" aria-pressed="false" @click="toggleList">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <line x1="9" y1="6" x2="20" y2="6"></line>
+          <line x1="9" y1="12" x2="20" y2="12"></line>
+          <line x1="9" y1="18" x2="20" y2="18"></line>
+          <circle cx="4.6" cy="6" r="1.25" fill="currentColor" stroke="none"></circle>
+          <circle cx="4.6" cy="12" r="1.25" fill="currentColor" stroke="none"></circle>
+          <circle cx="4.6" cy="18" r="1.25" fill="currentColor" stroke="none"></circle>
+        </svg>
+      </button>
+      <button type="button" class="cbtn" id="btn-lyrics" title="打开独立歌词窗（Y）" aria-label="打开独立歌词窗" @click="openLyrics">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <line x1="4" y1="7" x2="14" y2="7"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="17" x2="11" y2="17"></line>
+        </svg>
+      </button>
+    </div>
+
+    <div class="mp-seek-row">
+      <span class="mp-t" id="t-cur">{{ fmt(displayPos) }}</span>
+      <div class="mslider" id="seek" role="slider" tabindex="0" aria-label="播放进度"
+           aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(pct)"
+           :style="{ '--p': seekPct + '%' }"
+           @pointerdown="seekDown" @pointermove="seekMove" @pointerup="seekUp" @pointercancel="seekUp" @keydown="seekKey">
+        <div class="mslider-track"><div class="mslider-fill"></div></div>
+        <div class="mslider-thumb"></div>
+      </div>
+      <span class="mp-t" id="t-dur">{{ fmt(dur) }}</span>
+    </div>
+
+    <div class="mp-ctrl">
+      <div class="mp-ctrl-main">
+        <button type="button" class="cbtn" id="c-shuffle" title="随机播放" aria-label="随机播放" :class="{ 'is-on': shuffle }" @click="toggleShuffle">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17 3h4v4"></path><path d="M21 3l-7 7"></path>
+            <path d="M17 21h4v-4"></path><path d="M21 21l-7-7"></path>
+            <path d="M3 3l6 6"></path><path d="M3 21l6-6"></path>
+          </svg>
+        </button>
+        <button type="button" class="cbtn" id="c-prev" title="上一首" aria-label="上一首" @click="prev">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="19 5 9 12 19 19"></polygon><rect x="4" y="5" width="2.4" height="14" rx="1"></rect>
+          </svg>
+        </button>
+        <button type="button" class="cbtn cbtn-play" id="c-play" :class="{ 'is-playing': playing }" :disabled="!track"
+                title="播放 / 暂停（空格）" :aria-label="playing ? '暂停' : '播放'" @click="toggle" v-html="playIcon"></button>
+        <button type="button" class="cbtn" id="c-next" title="下一首" aria-label="下一首" @click="next">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="5 5 15 12 5 19"></polygon><rect x="17.6" y="5" width="2.4" height="14" rx="1"></rect>
+          </svg>
+        </button>
+        <button type="button" class="cbtn" id="c-repeat" title="循环模式" :aria-label="repeatLabel"
+                :class="{ 'is-on': repeat !== 'off' }" @click="cycleRepeat" v-html="repeatIcon"></button>
+      </div>
+      <div class="mp-vol">
+        <button type="button" class="cbtn" id="c-mute" title="静音（M）" aria-label="静音" :class="{ 'is-on': volume === 0 }" @click="mute" v-html="muteIcon"></button>
+        <div class="mslider" id="vol" role="slider" tabindex="0" aria-label="音量"
+             aria-valuemin="0" aria-valuemax="100" :aria-valuenow="Math.round(volume * 100)"
+             :style="{ '--p': volPct + '%' }"
+             @pointerdown="volDown" @pointermove="volMove" @pointerup="volUp" @pointercancel="volUp" @keydown="volKey">
+          <div class="mslider-track"><div class="mslider-fill"></div></div>
+          <div class="mslider-thumb"></div>
+        </div>
+      </div>
+    </div>
+  </script>
+
   <script src="js/app.js"></script>
   <script src="js/store/bridge.js"></script>
   <script src="js/vue-app.js"></script>
