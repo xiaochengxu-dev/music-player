@@ -4949,8 +4949,7 @@
     }).join("");
   }
 
-  function renderSettingsView() {
-    setTopbarTitle("设置");
+  function settingsPageHtml() {
     var libSupported = !!(window.XPlayerLibrary && window.XPlayerLibrary.supported);
     var dirs = repo.getDirectories();
     var prefs = app.preferences;
@@ -4977,8 +4976,7 @@
       );
     }
 
-    mount(
-      '<div class="page-scroll"><div class="settings-wrap">' +
+    return '<div class="settings-wrap">' +
       '<div><h1 class="page-title">设置</h1><p class="page-subtitle">曲库、播放、歌词与外观</p></div>' +
 
       '<section class="settings-card"><div class="settings-card-head"><h2 class="section-title">曲库目录</h2>' +
@@ -5073,14 +5071,26 @@
       '<div class="settings-row"><div class="settings-row-info"><span class="settings-row-title">音匣 XPlayer</span>' +
       '<span class="settings-row-desc">PWA · 真实 &lt;audio&gt; 播放 · XShell v0.2 集成（持久曲库 / 迷你窗 / 桌面歌词）。</span></div></div>' +
       "</section>" +
-      "</div></div>"
-    );
+      "</div>";
+  }
 
-    bindSettings();
+  function bindSettingsDom(root) {
+    if (!root) return;
+    bindSettings(root);
     paintHostCard();
     renderSourcesSettingsSummary();
-    var goto = $("#btn-goto-sources");
+    var goto = root.querySelector("#btn-goto-sources");
     if (goto) goto.addEventListener("click", function () { navigate("sources"); });
+  }
+
+  function renderSettingsView() {
+    if (window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns && window.__XPLAYER_VUE__.owns(app.route)) {
+      window.dispatchEvent(new CustomEvent("xplayer:settings-rerender"));
+      return;
+    }
+    setTopbarTitle("设置");
+    mount('<div class="page-scroll">' + settingsPageHtml() + "</div>");
+    bindSettingsDom(viewHost);
   }
 
   /* ---------- 音源（独立页面） ---------- */
@@ -7123,6 +7133,9 @@
       });
       return map;
     },
+    /* Phase 4：设置页迁 Vue 后复用（HTML 生成 + 交互绑定共用） */
+    settingsPage: settingsPageHtml,
+    bindSettingsDom: bindSettingsDom,
     /* Phase 4：搜索页迁 Vue 后复用（HTML 生成 + 交互绑定共用） */
     searchPage: searchPageOf,
     bindSearchDom: bindSearchDom,
@@ -7176,22 +7189,23 @@
     });
   }
 
-  function bindSettings() {
-    var themeSel = $("#select-theme");
+  function bindSettings(root) {
+    if (!root) return;
+    var themeSel = root.querySelector("#select-theme");
     if (themeSel && window.XPlayerPrefs) {
       themeSel.addEventListener("change", function () {
         window.XPlayerPrefs.setTheme(themeSel.value);
         toast(themeSel.value === "light" ? "已切到浅色主题" : "已切到深色主题", { type: "success" });
       });
     }
-    var skinSel = $("#select-skin");
+    var skinSel = root.querySelector("#select-skin");
     if (skinSel && window.XPlayerPrefs) {
       skinSel.addEventListener("change", function () {
         window.XPlayerPrefs.setSkin(skinSel.value);
       });
     }
 
-    viewHost.querySelectorAll(".toggle").forEach(function (btn) {
+    root.querySelectorAll(".toggle").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var key = btn.dataset.pref;
         app.preferences[key] = !app.preferences[key];
@@ -7222,7 +7236,7 @@
       });
     });
 
-    viewHost.querySelectorAll(".js-dir-recheck").forEach(function (btn) {
+    root.querySelectorAll(".js-dir-recheck").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var d = repo.recheckDirectory(btn.dataset.dir);
         if (d) {
@@ -7232,7 +7246,7 @@
       });
     });
 
-    viewHost.querySelectorAll(".js-dir-remove").forEach(function (btn) {
+    root.querySelectorAll(".js-dir-remove").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var id = btn.dataset.dir;
         var d = repo.getDirectories().find(function (x) { return x.id === id; });
@@ -7790,7 +7804,8 @@
         ? (app.route.params && app.route.params.kind === "playlist" ? "在线歌单" : "在线")
         : app.route.name === "downloads" ? "下载管理"
           : app.route.name === "now" ? "现在播放"
-            : app.route.name === "search" ? "搜索" : "全部歌曲";
+            : app.route.name === "search" ? "搜索"
+              : app.route.name === "settings" ? "设置" : "全部歌曲";
       setTopbarTitle(vueTitle);
       renderSidebar();
       updateTopbarActiveNav();

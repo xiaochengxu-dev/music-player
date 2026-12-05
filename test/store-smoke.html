@@ -185,10 +185,10 @@
     } catch (e) { v21 = "FAIL"; d21 = "异常：" + ((e && e.message) || e); }
     row("S21", "Vue 行交互复用 app.js", v21, d21);
 
-    /* S22 路由互斥：切到 settings 走命令式，切回 songs 走 Vue */
+    /* S22 路由互斥：切到仍命令式的 sources 走命令式，切回 songs 走 Vue */
     var v22 = "SKIP", d22 = "";
     try {
-      win.location.hash = "#/settings";
+      win.location.hash = "#/sources";
       await sleep(400);
       var a = win.document.getElementById("view-host-vue").hidden === true &&
         win.document.getElementById("view-host").hidden === false;
@@ -197,7 +197,7 @@
       var b = win.document.getElementById("view-host-vue").hidden === false &&
         win.document.getElementById("view-host").hidden === true;
       v22 = a && b ? "PASS" : "FAIL";
-      d22 = "settings→命令式=" + a + " songs→Vue=" + b;
+      d22 = "sources→命令式=" + a + " songs→Vue=" + b;
     } catch (e) { v22 = "FAIL"; d22 = "异常：" + ((e && e.message) || e); }
     row("S22", "路由互斥（命令式/Vue）", v22, d22);
 

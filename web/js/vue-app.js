@@ -22,7 +22,7 @@
   var hostImp = document.getElementById("view-host");
   if (!hostVue || !hostImp) return;
 
-  var OWNS = { songs: true, downloads: true, now: true, search: true };
+  var OWNS = { songs: true, downloads: true, now: true, search: true, settings: true };
 
   /** 归属判定：songs；以及全部在线路由（浏览 + 详情，详情仍保留命令式兜底给 ?store=off）。 */
   function ownsRoute(r) {
@@ -859,10 +859,43 @@
     }
   };
 
+  /** 设置页（Phase 4 第六块）：Vue 接管路由/DOM/滚动；HTML 与交互复用
+   * settingsPageHtml/bindSettingsDom（命令式兜底同一份）。 */
+  var SettingsView = {
+    name: "SettingsView",
+    template: "#tpl-settings-view",
+    setup: function () {
+      var prefs = S.stores && S.stores.preferences;
+      var lib = S.stores && S.stores.library;
+      var root = Vue.ref(null);
+      var rerender = Vue.ref(0);
+      var savedTop = 0;
+      var html = Vue.computed(function () {
+        if (lib) lib.version;
+        if (prefs) prefs.version;
+        rerender.value;
+        return App.settingsPage();
+      });
+      function bind() { if (root.value) App.bindSettingsDom(root.value); }
+      function onRerender() { rerender.value += 1; }
+      Vue.onMounted(function () {
+        bind();
+        window.addEventListener("xplayer:settings-rerender", onRerender);
+      });
+      Vue.onBeforeUpdate(function () { if (root.value) savedTop = root.value.scrollTop; });
+      Vue.onUpdated(function () {
+        bind();
+        if (root.value) root.value.scrollTop = savedTop;
+      });
+      Vue.onUnmounted(function () { window.removeEventListener("xplayer:settings-rerender", onRerender); });
+      return { root: root, html: html };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
-      DownloadsView: DownloadsView, NowView: NowView, SearchView: SearchView
+      DownloadsView: DownloadsView, NowView: NowView, SearchView: SearchView, SettingsView: SettingsView
     },
     setup: function () { return { route: route }; },
     template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
@@ -871,7 +904,8 @@
       ' :key="route.params.kind + \'|\' + route.params.id" :kind="route.params.kind" :id="route.params.id"></online-detail-view>' +
       '<downloads-view v-if="route.name === \'downloads\'"></downloads-view>' +
       '<now-view v-if="route.name === \'now\'"></now-view>' +
-      '<search-view v-if="route.name === \'search\'" :key="(route.params.q || \'\') + \'|\' + (route.params.type || \'\')"></search-view>'
+      '<search-view v-if="route.name === \'search\'" :key="(route.params.q || \'\') + \'|\' + (route.params.type || \'\')"></search-view>' +
+      '<settings-view v-if="route.name === \'settings\'"></settings-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);
