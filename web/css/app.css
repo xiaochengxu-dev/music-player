@@ -241,6 +241,11 @@ a {
   font-weight: var(--t-weight-medium);
 }
 
+/* 关注项的来源音源未启用：仍可见，但明显"现在打不开" */
+.nav-item.is-muted {
+  opacity: 0.55;
+}
+
 .nav-item.is-active::before {
   content: "";
   position: absolute;

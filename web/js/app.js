@@ -937,14 +937,23 @@
         var L = window.XPlayerLibrary;
         var follows = (L && typeof L.listFollows === "function") ? L.listFollows() : [];
         if (!follows.length) return "";
+        var enabled = Object.create(null);
+        try {
+          (window.XPlayerSources && XPlayerSources.list ? XPlayerSources.list() : []).forEach(function (s) { enabled[s.id] = 1; });
+        } catch (e) { /* 没有音源时整组按"未启用"处理 */ }
         return '<div class="nav-group" data-testid="follow-group">' +
           '<div class="nav-group-head"><span>关注</span></div>' +
           follows.map(function (f) {
             var fid = f.source + ":" + f.rawId;
-            var href = "#/online?kind=" + encodeURIComponent(f.kind) + "&id=" + encodeURIComponent(fid);
+            var off = !enabled[f.source];
+            var srcName = sourceNameOf(f.source);
+            var href = off
+              ? "#/sources"
+              : "#/online?kind=" + encodeURIComponent(f.kind) + "&id=" + encodeURIComponent(fid);
             var active = r.name === "online" && r.params.id === fid;
-            return '<a href="' + href + '" class="nav-item' + (active ? " is-active" : "") + '" data-testid="follow-nav"' +
-              ' title="来源：' + escapeHtml(sourceNameOf(f.source)) + '">' +
+            return '<a href="' + href + '" class="nav-item' + (active ? " is-active" : "") + (off ? " is-muted" : "") +
+              '" data-testid="follow-nav"' + (off ? ' data-follow-off="1" data-follow-source="' + escapeHtml(srcName) + '"' : "") +
+              ' title="' + (off ? "音源未启用：" + escapeHtml(srcName) : "来源：" + escapeHtml(srcName)) + '">' +
               '<span class="nav-icon">' + svgIcon("heart", 18) + "</span>" +
               '<span class="nav-label">' + escapeHtml(f.name || f.source) + "</span>" +
               (f.trackCount ? '<span class="nav-count">' + formatCount(f.trackCount) + "</span>" : "") +
@@ -981,6 +990,9 @@
 
     nav.querySelectorAll(".nav-item, .sidebar-footer .nav-item").forEach(function (node) {
       node.addEventListener("click", function () {
+        if (node.getAttribute("data-follow-off") === "1") {
+          toast("音源「" + (node.getAttribute("data-follow-source") || "未知") + "」未启用：先在「音源」页启用，再回来打开", { type: "warn" });
+        }
         if ($("#sidebar").classList.contains("is-collapsed") && window.innerWidth < 1280) {
           // keep collapsed; navigation still works
         }

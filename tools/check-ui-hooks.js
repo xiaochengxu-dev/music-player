@@ -101,6 +101,7 @@ const APP_HOOKS = [
   ["在线结果缓存恢复", "restoreOnlineResults"],
   ["关注入口（侧栏）", 'data-testid="follow-group"'],
   ["关注入口（在线详情）", "data-online-follow"],
+  ["关注项源未启用", "data-follow-off"],
   ["收藏范围选择", "function collectionScopeDialog"],
   ["引用型歌单入口", "只保存在线引用"],
   ["艺术家网格绑定", "function bindArtistGrid"],
