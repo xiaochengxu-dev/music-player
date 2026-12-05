@@ -146,6 +146,8 @@ check("Vue 视图：音源页模板", indexHtml.includes('id="tpl-sources-view"'
   vueApp.includes("SourcesView") && app.includes("paintSources: renderPluginsCard"));
 check("Vue 视图：欢迎页模板", indexHtml.includes('id="tpl-welcome-view"') &&
   vueApp.includes("WelcomeView") && app.includes("paintWizard: paintWizard"));
+check("Vue 视图：迷你队列模板", indexHtml.includes('id="tpl-mini-queue"') &&
+  vueApp.includes("MiniQueue") && read("js/mini.js").includes("__XPLAYER_MINI_QUEUE__"));
 check("Vue 视图：在线接管（详情动作转调 XPlayerApp）", vueApp.includes("OnlineDetailView") &&
   app.includes("onlineFetchPage: fetchOnlineDetailPage") && app.includes("scopeDialog: collectionScopeDialog"));
 check("Vue 视图：在线浏览页接管（详情仍走命令式）", vueApp.includes("function ownsRoute(") &&

@@ -591,7 +591,8 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 动作重渲染分别走 `xplayer:search-rerender` / `xplayer:settings-rerender`；列表页由 `gridPageOf`/`bindGridPage` 共用，
 详情页由 `detailPage`/`bindDetailList`、`playlistDetailPage`/`bindPlaylistDetail` 共用；音源/欢迎页外壳归 Vue，
 内容由 `paintSources`/`paintWizard` 画笔填充。
-**仍命令式**：迷你视图（独立 `view=mini`，不是路由）。
+**仍命令式**：迷你视图（独立 `view=mini`，不是路由）——Phase 5 起分块迁 Vue：队列列表已迁（`MiniQueue`），
+曲目/进度/控制、歌词、外壳待迁。
 
 **Phase 1a 落地证据（2026-12-02）**
 
@@ -929,9 +930,9 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `applyState` | 284 | **删除** | 由 store 订阅取代 |
 | `trackSig` / `lyricKey` / `lyricLines` / `lyricSynced` / `lyricCur` | 331-335 | L4 | 歌词渲染态 |
 | `QUEUE_RENDER_CAP` | 572 | 常量 | 200 |
-| `Viz` | 841 | L4 | 频谱可视化（内部 15 个变量见附录 D） |
-| `sizeRequest` | 1270 | L4 | 窗口尺寸请求去重 |
-| `vizStarted` | 1589 | L4 | |
+| `Viz` | 847 | L4 | 频谱可视化（内部 15 个变量见附录 D） |
+| `sizeRequest` | 1276 | L4 | 窗口尺寸请求去重 |
+| `vizStarted` | 1595 | L4 | |
 
 ### A.12 `web/js/ui.js` / `web/js/sw-register.js`
 
@@ -996,6 +997,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `PlaylistView` | 967 | L4 | 歌单详情组件（Phase 4 第九块：静态歌单与在线引用共用；HTML 用 `playlistDetailPage`，列表/动作复用 `bindPlaylistDetail`） |
 | `SourcesView` | 991 | L4 | 音源页组件（Phase 4 第十块：壳归 Vue，内容仍由 `renderPluginsCard` 画笔填充） |
 | `WelcomeView` | 1001 | L4 | 欢迎向导组件（Phase 4 第十一块：壳归 Vue，步骤内容由 `paintWizard` 填充） |
+| `MiniQueue` | 1012 | L4 | 迷你视图队列列表（Phase 5 第一块：第二个 app 挂在 `#mlist-body`，读 `usePlayerStore`，动作透传引擎） |
 | app / show / hide | 190-205 | L4 | 挂载与显示切换；`__XPLAYER_VUE__` 供 app.js 反向调用 |
 
 ---
@@ -1060,6 +1062,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `__XSHELL_EV__` | 壳回调 | `(topic,data)` | host.js | 各模块 | 保留 |
 | `__xplayerPushState` | window 全局 | 函数 | mock.js | app.js | 保留 |
 | `__xplayerRemoteWindows` | window 全局 | boolean | app.js | mock.js | 保留 |
+| `__XPLAYER_MINI_QUEUE__` | window 全局 | Vue app | vue-app.js | mini.js | Phase 5：迷你队列列表由 Vue 接管，mini.js 检测到后不再自己画列表 |
 
 ---
 

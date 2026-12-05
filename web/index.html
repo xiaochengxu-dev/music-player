@@ -605,6 +605,26 @@
     </div>
   </script>
 
+  <script type="text/x-template" id="tpl-mini-queue">
+    <div class="mini-queue-vue" data-testid="mini-queue-vue">
+      <template v-if="tracks.length">
+        <div v-for="(t, i) in tracks" :key="t.id + '|' + i" class="mlist-row" :class="{ 'is-current': i === index }" @click="play(i)">
+          <span class="mlist-idx">{{ i === index ? '▶' : (i + 1) }}</span>
+          <span class="mlist-name">{{ t.title }}</span>
+          <span class="mlist-sub">{{ t.artist }} · {{ t.album }}</span>
+          <span class="mlist-dur">{{ fmtTime(t.durationMs) }}</span>
+          <span class="mlist-acts">
+            <button type="button" class="mlist-act" title="上移" @click.stop="move(i, i - 1)">↑</button>
+            <button type="button" class="mlist-act" title="下移" @click.stop="move(i, i + 1)">↓</button>
+            <button type="button" class="mlist-act is-remove" title="移出队列" @click.stop="remove(i)">×</button>
+          </span>
+        </div>
+        <div v-if="queueIds.length > 200" class="mlist-note">仅显示前 200 首，共 {{ queueIds.length }} 首</div>
+      </template>
+      <div v-else class="mlist-empty" v-html="emptyHtml"></div>
+    </div>
+  </script>
+
   <script src="js/app.js"></script>
   <script src="js/store/bridge.js"></script>
   <script src="js/vue-app.js"></script>

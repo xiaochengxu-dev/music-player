@@ -579,6 +579,9 @@
       /* 队列内容变了，展示区的「下一首 / 队列位置」也得跟着走（长度可能没变） */
       renderStageMeta(view.track);
 
+      /* Phase 5：队列列表已迁 Vue（第二个 app 挂在 #mlist-body）；这里只更新计数 */
+      if (global.__XPLAYER_MINI_QUEUE__) return;
+
       if (!q.length) {
         // 空队列用共享空态组件（与大界面同一套视觉），迷你档位用 compact 变体
         listBody.innerHTML = window.XPlayerUI
@@ -623,30 +626,33 @@
       }
     }
 
-    listBody.addEventListener("click", function (e) {
-      var node = e.target;
-      if (!(node instanceof Element)) return;
+    /* Phase 5：列表行交互由 Vue 组件接管；?store=off 时仍走这段命令式监听 */
+    if (!global.__XPLAYER_MINI_QUEUE__) {
+      listBody.addEventListener("click", function (e) {
+        var node = e.target;
+        if (!(node instanceof Element)) return;
 
-      /* 行内动作：上移 / 下移 / 移出（点按钮时不要让整行"切歌"的默认行为跑掉） */
-      var act = node.closest("[data-act]");
-      if (act) {
-        e.stopPropagation();
-        var idx = Number(act.dataset.i);
-        var kind = act.dataset.act;
-        if (kind === "remove") player.removeQueueItem(idx);
-        else if (kind === "up") player.moveQueueItem(idx, idx - 1);
-        else if (kind === "down") player.moveQueueItem(idx, idx + 1);
-        view.queue = player.getState().queue.slice();
-        view.queueIndex = player.getState().queueIndex;
-        renderQueue();
-        return;
-      }
+        /* 行内动作：上移 / 下移 / 移出（点按钮时不要让整行"切歌"的默认行为跑掉） */
+        var act = node.closest("[data-act]");
+        if (act) {
+          e.stopPropagation();
+          var idx = Number(act.dataset.i);
+          var kind = act.dataset.act;
+          if (kind === "remove") player.removeQueueItem(idx);
+          else if (kind === "up") player.moveQueueItem(idx, idx - 1);
+          else if (kind === "down") player.moveQueueItem(idx, idx + 1);
+          view.queue = player.getState().queue.slice();
+          view.queueIndex = player.getState().queueIndex;
+          renderQueue();
+          return;
+        }
 
-      var row = node.closest(".mlist-row");
-      if (!row) return;
-      adoptIfNeeded();
-      player.playTrack(row.dataset.id, view.queue);
-    });
+        var row = node.closest(".mlist-row");
+        if (!row) return;
+        adoptIfNeeded();
+        player.playTrack(row.dataset.id, view.queue);
+      });
+    }
 
     mlistClear &&
       mlistClear.addEventListener("click", function () {

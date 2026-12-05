@@ -1007,6 +1007,55 @@
     }
   };
 
+  /** 迷你视图 · 队列列表（Phase 5 第一块）：读 usePlayerStore，动作透传引擎；
+   * mini.js 检测到本组件挂载后不再自己画列表（?store=off 仍用命令式）。 */
+  var MiniQueue = {
+    name: "MiniQueue",
+    template: "#tpl-mini-queue",
+    setup: function () {
+      var st = S.stores && S.stores.player;
+      var bodyEl = document.getElementById("mlist-body");
+      var countEl = document.getElementById("mlist-count");
+      var tracks = Vue.computed(function () {
+        var q = (st && st.queue) || [];
+        return q.slice(0, 200).map(function (id) { return global.XPlayerRepo.getTrack(id); }).filter(Boolean);
+      });
+      var queueIds = Vue.computed(function () { return ((st && st.queue) || []).slice(); });
+      var index = Vue.computed(function () { return (st && st.queueIndex) || 0; });
+      Vue.watchEffect(function () {
+        if (countEl) countEl.textContent = queueIds.value.length ? queueIds.value.length + " 首" : "空";
+      });
+      Vue.watch(index, function () {
+        Vue.nextTick(function () {
+          if (!bodyEl) return;
+          var cur = bodyEl.querySelector(".mlist-row.is-current");
+          if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "nearest" });
+        });
+      });
+      function fmtTime(ms) {
+        var s = Math.round((Number(ms) || 0) / 1000);
+        var m = Math.floor(s / 60);
+        s = s % 60;
+        return m + ":" + (s < 10 ? "0" : "") + s;
+      }
+      function play(i) {
+        var t = tracks.value[i];
+        if (!t) return;
+        global.XPlayerPlayer.playTrack(t.id, queueIds.value);
+      }
+      function move(i, to) {
+        if (to < 0 || to >= queueIds.value.length) return;
+        global.XPlayerPlayer.moveQueueItem(i, to);
+      }
+      function remove(i) { global.XPlayerPlayer.removeQueueItem(i); }
+      return {
+        tracks: tracks, index: index, queueIds: queueIds,
+        emptyHtml: UI.emptyState({ icon: "queue", title: "队列是空的", desc: "从曲库挑一首开始", compact: true }),
+        fmtTime: fmtTime, play: play, move: move, remove: remove
+      };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
@@ -1034,6 +1083,17 @@
   });
   app.use(S.pinia);
   app.mount(hostVue);
+
+  /* Phase 5：迷你视图的队列列表（第二个 app，读同一个 Pinia；?store=off 时这里不会执行） */
+  try {
+    var miniQueueHost = document.getElementById("mlist-body");
+    if (miniQueueHost) {
+      var miniApp = Vue.createApp({ components: { MiniQueue: MiniQueue }, template: "<mini-queue></mini-queue>" });
+      miniApp.use(S.pinia);
+      miniApp.mount(miniQueueHost);
+      global.__XPLAYER_MINI_QUEUE__ = miniApp;
+    }
+  } catch (e) { /* 迷你视图不可用时忽略 */ }
 
   function show(r) {
     hostVue.hidden = false;
