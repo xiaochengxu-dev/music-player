@@ -761,10 +761,11 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `SCHEMA` / `dataSchema` | 607/622 | 常量+L1 | `SCHEMA=2` 表示曲目 id 用路径哈希；`dataSchema` 是「当前这份数据实际是哪个 schema」，迁移完成前必须保持 1 |
 | `storageState` / `storageListeners` | 612/619 | L1 | 落盘状态（backend/lastSavedAt/lastError/errorKind）与订阅表；设置页只读投影 |
 | `pendingFile` / `fileTimer` / `fileChain` | 740-742 | L1 | 文件写排队：500ms 防抖 + 串行链，两次写不会交错 |
-| `LEGACY_TRACK_ID` | 969 | 常量 | 旧「序号 id」正则，只在一次性迁移里用 |
+| `LEGACY_TRACK_ID` | 993 | 常量 | 旧「序号 id」正则，只在一次性迁移里用 |
 | `savedTracks` | 613 | L2 | → `useLibraryStore.savedTracks`（shallow） |
 | `extraById` | 614 | L1 | 会话挂载，不进视图 |
-| `playlists` | 615 | L2 | → `useLibraryStore.playlists`（深） |
+| `playlists` | 615 | L2 | → `useLibraryStore.playlists`（深）；每条可选 `ref`（在线引用：只存 source+rawId，不复制曲目，打开时转在线详情） |
+| `REF_KINDS` / `normalizeRef` | 726 | 常量 | 引用型歌单允许的 kind（playlist/album/artist）与 ref 规范化 |
 | `follows` | 616 | L2 | 关注（在线实体引用，不复制曲目）；目前由 app.js 侧栏/详情直接读，Phase 4 收进 `useLibraryStore` |
 | `changeListeners` | 72 | L1 | Phase 1a 新增：写后变更订阅表，`emitChange(domain)` 的唯一派发点（§5.2 写漏斗） |
 
@@ -777,33 +778,33 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `toastStack` | 78 | L4 | DOM 节点 → `useToastStore` 渲染 |
 | `menuEl` / `menuState` | 82/83 | L4 | 上下文菜单瞬时态，保持 |
 | `dialogBackdrop` / `dialogBox` / `dialogOnClose` | 196-198 | L4 | 对话框瞬时态 |
-| `app` | 344 | L2+L4 | 逐字段见下 |
-| `LOCKED_TRACK_ID` | 369 | 死代码 | 全仓仅 1 次出现（无读取），Phase 1a 删除 |
-| `activeRefresh` | 571 | L4 | 当前视图刷新钩子，Phase 3 删 |
+| `app` | 356 | L2+L4 | 逐字段见下 |
+| `LOCKED_TRACK_ID` | 381 | 死代码 | 全仓仅 1 次出现（无读取），Phase 1a 删除 |
+| `activeRefresh` | 583 | L4 | 当前视图刷新钩子，Phase 3 删 |
 | `navHistory` / `navPointer` | 771/772 | L2 | → `useUiStore` |
 | `searchInput` / `searchBox` | 904/905 | L4 | DOM 引用 |
-| `searchDebounce` | 996 | L4 | 定时器（250ms） |
-| `viewHost` | 1106 | L4 | Vue 挂载点（Phase 3） |
-| `currentVirtualList` | 1107 | L4 | 虚拟列表实例 |
+| `searchDebounce` | 1014 | L4 | 定时器（250ms） |
+| `viewHost` | 1124 | L4 | Vue 挂载点（Phase 3） |
+| `currentVirtualList` | 1125 | L4 | 虚拟列表实例 |
 | `DL_KEY` / `DL_PAUSE_KEY` / `dlState` | 2023-2025 | L2 | → `useDownloadsStore` |
-| `dlBatches` | 2142 | L0 | 含回调 → `markRaw` Map |
-| `dlNotifyTimer` | 2211 | L4 | 400ms 节流定时器 |
+| `dlBatches` | 2239 | L0 | 含回调 → `markRaw` Map |
+| `dlNotifyTimer` | 2308 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 4470 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4564 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4584 | 常量 | |
-| `PLUGIN_STATUS` | 4820 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4623 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4717 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 4737 | 常量 | |
+| `PLUGIN_STATUS` | 4973 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 6652 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 6916 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 6805 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 7069 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 7614 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 4897 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 5177 | L4 | 同上：自动启动去重集合 |
-| `svcList` | 4898 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `mainSizeTimer` | 7767 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 5050 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 5330 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 5051 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
-| `PKG_CATALOG_URL` | 5735 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7357 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `PKG_CATALOG_URL` | 5888 | 常量 | 插件目录地址（验签后使用） |
+| `viewScroll` | 7510 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 

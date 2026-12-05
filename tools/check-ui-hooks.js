@@ -102,6 +102,7 @@ const APP_HOOKS = [
   ["关注入口（侧栏）", 'data-testid="follow-group"'],
   ["关注入口（在线详情）", "data-online-follow"],
   ["收藏范围选择", "function collectionScopeDialog"],
+  ["引用型歌单入口", "只保存在线引用"],
   ["艺术家网格绑定", "function bindArtistGrid"],
   ["歌单网格绑定", "function bindPlaylistGrid"],
   ["分组播放全部", "function playSearchGroup"],
@@ -115,6 +116,8 @@ check("数据层：关注 API", library.includes("function listFollows") &&
   library.includes("function follow(") && library.includes("xplayer.library.follows.v1"));
 check("数据层：批量入库", library.includes("function saveTracks(") &&
   library.includes("repo.addTracksToPlaylist"));
+check("数据层：引用型歌单", library.includes("function normalizeRef(") &&
+  library.includes("normalizeRef(pl.ref)"));
 
 /* 卡片 / 封面 / 图标 已迁到共享组件层（web/js/ui.js）：
  * testid 目录在组件里，页面只传 kind；这里同时守住「唯一实现」，防止又被复制一份。 */

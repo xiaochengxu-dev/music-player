@@ -322,7 +322,14 @@
   function collectionScopeDialog(opts) {
     var total = Number(opts && opts.total) || 0;
     var loaded = Number(opts && opts.loaded) || 0;
-    var actions = [{ label: "已载入 " + loaded + " 首", variant: "primary", onClick: function () { opts.onPick("loaded"); } }];
+    var actions = [];
+    if (opts && opts.extraLabel) {
+      // 「只保存在线引用」：一条记录，不复制曲目（打开时按需加载）
+      actions.push({ label: opts.extraLabel, variant: "primary", onClick: function () { opts.onExtra(); } });
+      actions.push({ label: "复制已载入 " + loaded + " 首", onClick: function () { opts.onPick("loaded"); } });
+    } else {
+      actions.push({ label: "已载入 " + loaded + " 首", variant: "primary", onClick: function () { opts.onPick("loaded"); } });
+    }
     if (total > loaded && total > 100 && loaded < 100) {
       actions.push({ label: "前 100 首", onClick: function () { opts.onPick("100"); } });
     }
@@ -330,10 +337,15 @@
       actions.push({ label: "全部 " + formatCount(total) + " 首", onClick: function () { opts.onPick("all"); } });
     }
     actions.push({ label: "取消" });
+    var message = "这个歌单共 " + formatCount(total) + " 首，当前已载入 " + loaded + " 首。";
+    if (opts && opts.extraLabel) {
+      message += "「" + opts.extraLabel + "」只保存一条在线记录，打开时按需加载；复制会分页拉取曲目后再落进曲库。";
+    } else if (total > loaded) {
+      message += "选「前 100 / 全部」会继续向音源分页加载，需要一点时间。";
+    }
     openDialog({
       title: opts.title || "收藏范围",
-      message: "这个歌单共 " + formatCount(total) + " 首，当前已载入 " + loaded + " 首。" +
-        (total > loaded ? "选「前 100 / 全部」会继续向音源分页加载，需要一点时间。" : ""),
+      message: message,
       actions: actions
     });
   }
@@ -944,11 +956,17 @@
       '<div class="nav-group-head"><span>歌单</span></div>' +
       playlists
         .map(function (pl) {
+          var ref = pl.ref || null;
+          var active = r.name === "playlist" && r.params.id === pl.id;
+          var count = ref
+            ? (ref.trackCount || 0)
+            : pl.trackIds.filter(function (id) { return !!repo.getTrack(id); }).length;
           return (
-            '<a href="#/playlist/' + pl.id + '" class="nav-item' + (r.name === "playlist" && r.params.id === pl.id ? " is-active" : "") + '">' +
-            '<span class="nav-icon">' + svgIcon("queue", 18) + "</span>" +
+            '<a href="#/playlist/' + pl.id + '" class="nav-item' + (active ? " is-active" : "") + '"' +
+            (ref ? ' title="在线引用：打开时按需加载"' : "") + '>' +
+            '<span class="nav-icon">' + svgIcon(ref ? "heart" : "queue", 18) + "</span>" +
             '<span class="nav-label">' + escapeHtml(pl.name) + "</span>" +
-            '<span class="nav-count">' + pl.trackIds.filter(function (id) { return !!repo.getTrack(id); }).length + "</span>" +
+            '<span class="nav-count">' + formatCount(count) + "</span>" +
             "</a>"
           );
         })
@@ -1541,6 +1559,7 @@
       mount(emptyState({ icon: "warn", title: "找不到这个歌单", desc: "它可能已经被删除了。", tone: "danger" }));
       return;
     }
+    if (pl.ref) { renderRefPlaylistDetail(pl); return; }
     setTopbarTitle(pl.name);
     var tracks = pl.trackIds.map(function (tid) { return repo.getTrack(tid); }).filter(Boolean);
 
@@ -1666,6 +1685,84 @@
         confirmDialog({
           title: "删除歌单",
           message: "「" + pl.name + "」将被永久删除，其中的歌曲本身不会被删除。",
+          confirmLabel: "删除歌单",
+          danger: true,
+          onConfirm: function () {
+            repo.deletePlaylist(pl.id);
+            toast("已删除歌单", { type: "success" });
+            renderSidebar();
+            navigate("playlists");
+          }
+        });
+      }
+    });
+  }
+
+  /** 引用型歌单：不存曲目，只是"在线条目的书签"。给打开/重命名/删除三个动作。 */
+  function renderRefPlaylistDetail(pl) {
+    var ref = pl.ref;
+    var sourceName = sourceNameOf(ref.source);
+    setTopbarTitle(pl.name);
+    mount(
+      '<div class="page-scroll" data-testid="ref-playlist">' +
+      '<div class="detail-hero">' +
+      '<div class="detail-cover">' + coverBox({ key: pl.name, label: pl.name }) + "</div>" +
+      '<div class="detail-info">' +
+      '<span class="detail-kicker">在线引用</span>' +
+      '<h1 class="detail-title">' + escapeHtml(pl.name) + "</h1>" +
+      '<div class="detail-meta"><span>' +
+      (ref.trackCount ? formatCount(ref.trackCount) + " 首" : "在线条目") +
+      (sourceName ? " · " + escapeHtml(sourceName) : "") +
+      "</span><span>·</span><span>打开时按需加载</span></div>" +
+      '<div class="detail-actions">' +
+      '<button type="button" class="btn btn-primary js-ref-open">' + svgIcon("play", 16) + "打开在线内容</button>" +
+      '<button type="button" class="btn js-playlist-rename">' + svgIcon("edit", 16) + "重命名</button>" +
+      '<button type="button" class="btn btn-danger js-playlist-delete">' + svgIcon("trash", 16) + "删除歌单</button>" +
+      "</div></div></div>" +
+      '<div class="settings-row-desc">这是在线引用：不占用本地曲目；打开时从音源分页加载，源更新后内容跟着更新。</div>' +
+      "</div>"
+    );
+    onView(function (e) {
+      if (e.target.closest(".js-ref-open")) { openPlaylistRef(pl); return; }
+      if (e.target.closest(".js-playlist-rename")) {
+        openDialog({
+          title: "重命名歌单",
+          renderBody: function (body) {
+            var field = el("label", "field-label");
+            field.appendChild(document.createTextNode("歌单名称"));
+            var input = el("input", "text-input");
+            input.type = "text";
+            input.value = pl.name;
+            field.appendChild(input);
+            body.appendChild(field);
+            setTimeout(function () { input.focus(); input.select(); }, 30);
+          },
+          actions: [
+            { label: "取消" },
+            {
+              label: "保存",
+              variant: "primary",
+              onClick: function () {
+                var input = dialogBox.querySelector(".text-input");
+                if (repo.renamePlaylist(pl.id, input.value)) {
+                  toast("已重命名", { type: "success" });
+                  renderSidebar();
+                  var next = repo.getPlaylist(pl.id);
+                  if (next) renderRefPlaylistDetail(next);
+                } else {
+                  toast("名称不能为空", { type: "error" });
+                  return true;
+                }
+              }
+            }
+          ]
+        });
+        return;
+      }
+      if (e.target.closest(".js-playlist-delete")) {
+        confirmDialog({
+          title: "删除歌单",
+          message: "「" + pl.name + "」的在线引用将被移除（源上的歌单本身不受影响）。",
           confirmLabel: "删除歌单",
           danger: true,
           onConfirm: function () {
@@ -2651,14 +2748,53 @@
     return name + "（" + Date.now().toString(36) + "）";
   }
 
+  /** 打开"在线引用"歌单：回到它对应的在线详情（按需分页，不读本地曲目）。 */
+  function openPlaylistRef(pl) {
+    if (!pl || !pl.ref) return;
+    navigate("online", {
+      query: "kind=" + encodeURIComponent(pl.ref.kind) + "&id=" + encodeURIComponent(pl.ref.source + ":" + pl.ref.rawId)
+    });
+  }
+
   /**
    * 在线歌单 → 我的歌单：曲目先按「收藏（联网播放）」落进曲库，再建同名歌单。
    * 这样就算不下载整张，歌单也能在侧栏里长期存在、点开就能播（播放时再解析）。
+   * opts.ref 存在时改为"只存引用"（不复制曲目），见 openPlaylistRef。
    */
   function saveOnlinePlaylist(tracks, fallbackName, opts) {
     var L = window.XPlayerLibrary;
     if (!L || typeof L.saveTrack !== "function") {
       toast("当前环境不支持保存歌单", { type: "warn" });
+      return;
+    }
+
+    /* 只保存"在线引用"：一条 playlist 记录（source + rawId），不复制曲目；
+     * 打开时仍走在线详情按需分页，源更新了看到的也是最新的。 */
+    if (opts && opts.ref) {
+      var ref = opts.ref;
+      var refName = String(ref.name || fallbackName || "").trim() || "在线歌单";
+      var existingRef = repo.getPlaylists().filter(function (p) {
+        return p.ref && p.ref.kind === ref.kind && p.ref.source === ref.source && p.ref.rawId === ref.rawId;
+      })[0];
+      if (existingRef) {
+        toast("「" + existingRef.name + "」已经保存在我的歌单里了", {
+          actionLabel: "查看",
+          onAction: function () { navigate("playlist", { id: existingRef.id }); }
+        });
+        return;
+      }
+      var refPl = repo.createPlaylist(uniquePlaylistName(refName), { ref: ref });
+      if (!refPl) {
+        toast("保存失败：引用信息不完整", { type: "error" });
+        return;
+      }
+      renderSidebar();
+      toast("已保存「" + refPl.name + "」到我的歌单（在线引用，打开时按需加载）", {
+        type: "success",
+        actionLabel: "查看",
+        onAction: function () { navigate("playlist", { id: refPl.id }); }
+      });
+      refreshAfterLibraryChange();
       return;
     }
     var items = [];
@@ -4207,16 +4343,20 @@
       return step();
     }
 
-    /** 大集合保存：先问范围（已载入 / 前 100 / 全部），必要时继续加载，再交给具体动作。 */
-    function withScope(title, action) {
+    /** 大集合保存：先问范围（引用 / 已载入 / 前 100 / 全部），必要时继续加载，再交给具体动作。 */
+    function withScope(title, action, extra) {
       if (!state.tracks.length) return;
       var total = state.total || state.tracks.length;
       var loaded = state.tracks.length;
-      if (total <= loaded) { action(state.tracks.slice(), total, "all"); return; }
+      // 大歌单（>100）即使已全部载入，也给"只存引用"这个更轻的选择
+      var needDialog = total > loaded || !!(extra && total > 100);
+      if (!needDialog) { action(state.tracks.slice(), total, "all"); return; }
       collectionScopeDialog({
         title: title,
         total: total,
         loaded: loaded,
+        extraLabel: extra && extra.label,
+        onExtra: extra && function () { extra.pick(); },
         onPick: function (scope) {
           if (scope === "loaded") { action(state.tracks.slice(), total, "loaded"); return; }
           var target = scope === "100" ? Math.min(100, total) : total;
@@ -4260,6 +4400,19 @@
       if (e.target.closest("[data-online-detail-saveplaylist]")) {
         withScope("保存为我的歌单", function (list, total, scope) {
           saveOnlinePlaylist(list, currentTitle(), { trackCount: total, partial: scope === "loaded" });
+        }, {
+          label: "只保存在线引用（不复制曲目）",
+          pick: function () {
+            saveOnlinePlaylist([], currentTitle(), {
+              ref: {
+                kind: "playlist",
+                source: sourceId,
+                rawId: rawId,
+                name: currentTitle(),
+                trackCount: state.total || state.tracks.length
+              }
+            });
+          }
         });
         return;
       }

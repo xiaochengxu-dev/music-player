@@ -395,6 +395,44 @@ async function main() {
   L6.unfollow("artist", "gomusicdl", "artist:x");
   check("取消关注后移除", !L6.isFollowed("artist", "gomusicdl", "artist:x"));
 
+  /* ---- 7. 引用型歌单（在线引用，不复制曲目） ---- */
+  console.log("\n[7] 引用型歌单");
+  const own7 = path.join(dirs.root, "own7");
+  fs.mkdirSync(own7, { recursive: true });
+  const storage7 = makeStorage({});
+  const b7 = await boot({ storage: storage7, ownDir: own7, musicDir: dirs.music });
+  const R7 = b7.win.XPlayerRepo;
+  const refPl = R7.createPlaylist("刘德华", {
+    ref: { kind: "playlist", source: "gomusicdl", rawId: "j%3Apl", name: "刘德华", trackCount: 947 }
+  });
+  check("创建引用型歌单", !!refPl && !!refPl.ref && refPl.ref.kind === "playlist", JSON.stringify(refPl && refPl.ref));
+  const got7 = R7.getPlaylists()[0];
+  check("getPlaylists 带 ref 且不带曲目", !!got7.ref && got7.ref.trackCount === 947 && got7.trackIds.length === 0,
+    JSON.stringify(got7));
+  check("引用型歌单拒绝加歌（只读）",
+    R7.addTrackToPlaylist(refPl.id, "gomusicdl:j:1") === false &&
+    R7.addTracksToPlaylist(refPl.id, ["gomusicdl:j:1", "gomusicdl:j:2"]) === 0);
+  check("错误 ref 被拒绝", R7.createPlaylist("坏的", { ref: { kind: "playlist" } }) === null);
+
+  await sleep(700);
+  const file7 = JSON.parse(fs.readFileSync(path.join(own7, "library.json"), "utf8"));
+  check("library.json 带 ref", !!file7.playlists[0].ref && file7.playlists[0].ref.source === "gomusicdl",
+    JSON.stringify(file7.playlists[0]));
+
+  const b7b = await boot({ storage: makeStorage(storage7.dump()), ownDir: own7, musicDir: dirs.music });
+  const got7b = b7b.win.XPlayerRepo.getPlaylists()[0];
+  check("重启后引用仍在", !!got7b.ref && got7b.ref.rawId === "j%3Apl" && got7b.trackIds.length === 0);
+
+  const b7c = await boot({ storage: makeStorage({}), ownDir: path.join(dirs.root, "own7c"), musicDir: dirs.music, withShell: false });
+  fs.mkdirSync(path.join(dirs.root, "own7c"), { recursive: true });
+  b7c.win.XPlayerLibrary.importData(JSON.stringify({
+    app: "xplayer", kind: "library", schema: 2, updatedAt: Date.now(),
+    savedTracks: [], playlists: [{ id: "pl_ref_x", name: "导入引用", trackIds: [], ref: { kind: "artist", source: "gomusicdl", rawId: "artist:z", name: "ZARD", trackCount: 300 }, createdAt: 1, updatedAt: 1 }]
+  }));
+  const got7c = b7c.win.XPlayerRepo.getPlaylists().filter((p) => p.name === "导入引用")[0];
+  check("导入的引用歌单带 ref", !!got7c && got7c.ref && got7c.ref.kind === "artist" && got7c.trackIds.length === 0,
+    JSON.stringify(got7c));
+
   /* ---- 5. 浏览器模式：没有壳就只有 localStorage，导出照样能用 ---- */
   console.log("\n[5] 浏览器模式（无壳）");
   const b5 = await boot({

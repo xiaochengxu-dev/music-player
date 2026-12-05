@@ -710,8 +710,32 @@
       if (seen[pl.id]) return false;
       seen[pl.id] = true;
       pl.trackIds = pl.trackIds.filter(function (id) { return typeof id === "string" && id; });
+      // 引用型歌单：只存 source+rawId，打开时按需分页；本地不保留曲目
+      var ref = normalizeRef(pl.ref);
+      if (ref) {
+        pl.ref = ref;
+        pl.trackIds = [];
+      } else {
+        delete pl.ref;
+      }
       return true;
     });
+  }
+
+  /* 引用型歌单的 ref：{ kind: "playlist"|"album"|"artist", source, rawId, name, trackCount } */
+  var REF_KINDS = { playlist: 1, album: 1, artist: 1 };
+  function normalizeRef(ref) {
+    if (!ref || !REF_KINDS[ref.kind]) return null;
+    var source = String(ref.source || "");
+    var rawId = String(ref.rawId || "");
+    if (!source || !rawId) return null;
+    return {
+      kind: ref.kind,
+      source: source,
+      rawId: rawId,
+      name: String(ref.name || ""),
+      trackCount: Number(ref.trackCount) || 0
+    };
   }
 
   /* 关注 = 一条"在线实体引用"（艺术家 / 专辑 / 歌单），不复制曲目：
@@ -1125,6 +1149,8 @@
           id: p.id, name: p.name, trackIds: p.trackIds.slice(),
           createdAt: Number(p.createdAt) || Date.now(), updatedAt: Date.now()
         };
+        var ref = normalizeRef(p.ref);
+        if (ref) { copy.ref = ref; copy.trackIds = []; }
         playlists.push(copy);
         byId[copy.id] = copy;
         if (!byName[copy.name]) byName[copy.name] = copy;
@@ -1268,6 +1294,7 @@
         id: pl.id,
         name: pl.name,
         trackIds: pl.trackIds.slice(),
+        ref: pl.ref ? Object.assign({}, pl.ref) : null,
         createdAt: pl.createdAt,
         updatedAt: pl.updatedAt
       };
@@ -1280,16 +1307,20 @@
       id: pl.id,
       name: pl.name,
       trackIds: pl.trackIds.slice(),
+      ref: pl.ref ? Object.assign({}, pl.ref) : null,
       createdAt: pl.createdAt,
       updatedAt: pl.updatedAt
     } : null;
   };
-  repo.createPlaylist = function (name) {
+  repo.createPlaylist = function (name, opts) {
     if (!ownRepo()) return original.createPlaylist(name);
     var trimmed = String(name || "").trim();
     if (!trimmed) return null;
+    var ref = opts && opts.ref ? normalizeRef(opts.ref) : null;
+    if (opts && opts.ref && !ref) return null;
     var now = Date.now();
     var pl = { id: makePlaylistId(), name: trimmed, trackIds: [], createdAt: now, updatedAt: now };
+    if (ref) pl.ref = ref;
     playlists.push(pl);
     persistPlaylists();
     emitChange("playlists");
@@ -1317,7 +1348,7 @@
   repo.addTrackToPlaylist = function (plId, trackId) {
     if (!ownRepo()) return original.addTrackToPlaylist(plId, trackId);
     var pl = findPlaylist(plId);
-    if (!pl || !repo.getTrack(trackId)) return false;
+    if (!pl || pl.ref || !repo.getTrack(trackId)) return false;
     if (pl.trackIds.indexOf(trackId) !== -1) return false; // 已在歌单里：不重复 push，返回 false = 未新增
     pl.trackIds.push(trackId);
     touchPlaylist(pl);
@@ -1333,7 +1364,7 @@
       return n0;
     }
     var pl = findPlaylist(plId);
-    if (!pl) return 0;
+    if (!pl || pl.ref) return 0;
     var have = Object.create(null);
     pl.trackIds.forEach(function (id) { have[id] = 1; });
     var added = 0;
