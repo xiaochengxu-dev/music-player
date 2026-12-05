@@ -2451,7 +2451,11 @@
   }
 
   function dlNotify() {
-    if (app.route && app.route.name === "downloads") renderDownloadsView();
+    if (app.route && app.route.name === "downloads" &&
+        !(window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns &&
+          window.__XPLAYER_VUE__.owns(app.route))) {
+      renderDownloadsView();
+    }
     renderSidebar();
   }
 
@@ -7071,6 +7075,15 @@
     notify: toast,
     setTitle: setTopbarTitle,
     formatCount: formatCount,
+    /* Phase 4：下载页迁 Vue 后复用（进度按 §6.6 不进 store，由组件 400ms 轮询） */
+    formatBytes: formatBytes,
+    dlProgressMap: function () {
+      var map = Object.create(null);
+      (dlState.items || []).forEach(function (it) {
+        if (it.progress) map[it.id] = it.progress;
+      });
+      return map;
+    },
     loadOnlineTab: function (tab) {
       var S = window.XPlayerSources;
       if (!S) return Promise.resolve([]);
@@ -7722,7 +7735,7 @@
       // Vue 接管后也要维护顶栏标题（以前 songs 在 Vue 下标题会停在上一个视图）
       var vueTitle = app.route.name === "online"
         ? (app.route.params && app.route.params.kind === "playlist" ? "在线歌单" : "在线")
-        : "全部歌曲";
+        : app.route.name === "downloads" ? "下载管理" : "全部歌曲";
       setTopbarTitle(vueTitle);
       renderSidebar();
       updateTopbarActiveNav();

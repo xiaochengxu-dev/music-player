@@ -22,7 +22,7 @@
   var hostImp = document.getElementById("view-host");
   if (!hostVue || !hostImp) return;
 
-  var OWNS = { songs: true };
+  var OWNS = { songs: true, downloads: true };
 
   /** 归属判定：songs；以及全部在线路由（浏览 + 详情，详情仍保留命令式兜底给 ?store=off）。 */
   function ownsRoute(r) {
@@ -640,13 +640,106 @@
     }
   };
 
+  /** 下载管理（Phase 4 第三块）：队列镜像来自 useDownloadsStore；进度按 §6.6 不进 store，
+   * 由本组件 400ms 轮询 XPlayerApp.dlProgressMap()（命令式页仍保留给 ?store=off）。 */
+  var DownloadsView = {
+    name: "DownloadsView",
+    template: "#tpl-downloads-view",
+    setup: function () {
+      var dl = S.stores && S.stores.downloads;
+      if (!dl) return {};
+      var progress = Vue.shallowRef({});
+      var timer = null;
+      function refreshProgress() { progress.value = App.dlProgressMap(); }
+      Vue.onMounted(function () { refreshProgress(); timer = setInterval(refreshProgress, 400); });
+      Vue.onUnmounted(function () { if (timer) clearInterval(timer); });
+
+      var items = Vue.computed(function () {
+        var list = (dl.items || []).slice();
+        return list.reverse();
+      });
+      var counts = Vue.computed(function () { return dl.counts || {}; });
+      var paused = Vue.computed(function () { return !!dl.paused; });
+      var subtitle = Vue.computed(function () {
+        var c = counts.value;
+        return (c.active || 0) + " 个进行中 · " + (c.done || 0) + " 个已完成 · " + (c.failed || 0) + " 个失败" +
+          (c.canceled ? " · " + c.canceled + " 个已取消" : "") + (paused.value ? " · 队列已暂停" : "");
+      });
+
+      function btn(attr, id, text) {
+        return '<button type="button" class="btn btn-sm" ' + attr + '="' + UI.escape(String(id)) + '">' + text + "</button>";
+      }
+      function rowHtml(it, pg) {
+        var label = it.cancel ? "取消中"
+          : it.status === "done" ? "已下载"
+            : it.status === "failed" ? "失败"
+              : it.status === "canceled" ? "已取消"
+                : it.status === "downloading" ? ("下载中" + (pg && pg.pct ? " " + pg.pct + "%" : "")) : "排队中";
+        var progText = "";
+        if (it.status === "downloading" && pg) {
+          progText = " · " + App.formatBytes(pg.bytes || 0) + (pg.total ? " / " + App.formatBytes(pg.total) : "") +
+            (pg.pct ? " · " + pg.pct + "%" : "") + (pg.speed ? " · " + App.formatBytes(pg.speed) + "/s" : "");
+        }
+        var cls = it.status === "failed" ? " is-bad" : "";
+        var err = it.error ? '<div class="settings-row-desc" style="color:var(--danger)">' + UI.escape(it.error) + "</div>" : "";
+        var acts = "";
+        if (it.status === "failed" || it.status === "canceled") acts += btn("data-dl-retry", it.id, "重试");
+        if (it.status === "queued" || (it.status === "downloading" && !it.cancel)) acts += btn("data-dl-cancel", it.id, "取消");
+        if (it.status === "done") acts += btn("data-dl-delete", it.id, "删除文件");
+        else if (it.status !== "downloading") acts += btn("data-dl-remove", it.id, "移除记录");
+        return '<div class="settings-row' + cls + '"><div class="settings-row-info">' +
+          '<span class="settings-row-title">' + UI.escape(it.track.title || it.id) + "</span>" +
+          '<span class="settings-row-desc">' + UI.escape(it.track.artist || "") +
+          (it.track.album ? " · " + UI.escape(it.track.album) : "") +
+          (it.track.quality ? " · " + UI.escape(it.track.quality) : "") +
+          (it.size ? " · " + App.formatBytes(it.size) : "") + " · " + label + progText + "</span>" + err +
+          '</div><div class="settings-actions">' + acts + "</div></div>";
+      }
+      var rowsHtml = Vue.computed(function () {
+        var p = progress.value;
+        var list = items.value;
+        if (!list.length) {
+          return '<div class="settings-row-desc">还没有下载记录。在线曲目点「入库（下载到本地）」或专辑页「下载整张」后，会出现在这里。</div>';
+        }
+        return list.map(function (it) { return rowHtml(it, p[it.id]); }).join("");
+      });
+
+      function onAction(e) {
+        var btnEl = e.target.closest ? e.target.closest("button") : null;
+        if (!btnEl) return;
+        if (btnEl.hasAttribute("data-dl-pause")) { dl.togglePause(); return; }
+        if (btnEl.hasAttribute("data-dl-retry-all")) { dl.retryFailed(); return; }
+        if (btnEl.hasAttribute("data-dl-export")) { dl.exportRecords(); return; }
+        if (btnEl.hasAttribute("data-dl-clear")) { dl.clearDone(); return; }
+        var id = btnEl.getAttribute("data-dl-retry");
+        if (id) { dl.retry(id); return; }
+        id = btnEl.getAttribute("data-dl-cancel");
+        if (id) { dl.cancel(id); return; }
+        id = btnEl.getAttribute("data-dl-delete");
+        if (id) { dl.deleteFile(id); return; }
+        id = btnEl.getAttribute("data-dl-remove");
+        if (id) { dl.remove(id); }
+      }
+
+      return {
+        counts: counts,
+        paused: paused,
+        items: items,
+        subtitle: subtitle,
+        rowsHtml: rowsHtml,
+        onAction: onAction
+      };
+    }
+  };
+
   var app = Vue.createApp({
-    components: { SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView },
+    components: { SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView, DownloadsView: DownloadsView },
     setup: function () { return { route: route }; },
     template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
       '<online-view v-if="route.name === \'online\' && !(route.params && route.params.kind && route.params.id)"></online-view>' +
       '<online-detail-view v-if="route.name === \'online\' && route.params && route.params.kind && route.params.id"' +
-      ' :key="route.params.kind + \'|\' + route.params.id" :kind="route.params.kind" :id="route.params.id"></online-detail-view>'
+      ' :key="route.params.kind + \'|\' + route.params.id" :kind="route.params.kind" :id="route.params.id"></online-detail-view>' +
+      '<downloads-view v-if="route.name === \'downloads\'"></downloads-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);

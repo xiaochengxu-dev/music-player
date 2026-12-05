@@ -128,6 +128,8 @@ check("数据层：在线浏览现场进 store",
 check("Vue 视图：在线浏览页模板", indexHtml.includes('id="tpl-online-view"') &&
   indexHtml.includes('data-testid="online-view-vue"'));
 check("Vue 视图：在线详情页模板", indexHtml.includes('id="tpl-online-detail"'));
+check("Vue 视图：下载页模板", indexHtml.includes('id="tpl-downloads-view"') &&
+  vueApp.includes("DownloadsView") && app.includes("dlProgressMap: function"));
 check("Vue 视图：在线接管（详情动作转调 XPlayerApp）", vueApp.includes("OnlineDetailView") &&
   app.includes("onlineFetchPage: fetchOnlineDetailPage") && app.includes("scopeDialog: collectionScopeDialog"));
 check("Vue 视图：在线浏览页接管（详情仍走命令式）", vueApp.includes("function ownsRoute(") &&
