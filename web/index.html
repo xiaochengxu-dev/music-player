@@ -539,6 +539,30 @@
     </div>
   </script>
 
+  <script type="text/x-template" id="tpl-now-view">
+    <div class="now-view" data-testid="now-view-vue" @click="onClick">
+      <div class="now-left">
+        <div class="now-cover-frame" v-html="coverHtml"></div>
+        <div class="now-meta">
+          <h1 class="now-title">{{ title }}</h1>
+          <div v-html="subHtml"></div>
+          <div class="now-actions">
+            <button type="button" class="btn btn-primary js-now-toggle" v-html="toggleHtml"></button>
+            <button type="button" class="btn js-now-enqueue" v-html="plusIcon + '加入队列'"></button>
+          </div>
+        </div>
+      </div>
+      <div class="now-right">
+        <div class="now-lyric-toolbar">
+          <button type="button" class="icon-btn icon-btn-sm js-overlay-toggle" title="桌面歌词 (L)" v-html="overlayIcon"></button>
+        </div>
+        <div class="lyric-viewport" id="lyric-viewport">
+          <div class="lyric-track" id="lyric-track" v-html="lyricHtml"></div>
+        </div>
+      </div>
+    </div>
+  </script>
+
   <script src="js/app.js"></script>
   <script src="js/store/bridge.js"></script>
   <script src="js/vue-app.js"></script>

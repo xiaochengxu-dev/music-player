@@ -22,7 +22,7 @@
   var hostImp = document.getElementById("view-host");
   if (!hostVue || !hostImp) return;
 
-  var OWNS = { songs: true, downloads: true };
+  var OWNS = { songs: true, downloads: true, now: true };
 
   /** 归属判定：songs；以及全部在线路由（浏览 + 详情，详情仍保留命令式兜底给 ?store=off）。 */
   function ownsRoute(r) {
@@ -732,14 +732,96 @@
     }
   };
 
+  /** 现在播放（Phase 4 第四块）：封面/信息/操作 + 歌词。20Hz 进度不进 store（§6.6），
+   * 组件内 50ms ticker 调 XPlayerApp.lyricTickNow() 就地刷歌词（与命令式共用同一份 DOM 更新逻辑）。 */
+  var NowView = {
+    name: "NowView",
+    template: "#tpl-now-view",
+    setup: function () {
+      var st = S.stores.player;
+      var ticker = null;
+      var track = Vue.computed(function () { return st.currentTrack; });
+      var lyric = Vue.computed(function () { return App.lyricOf(track.value); });
+      var isPlaying = Vue.computed(function () { return st.isPlaying; });
+      var title = Vue.computed(function () { return track.value ? track.value.title : "未在播放"; });
+      var coverHtml = Vue.computed(function () {
+        var t = track.value;
+        return t
+          ? UI.cover({ key: t.coverId || t.album, label: t.album, hasArt: !!t.coverId, url: t.coverUrl || "" })
+          : UI.cover({ key: "empty", label: "♪" });
+      });
+      var subHtml = Vue.computed(function () {
+        var t = track.value;
+        if (!t) return '<span class="now-sub">从曲库挑一首歌开始吧</span>';
+        return '<span class="now-sub">' + UI.escape(t.artist) +
+          "<span>·</span>" +
+          '<a class="tr-link js-album-link" data-album="' + UI.escape(t.albumId) + '">' + UI.escape(t.album) + "</a>" +
+          "<span>·</span><span>" + UI.escape(t.format || "") + "</span></span>" + App.sourceBadgeHtml(t);
+      });
+      var toggleHtml = Vue.computed(function () {
+        return UI.icon(isPlaying.value ? "pause" : "play", 16) + (isPlaying.value ? "暂停" : "播放");
+      });
+      var lyricHtml = Vue.computed(function () {
+        var ly = lyric.value;
+        if (!ly) return '<div class="lyric-placeholder">' + UI.icon("lyrics", 36) + "<p>暂无歌曲</p></div>";
+        if (!ly.lines || !ly.lines.length) {
+          return '<div class="lyric-placeholder">' + UI.icon("music", 36) + "<p>纯音乐，请欣赏</p></div>";
+        }
+        return ly.lines.map(function (line, i) {
+          var inner;
+          if (ly.hasWordLevel && line.words && line.words.length) {
+            inner = line.words.map(function (w) {
+              return '<span class="lrc-word" data-wt="' + w.t + '" data-wd="' + w.d + '" style="--wp:0%">' +
+                UI.escape(w.w) + "</span>";
+            }).join("");
+          } else {
+            inner = '<span class="lrc-line-sweep" style="--lp:0%">' + UI.escape(line.text) + "</span>";
+          }
+          return '<div class="lyric-line" data-index="' + i + '" data-t="' + line.t + '">' + inner +
+            (line.tr ? '<span class="lyric-tr">' + UI.escape(line.tr) + "</span>" : "") + "</div>";
+        }).join("");
+      });
+      function onClick(e) {
+        var line = e.target.closest ? e.target.closest(".lyric-line") : null;
+        if (line && line.dataset.t != null) { st.seek(Number(line.dataset.t)); return; }
+        if (e.target.closest(".js-now-toggle")) { st.toggle(); return; }
+        if (e.target.closest(".js-now-enqueue")) {
+          if (st.trackId) {
+            st.appendQueue([st.trackId]);
+            App.notify("已加入队列", { type: "success" });
+          }
+          return;
+        }
+        if (e.target.closest(".js-overlay-toggle")) { App.toggleMiniOverlay(); }
+      }
+      function tick() { App.lyricTickNow(); }
+      Vue.onMounted(function () { ticker = setInterval(tick, 50); Vue.nextTick(tick); });
+      Vue.onUnmounted(function () { if (ticker) clearInterval(ticker); });
+      return {
+        title: title,
+        coverHtml: coverHtml,
+        subHtml: subHtml,
+        toggleHtml: toggleHtml,
+        lyricHtml: lyricHtml,
+        plusIcon: UI.icon("plus", 16),
+        overlayIcon: UI.icon("lyrics", 16),
+        onClick: onClick
+      };
+    }
+  };
+
   var app = Vue.createApp({
-    components: { SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView, DownloadsView: DownloadsView },
+    components: {
+      SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
+      DownloadsView: DownloadsView, NowView: NowView
+    },
     setup: function () { return { route: route }; },
     template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
       '<online-view v-if="route.name === \'online\' && !(route.params && route.params.kind && route.params.id)"></online-view>' +
       '<online-detail-view v-if="route.name === \'online\' && route.params && route.params.kind && route.params.id"' +
       ' :key="route.params.kind + \'|\' + route.params.id" :kind="route.params.kind" :id="route.params.id"></online-detail-view>' +
-      '<downloads-view v-if="route.name === \'downloads\'"></downloads-view>'
+      '<downloads-view v-if="route.name === \'downloads\'"></downloads-view>' +
+      '<now-view v-if="route.name === \'now\'"></now-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);

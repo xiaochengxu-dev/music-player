@@ -7084,6 +7084,15 @@
       });
       return map;
     },
+    /* Phase 4：现在播放页迁 Vue 后复用（20Hz 进度仍走原子快照 + 组件内 ticker） */
+    lyricOf: lyricOf,
+    sourceBadgeHtml: sourceBadgeHtml,
+    toggleMiniOverlay: toggleMiniOverlay,
+    lyricTickNow: function () {
+      var st = player.getState();
+      var track = st.trackId ? repo.getTrack(st.trackId) : null;
+      updateLyricPaneProgress(lyricOf(track), st);
+    },
     loadOnlineTab: function (tab) {
       var S = window.XPlayerSources;
       if (!S) return Promise.resolve([]);
@@ -7735,7 +7744,8 @@
       // Vue 接管后也要维护顶栏标题（以前 songs 在 Vue 下标题会停在上一个视图）
       var vueTitle = app.route.name === "online"
         ? (app.route.params && app.route.params.kind === "playlist" ? "在线歌单" : "在线")
-        : app.route.name === "downloads" ? "下载管理" : "全部歌曲";
+        : app.route.name === "downloads" ? "下载管理"
+          : app.route.name === "now" ? "现在播放" : "全部歌曲";
       setTopbarTitle(vueTitle);
       renderSidebar();
       updateTopbarActiveNav();
@@ -7783,7 +7793,8 @@
     if (isMiniView()) return;
     renderPlaybar();
     if (app.miniOverlayOpen) renderMiniOverlay();
-    if (app.route.name === "now") {
+    if (app.route.name === "now" &&
+        !(window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns && window.__XPLAYER_VUE__.owns(app.route))) {
       var st = player.getState();
       var track = st.trackId ? repo.getTrack(st.trackId) : null;
       var lyric = lyricOf(track);
@@ -7796,7 +7807,8 @@
 
   player.on("track", function () {
     if (isMiniView()) return;
-    if (app.route.name === "now") renderNowView();
+    if (app.route.name === "now" &&
+        !(window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns && window.__XPLAYER_VUE__.owns(app.route))) renderNowView();
     renderPlaybar();
   });
 
