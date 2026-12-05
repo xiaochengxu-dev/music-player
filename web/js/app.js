@@ -931,7 +931,8 @@
             var fid = f.source + ":" + f.rawId;
             var href = "#/online?kind=" + encodeURIComponent(f.kind) + "&id=" + encodeURIComponent(fid);
             var active = r.name === "online" && r.params.id === fid;
-            return '<a href="' + href + '" class="nav-item' + (active ? " is-active" : "") + '" data-testid="follow-nav">' +
+            return '<a href="' + href + '" class="nav-item' + (active ? " is-active" : "") + '" data-testid="follow-nav"' +
+              ' title="来源：' + escapeHtml(sourceNameOf(f.source)) + '">' +
               '<span class="nav-icon">' + svgIcon("heart", 18) + "</span>" +
               '<span class="nav-label">' + escapeHtml(f.name || f.source) + "</span>" +
               (f.trackCount ? '<span class="nav-count">' + formatCount(f.trackCount) + "</span>" : "") +
@@ -4191,7 +4192,9 @@
         return;
       }
       if (e.target.closest("[data-online-detail-download]")) {
-        downloadOnlineTracks(state.tracks, currentTitle());
+        withScope("下载整张", function (list) {
+          downloadOnlineTracks(list, currentTitle());
+        });
         return;
       }
       if (e.target.closest("[data-online-detail-save]")) {
