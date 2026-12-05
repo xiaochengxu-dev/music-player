@@ -22,7 +22,7 @@
   var hostImp = document.getElementById("view-host");
   if (!hostVue || !hostImp) return;
 
-  var OWNS = { songs: true, downloads: true, now: true, search: true, settings: true };
+  var OWNS = { songs: true, downloads: true, now: true, search: true, settings: true, albums: true, artists: true, playlists: true };
 
   /** 归属判定：songs；以及全部在线路由（浏览 + 详情，详情仍保留命令式兜底给 ?store=off）。 */
   function ownsRoute(r) {
@@ -892,10 +892,31 @@
     }
   };
 
+  /** 曲库列表页（Phase 4 第七块）：专辑/艺术家/歌单三个列表；HTML 与卡片绑定复用
+   * gridPageOf/bindGridPage（命令式兜底同一份）。 */
+  var GridView = {
+    name: "GridView",
+    template: "#tpl-grid-view",
+    props: { kind: { type: String, default: "albums" } },
+    setup: function (props) {
+      var lib = S.stores && S.stores.library;
+      var root = Vue.ref(null);
+      var html = Vue.computed(function () {
+        if (lib) lib.version;
+        return App.gridPage(props.kind);
+      });
+      function bind() { if (root.value) App.bindGridPage(root.value, props.kind); }
+      Vue.onMounted(bind);
+      Vue.onUpdated(bind);
+      return { root: root, html: html };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
-      DownloadsView: DownloadsView, NowView: NowView, SearchView: SearchView, SettingsView: SettingsView
+      DownloadsView: DownloadsView, NowView: NowView, SearchView: SearchView, SettingsView: SettingsView,
+      GridView: GridView
     },
     setup: function () { return { route: route }; },
     template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
@@ -905,7 +926,10 @@
       '<downloads-view v-if="route.name === \'downloads\'"></downloads-view>' +
       '<now-view v-if="route.name === \'now\'"></now-view>' +
       '<search-view v-if="route.name === \'search\'" :key="(route.params.q || \'\') + \'|\' + (route.params.type || \'\')"></search-view>' +
-      '<settings-view v-if="route.name === \'settings\'"></settings-view>'
+      '<settings-view v-if="route.name === \'settings\'"></settings-view>' +
+      '<grid-view v-if="route.name === \'albums\'" kind="albums"></grid-view>' +
+      '<grid-view v-if="route.name === \'artists\'" kind="artists"></grid-view>' +
+      '<grid-view v-if="route.name === \'playlists\'" kind="playlists"></grid-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);

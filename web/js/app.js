@@ -1317,18 +1317,57 @@
   }
 
   /* ---------- P2 Albums ---------- */
-  function renderAlbumsView() {
-    setTopbarTitle("专辑");
+  function albumsPageHtml() {
     var albums = repo.getAlbums();
-    var html = '<div class="page-scroll"><div class="page-header"><div>' +
+    return '<div class="page-header"><div>' +
       '<h1 class="page-title">专辑</h1>' +
       '<p class="page-subtitle">' + formatCount(albums.length) + " 张专辑</p>" +
       "</div></div>" +
-      '<div class="album-grid">' +
-      albums.map(albumCardHtml).join("") +
-      "</div></div>";
-    mount(html);
-    bindAlbumGrid($(".album-grid"));
+      '<div class="album-grid">' + albums.map(albumCardHtml).join("") + "</div>";
+  }
+
+  function artistsPageHtml() {
+    var artists = repo.getArtists();
+    return '<div class="page-header"><div>' +
+      '<h1 class="page-title">艺术家</h1>' +
+      '<p class="page-subtitle">' + formatCount(artists.length) + " 位艺术家</p></div></div>" +
+      '<div class="artist-grid">' + artists.map(artistCardHtml).join("") + "</div>";
+  }
+
+  function playlistsPageHtml() {
+    var playlists = repo.getPlaylists();
+    return '<div class="page-header"><div>' +
+      '<h1 class="page-title">歌单</h1>' +
+      '<p class="page-subtitle">' + formatCount(playlists.length) + " 个歌单</p>" +
+      "</div>" +
+      '<button type="button" class="btn btn-primary" id="btn-playlist-new">' + svgIcon("plus", 16) + "新建歌单</button>" +
+      "</div>" +
+      '<div class="album-grid">' + playlists.map(playlistCardHtml).join("") + "</div>";
+  }
+
+  /** 列表页内容（不含外层 .page-scroll）：Vue 与命令式共用。 */
+  function gridPageOf(kind) {
+    if (kind === "artists") return artistsPageHtml();
+    if (kind === "playlists") return playlistsPageHtml();
+    return albumsPageHtml();
+  }
+
+  function bindGridPage(root, kind) {
+    if (!root) return;
+    if (kind === "artists") { bindArtistGrid(root.querySelector(".artist-grid")); return; }
+    if (kind === "playlists") {
+      var btn = root.querySelector("#btn-playlist-new");
+      if (btn) btn.addEventListener("click", function () { promptCreatePlaylist(null); });
+      bindPlaylistGrid(root.querySelector(".album-grid"));
+      return;
+    }
+    bindAlbumGrid(root.querySelector(".album-grid"));
+  }
+
+  function renderAlbumsView() {
+    setTopbarTitle("专辑");
+    mount('<div class="page-scroll">' + albumsPageHtml() + "</div>");
+    bindGridPage(viewHost, "albums");
   }
 
   function albumCardHtml(album, opts) {
@@ -1471,16 +1510,8 @@
   /* ---------- P4 Artists ---------- */
   function renderArtistsView() {
     setTopbarTitle("艺术家");
-    var artists = repo.getArtists();
-    mount(
-      '<div class="page-scroll"><div class="page-header"><div>' +
-      '<h1 class="page-title">艺术家</h1>' +
-      '<p class="page-subtitle">' + formatCount(artists.length) + " 位艺术家</p></div></div>" +
-      '<div class="artist-grid">' +
-      artists.map(artistCardHtml).join("") +
-      "</div></div>"
-    );
-    bindArtistGrid($(".artist-grid"));
+    mount('<div class="page-scroll">' + artistsPageHtml() + "</div>");
+    bindGridPage(viewHost, "artists");
   }
 
   function artistCardHtml(artist, opts) {
@@ -1560,20 +1591,8 @@
   /* ---------- P5 Playlists ---------- */
   function renderPlaylistsView() {
     setTopbarTitle("歌单");
-    var playlists = repo.getPlaylists();
-    mount(
-      '<div class="page-scroll"><div class="page-header"><div>' +
-      '<h1 class="page-title">歌单</h1>' +
-      '<p class="page-subtitle">' + formatCount(playlists.length) + " 个歌单</p>" +
-      "</div>" +
-      '<button type="button" class="btn btn-primary" id="btn-playlist-new">' + svgIcon("plus", 16) + "新建歌单</button>" +
-      "</div>" +
-      '<div class="album-grid">' +
-      playlists.map(playlistCardHtml).join("") +
-      "</div></div>"
-    );
-    $("#btn-playlist-new").addEventListener("click", function () { promptCreatePlaylist(null); });
-    bindPlaylistGrid($(".album-grid"));
+    mount('<div class="page-scroll">' + playlistsPageHtml() + "</div>");
+    bindGridPage(viewHost, "playlists");
   }
 
   function playlistCardHtml(pl, opts) {
@@ -7133,6 +7152,9 @@
       });
       return map;
     },
+    /* Phase 4：列表页迁 Vue 后复用（HTML 生成 + 卡片绑定共用） */
+    gridPage: gridPageOf,
+    bindGridPage: bindGridPage,
     /* Phase 4：设置页迁 Vue 后复用（HTML 生成 + 交互绑定共用） */
     settingsPage: settingsPageHtml,
     bindSettingsDom: bindSettingsDom,
@@ -7805,7 +7827,10 @@
         : app.route.name === "downloads" ? "下载管理"
           : app.route.name === "now" ? "现在播放"
             : app.route.name === "search" ? "搜索"
-              : app.route.name === "settings" ? "设置" : "全部歌曲";
+              : app.route.name === "settings" ? "设置"
+                : app.route.name === "albums" ? "专辑"
+                  : app.route.name === "artists" ? "艺术家"
+                    : app.route.name === "playlists" ? "歌单" : "全部歌曲";
       setTopbarTitle(vueTitle);
       renderSidebar();
       updateTopbarActiveNav();

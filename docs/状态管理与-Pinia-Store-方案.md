@@ -582,12 +582,13 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 | **5** 迷你视图 | mini.js 重写为组件，删 `view` 副本 + `applyState`；`xplayer.mini.prefs` 缩为 `{mode,pin,viz}` | `useLyricStore` + 组件 | 单 `<audio>`、切视图不断播；mini 与主窗状态一致 | mini 出现第二份 player 状态 |
 | **6** 收尾 | 删旧 CustomEvent / 旧渲染器；可选引入 Vite 仅做打包 | — | 门禁恢复单轨 | — |
 
-**Phase 4 进展（2026-12-05）**：`#/online`（浏览页 + 详情页）、`#/downloads`、`#/now`、`#/search`、`#/settings`
-已迁 Vue（`OnlineView` / `OnlineDetailView` / `DownloadsView` / `NowView` / `SearchView` / `SettingsView`）；
-命令式页面保留为 `?store=off` 兜底。浏览页现场（`tab` / `browseCache`）收进 `useOnlineStore`；下载进度与
-播放进度仍按 §6.6 不进 store；搜索/设置页的 HTML 生成与绑定由 `searchPageOf`/`bindSearchDom`、
-`settingsPageHtml`/`bindSettingsDom` 共用，动作重渲染分别走 `xplayer:search-rerender` /
-`xplayer:settings-rerender`。**Phase 4 视图迁移完成**（albums / artists / playlists / sources / welcome 不在本轮范围）。
+**Phase 4 进展（2026-12-05）**：`#/online`（浏览页 + 详情页）、`#/downloads`、`#/now`、`#/search`、`#/settings`、
+`#/albums` / `#/artists` / `#/playlists` 已迁 Vue（`OnlineView` / `OnlineDetailView` / `DownloadsView` / `NowView` /
+`SearchView` / `SettingsView` / `GridView`）；命令式页面保留为 `?store=off` 兜底。浏览页现场（`tab` /
+`browseCache`）收进 `useOnlineStore`；下载进度与播放进度仍按 §6.6 不进 store；搜索/设置页的 HTML 生成与绑定由
+`searchPageOf`/`bindSearchDom`、`settingsPageHtml`/`bindSettingsDom` 共用，动作重渲染分别走
+`xplayer:search-rerender` / `xplayer:settings-rerender`；列表页由 `gridPageOf`/`bindGridPage` 共用。
+**仍命令式**：album/artist/playlist 详情、sources、welcome、迷你视图。
 
 **Phase 1a 落地证据（2026-12-02）**
 
@@ -794,24 +795,24 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `viewHost` | 1167 | L4 | Vue 挂载点（Phase 3） |
 | `currentVirtualList` | 1168 | L4 | 虚拟列表实例 |
 | `DL_KEY` / `DL_PAUSE_KEY` / `dlState` | 2023-2025 | L2 | → `useDownloadsStore` |
-| `dlBatches` | 2389 | L0 | 含回调 → `markRaw` Map |
-| `dlNotifyTimer` | 2462 | L4 | 400ms 节流定时器 |
+| `dlBatches` | 2408 | L0 | 含回调 → `markRaw` Map |
+| `dlNotifyTimer` | 2481 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 4819 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4913 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4933 | 常量 | |
-| `PLUGIN_STATUS` | 5179 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4838 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4932 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 4952 | 常量 | |
+| `PLUGIN_STATUS` | 5198 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 7011 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 7341 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 7030 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 7363 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 8050 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 5256 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 5536 | L4 | 同上：自动启动去重集合 |
-| `svcList` | 5257 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `mainSizeTimer` | 8075 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 5275 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 5555 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 5276 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
-| `PKG_CATALOG_URL` | 6094 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7782 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `PKG_CATALOG_URL` | 6113 | 常量 | 插件目录地址（验签后使用） |
+| `viewScroll` | 7804 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 
@@ -987,6 +988,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `NowView` | 737 | L4 | 现在播放组件（Phase 4 第四块：封面/信息/操作 + 歌词；20Hz 进度组件内 50ms ticker 调 `XPlayerApp.lyricTickNow()`） |
 | `SearchView` | 815 | L4 | 搜索页组件（Phase 4 第五块：Vue 接管路由/DOM/滚动；结果 HTML 与交互复用 `searchPageOf/bindSearchDom`，含虚拟列表与在线分组） |
 | `SettingsView` | 864 | L4 | 设置页组件（Phase 4 第六块：Vue 接管路由/DOM/滚动；HTML 与交互复用 `settingsPageHtml/bindSettingsDom`，动作重渲染走 `xplayer:settings-rerender`） |
+| `GridView` | 897 | L4 | 曲库列表页组件（Phase 4 第七块：专辑/艺术家/歌单三个列表；HTML 与卡片绑定复用 `gridPageOf`/`bindGridPage`） |
 | app / show / hide | 190-205 | L4 | 挂载与显示切换；`__XPLAYER_VUE__` 供 app.js 反向调用 |
 
 ---

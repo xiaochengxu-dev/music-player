@@ -136,6 +136,8 @@ check("Vue 视图：搜索页模板", indexHtml.includes('id="tpl-search-view"')
   vueApp.includes("SearchView") && app.includes("searchPage: searchPageOf"));
 check("Vue 视图：设置页模板", indexHtml.includes('id="tpl-settings-view"') &&
   vueApp.includes("SettingsView") && app.includes("settingsPage: settingsPageHtml"));
+check("Vue 视图：列表页模板", indexHtml.includes('id="tpl-grid-view"') &&
+  vueApp.includes("GridView") && app.includes("gridPage: gridPageOf"));
 check("Vue 视图：在线接管（详情动作转调 XPlayerApp）", vueApp.includes("OnlineDetailView") &&
   app.includes("onlineFetchPage: fetchOnlineDetailPage") && app.includes("scopeDialog: collectionScopeDialog"));
 check("Vue 视图：在线浏览页接管（详情仍走命令式）", vueApp.includes("function ownsRoute(") &&
