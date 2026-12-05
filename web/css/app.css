@@ -524,6 +524,12 @@ a {
   border-color: var(--accent-active);
 }
 
+/* 关注态：同一颗按钮在「关注 / 已关注」之间切换，靠 data 属性区分，不另开一套按钮 */
+.btn[data-followed="1"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 .btn-ghost {
   background: transparent;
   border-color: transparent;

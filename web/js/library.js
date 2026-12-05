@@ -605,6 +605,7 @@
    */
   var SAVED_KEY = "xplayer.library.savedTracks.v1";
   var PLAYLISTS_KEY = "xplayer.library.playlists.v1";
+  var FOLLOWS_KEY = "xplayer.library.follows.v1";
   var META_KEY = "xplayer.library.meta.v1";
   var DATA_FILE = "library.json";
   var DATA_BAK = "library.json.bak";
@@ -612,6 +613,7 @@
   var savedTracks = [];
   var extraById = Object.create(null);
   var playlists = [];
+  var follows = [];
 
   var storageState = {
     backend: "localStorage",            // "file" | "localStorage"
@@ -634,6 +636,7 @@
       errorKind: storageState.errorKind,
       schema: dataSchema,
       playlists: playlists.length,
+      follows: follows.length,
       savedTracks: savedTracks.length
     };
   }
@@ -711,6 +714,40 @@
     });
   }
 
+  /* 关注 = 一条"在线实体引用"（艺术家 / 专辑 / 歌单），不复制曲目：
+   *   { id, kind: "artist"|"album"|"playlist", source, rawId, name, trackCount, addedAt }
+   * 打开时仍走在线详情页，按需分页；所以它不需要进曲库索引，也不占 localStorage 配额。 */
+  function followKind(kind) {
+    if (kind === "artists") return "artist";
+    if (kind === "albums") return "album";
+    if (kind === "playlists") return "playlist";
+    return kind === "artist" || kind === "album" || kind === "playlist" ? kind : "";
+  }
+
+  function sanitizeFollows(list) {
+    if (!Array.isArray(list)) return [];
+    var seen = Object.create(null);
+    var out = [];
+    list.forEach(function (f) {
+      if (!f || !f.source) return;
+      var kind = followKind(f.kind);
+      if (!kind) return;
+      var id = String(f.id || (kind + ":" + f.source + ":" + (f.rawId || "")));
+      if (seen[id]) return;
+      seen[id] = true;
+      out.push({
+        id: id,
+        kind: kind,
+        source: String(f.source),
+        rawId: String(f.rawId || ""),
+        name: String(f.name || ""),
+        trackCount: Number(f.trackCount) || 0,
+        addedAt: Number(f.addedAt) || Date.now()
+      });
+    });
+    return out;
+  }
+
   function makePayload(at) {
     return {
       app: "xplayer",
@@ -718,13 +755,15 @@
       schema: dataSchema,
       updatedAt: at || Date.now(),
       savedTracks: savedTracks,
-      playlists: playlists
+      playlists: playlists,
+      follows: follows
     };
   }
 
   function adoptPayload(payload) {
     savedTracks = sanitizeSaved(payload && payload.savedTracks);
     playlists = sanitizePlaylists(payload && payload.playlists);
+    follows = sanitizeFollows(payload && payload.follows);
   }
 
   /** 本地已有的时间戳：meta 优先，老版本没有 meta 就按 0（= 文件更新会赢）。 */
@@ -736,6 +775,7 @@
   function loadPersisted() {
     savedTracks = sanitizeSaved(readJSON(SAVED_KEY, []));
     playlists = sanitizePlaylists(readJSON(PLAYLISTS_KEY, []));
+    follows = sanitizeFollows(readJSON(FOLLOWS_KEY, []));
     dataSchema = readSchema();
     storageState.lastSavedAt = localUpdatedAt();   // 重启后设置页仍能显示「上次保存」
   }
@@ -751,17 +791,18 @@
     var payload = makePayload();
     var okSaved = writeJSON(SAVED_KEY, payload.savedTracks);
     var okLists = writeJSON(PLAYLISTS_KEY, payload.playlists);
+    var okFollows = writeJSON(FOLLOWS_KEY, payload.follows);
     var okMeta = writeJSON(META_KEY, { schema: dataSchema, updatedAt: payload.updatedAt });
     storageState.lastSavedAt = payload.updatedAt;
     storageState.backend = storageState.file ? "file" : "localStorage";
-    if (!okSaved || !okLists || !okMeta) {
-      noteStorageError("浏览器存储空间不足，歌单只存在于本次会话；请先「导出」备份。", "local");
+    if (!okSaved || !okLists || !okFollows || !okMeta) {
+      noteStorageError("浏览器存储空间不足，歌单/关注只存在于本次会话；请先「导出」备份。", "local");
     } else if (storageState.errorKind === "local") {
       noteStorageError("");   // 只有 local 自己的错能被下一行成功写清掉；文件损坏的提示留给文件写恢复
     }
     scheduleFileWrite(payload);
     emitStorage();
-    return okSaved && okLists && okMeta;
+    return okSaved && okLists && okFollows && okMeta;
   }
 
   function persistSaved() { persist(); }
@@ -893,6 +934,7 @@
           rebuildIndexes();
           writeJSON(SAVED_KEY, savedTracks);
           writeJSON(PLAYLISTS_KEY, playlists);
+          writeJSON(FOLLOWS_KEY, follows);
           writeJSON(META_KEY, { schema: Number(payload.schema) || 1, updatedAt: at });
           storageState.backend = "file";
           storageState.file = true;
@@ -1040,11 +1082,18 @@
       p.trackIds.forEach(function (id) { if (!have[id]) newItems += 1; });
     });
 
+    var fls = sanitizeFollows(payload.follows);
+    var haveFollows = Object.create(null);
+    follows.forEach(function (f) { haveFollows[f.id] = 1; });
+    var newFollows = fls.filter(function (f) { return !haveFollows[f.id]; }).length;
+
     return {
       playlists: pls.length,
       savedTracks: saved.length,
+      follows: fls.length,
       newPlaylists: newPlaylists,
       newSavedTracks: newSavedTracks,
+      newFollows: newFollows,
       newItems: newItems,
       exportedAt: payload.exportedAt || (payload.updatedAt ? new Date(Number(payload.updatedAt)).toISOString() : "")
     };
@@ -1093,10 +1142,20 @@
       if (added) target.updatedAt = Date.now();
     });
 
+    var fls = sanitizeFollows(payload.follows);
+    var knownFollows = Object.create(null);
+    follows.forEach(function (f) { knownFollows[f.id] = 1; });
+    fls.forEach(function (f) {
+      if (knownFollows[f.id]) return;
+      knownFollows[f.id] = 1;
+      follows.push(f);
+    });
+
     persist();
     rebuildIndexes();
     emitChange("saved");
     emitChange("playlists");
+    emitChange("follows");
     return preview;
   }
 
@@ -1265,6 +1324,28 @@
     emitChange("playlists");
     return true;
   };
+  /** 批量加入歌单：大歌单（947 首）一次落盘/广播，不再 N 次全量写。 */
+  repo.addTracksToPlaylist = function (plId, ids) {
+    var list = (ids || []).filter(function (id) { return !!id; });
+    if (!ownRepo()) {
+      var n0 = 0;
+      list.forEach(function (id) { if (original.addTrackToPlaylist(plId, id)) n0 += 1; });
+      return n0;
+    }
+    var pl = findPlaylist(plId);
+    if (!pl) return 0;
+    var have = Object.create(null);
+    pl.trackIds.forEach(function (id) { have[id] = 1; });
+    var added = 0;
+    list.forEach(function (id) {
+      if (have[id] || !repo.getTrack(id)) return;
+      have[id] = 1;
+      pl.trackIds.push(id);
+      added += 1;
+    });
+    if (added) { touchPlaylist(pl); emitChange("playlists"); }
+    return added;
+  };
   repo.removeTrackFromPlaylist = function (plId, index) {
     if (!ownRepo()) return original.removeTrackFromPlaylist(plId, index);
     var pl = findPlaylist(plId);
@@ -1295,6 +1376,73 @@
     emitChange("playlists");
     return true;
   };
+
+  /* ---------------- 关注：在线实体的引用（不复制曲目） ----------------
+   * 与歌单的区别：关注只存 source + rawId，打开时仍走在线详情页按需分页，
+   * 所以它不是"曲库数据"，也不参与专辑/艺术家索引。 */
+  function findFollow(kind, source, rawId) {
+    var k = followKind(kind);
+    var id = k + ":" + String(source || "") + ":" + String(rawId || "");
+    return follows.find(function (f) { return f.id === id; }) || null;
+  }
+
+  function listFollows() {
+    return follows.map(function (f) { return Object.assign({}, f); });
+  }
+
+  function isFollowed(kind, source, rawId) {
+    return !!findFollow(kind, source, rawId);
+  }
+
+  /** 关注 / 更新关注。返回 true=新增，false=已存在（只刷新名字与数量）。 */
+  function follow(item) {
+    var o = item || {};
+    var kind = followKind(o.kind);
+    var source = String(o.source || "");
+    var rawId = String(o.rawId || "");
+    if (!kind || !source || !rawId) return false;
+    var existing = findFollow(kind, source, rawId);
+    if (existing) {
+      var changed = false;
+      if (o.name && o.name !== existing.name) { existing.name = String(o.name); changed = true; }
+      if (o.trackCount != null && Number(o.trackCount) !== existing.trackCount) {
+        existing.trackCount = Number(o.trackCount) || 0;
+        changed = true;
+      }
+      if (changed) { persist(); emitChange("follows"); }
+      return false;
+    }
+    follows.push({
+      id: kind + ":" + source + ":" + rawId,
+      kind: kind,
+      source: source,
+      rawId: rawId,
+      name: String(o.name || rawId),
+      trackCount: Number(o.trackCount) || 0,
+      addedAt: Date.now()
+    });
+    persist();
+    emitChange("follows");
+    return true;
+  }
+
+  function unfollow(kind, source, rawId) {
+    var f = findFollow(kind, source, rawId);
+    if (!f) return false;
+    follows = follows.filter(function (x) { return x.id !== f.id; });
+    persist();
+    emitChange("follows");
+    return true;
+  }
+
+  function toggleFollow(item) {
+    var o = item || {};
+    if (isFollowed(o.kind, o.source, o.rawId)) {
+      return unfollow(o.kind, o.source, o.rawId) ? "off" : "";
+    }
+    follow(o);
+    return isFollowed(o.kind, o.source, o.rawId) ? "on" : "";
+  }
 
   /* ---------------- 我的曲库：入库 / 移出 ---------------- */
 
@@ -1375,6 +1523,27 @@
     return true;
   }
 
+  /** 批量入库（「收藏前 100 / 全部」用）：落盘、重建索引、广播各一次。
+   *  逐首 saveTrack 会对整个库做 N 次全量序列化 + N 次 store 刷新，大歌单会卡住主线程。 */
+  function saveTracks(list) {
+    if (!ownRepo()) return 0;
+    var seen = Object.create(null);
+    var added = 0;
+    (list || []).forEach(function (track) {
+      var tr = normalizeSaved(track);
+      if (!tr || lib.byId[tr.id] || seen[tr.id]) return;
+      seen[tr.id] = 1;
+      if (extraById[tr.id]) delete extraById[tr.id];
+      savedTracks.push(tr);
+      added += 1;
+    });
+    if (!added) return 0;
+    persistSaved();
+    rebuildIndexes();
+    emitChange("saved");
+    return added;
+  }
+
   /** 补写「已下载到本地」状态（元数据先入库、下载随后完成的场景）。 */
   function markSavedOffline(id, info) {
     if (!ownRepo() || !id) return false;
@@ -1433,9 +1602,15 @@
     clear: clear,
     addTracks: addTracks,
     saveTrack: saveTrack,
+    saveTracks: saveTracks,
     markSavedOffline: markSavedOffline,
     removeSavedTrack: removeSavedTrack,
     isSaved: isSaved,
+    listFollows: listFollows,
+    isFollowed: isFollowed,
+    follow: follow,
+    unfollow: unfollow,
+    toggleFollow: toggleFollow,
     savedTracks: function () { return savedTracks.map(function (tr) { return Object.assign({}, tr); }); },
     savedCount: function () { return savedTracks.length; },
     state: lib,

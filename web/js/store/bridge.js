@@ -31,13 +31,10 @@
     var params = {};
     if (segs[0]) params.name = segs[0];
     if (segs[1]) params.id = segs[1];
-    queryPart.split("&").forEach(function (kv) {
-      if (!kv) return;
-      var p = kv.split("=");
-      var k = decodeURIComponent(p[0]);
-      var v = decodeURIComponent(p[1] || "");
-      if (k === "q" || k === "type" || k === "kind" || k === "query") params[k] = v;
-    });
+    /* 查询串**整段原样**带回：在线详情把 id 放在 ?kind=…&id=… 里（见 openOnlineDetail）。
+     * 旧实现只挑 q/type/kind/query 白名单，id 会被丢掉——收藏/保存触发库变更 → 本文件重渲染
+     * → navigate() 重建出一个没有 id 的 #/online?kind=…，详情页直接掉回列表页。 */
+    if (queryPart) params.query = queryPart;
     return params;
   }
 
@@ -50,11 +47,16 @@
   function rerender() {
     // 迷你视图下的完整界面是隐藏的，没必要重绘（与旧 hashchange 分支一致）
     if (isMiniView()) return;
+    /* addTracks（播放前把在线曲目临时挂给播放器）只发 "tracks"：它不改任何列表视图
+     * （repo.getTracks 不含临时轨道），重挂一次只会把搜索页的滚动/焦点/展开态清掉。
+     * 其它域（saved / playlists / library）才需要整页同步。 */
+    if (store.lastDomain === "tracks") return;
     var route = currentRoute();
     var name = route.name || "songs";
     delete route.name;
     try {
-      App.go(name, route);
+      // replaceState：同路由重渲染不该在 app.js 的自建返回栈里再压一条（回退会退到"自己"）
+      App.go(name, route, { replaceState: true });
     } catch (e) {
       if (global.console) global.console.warn("[store] 视图重渲染失败", e);
     }
