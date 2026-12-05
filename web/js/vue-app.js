@@ -22,7 +22,10 @@
   var hostImp = document.getElementById("view-host");
   if (!hostVue || !hostImp) return;
 
-  var OWNS = { songs: true, downloads: true, now: true, search: true, settings: true, albums: true, artists: true, playlists: true };
+  var OWNS = {
+    songs: true, downloads: true, now: true, search: true, settings: true,
+    albums: true, artists: true, playlists: true, album: true, artist: true
+  };
 
   /** 归属判定：songs；以及全部在线路由（浏览 + 详情，详情仍保留命令式兜底给 ?store=off）。 */
   function ownsRoute(r) {
@@ -912,11 +915,57 @@
     }
   };
 
+  /** 专辑/艺术家详情（Phase 4 第八块）：HTML 用 detailPage(kind,id)，列表与动作复用
+   * bindDetailList + XPlayerApp 的动作；根节点只绑一次委托，页面数据挂在根上。 */
+  var DetailView = {
+    name: "DetailView",
+    template: "#tpl-detail-view",
+    props: { kind: { type: String, default: "album" } },
+    setup: function (props) {
+      var lib = S.stores && S.stores.library;
+      var root = Vue.ref(null);
+      var page = Vue.computed(function () {
+        if (lib) lib.version;
+        return App.detailPage(props.kind, (route.params && route.params.id) || "");
+      });
+      var html = Vue.computed(function () { return page.value.html; });
+      function bind() {
+        if (!root.value) return;
+        root.value.__xDetailPage = page.value;
+        if (page.value.title) App.setTitle(page.value.title);
+        App.bindDetailList(root.value, props.kind, page.value);
+        if (root.value.__xDetailBound) return;
+        root.value.__xDetailBound = true;
+        root.value.addEventListener("click", function (e) {
+          var pg = root.value.__xDetailPage;
+          if (!pg || !pg.found) return;
+          var d = pg.data;
+          if (props.kind === "album") {
+            if (e.target.closest(".js-album-play")) { App.playAlbum(d.album.id); return; }
+            if (e.target.closest(".js-album-enqueue")) {
+              var n = global.XPlayerPlayer.appendQueue(d.tracks.map(function (t) { return t.id; }));
+              App.notify("已加入 " + n + " 首到队列", { type: "success" });
+              return;
+            }
+            if (e.target.closest(".js-album-download")) { App.downloadOnlineTracks(d.downloadTracks, d.album.title); return; }
+            if (e.target.closest(".js-album-redownload")) { App.redownloadAlbumOnline(d.album); return; }
+            if (e.target.closest(".js-album-remove")) App.removeAlbumFromLibrary(d.album);
+            return;
+          }
+          if (e.target.closest(".js-artist-play")) App.playArtist(d.artist.id);
+        });
+      }
+      Vue.onMounted(bind);
+      Vue.onUpdated(bind);
+      return { root: root, html: html };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
       DownloadsView: DownloadsView, NowView: NowView, SearchView: SearchView, SettingsView: SettingsView,
-      GridView: GridView
+      GridView: GridView, DetailView: DetailView
     },
     setup: function () { return { route: route }; },
     template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
@@ -929,7 +978,9 @@
       '<settings-view v-if="route.name === \'settings\'"></settings-view>' +
       '<grid-view v-if="route.name === \'albums\'" kind="albums"></grid-view>' +
       '<grid-view v-if="route.name === \'artists\'" kind="artists"></grid-view>' +
-      '<grid-view v-if="route.name === \'playlists\'" kind="playlists"></grid-view>'
+      '<grid-view v-if="route.name === \'playlists\'" kind="playlists"></grid-view>' +
+      '<detail-view v-if="route.name === \'album\'" kind="album"></detail-view>' +
+      '<detail-view v-if="route.name === \'artist\'" kind="artist"></detail-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);

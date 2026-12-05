@@ -865,7 +865,10 @@
     var segs = pathPart.split("/").filter(Boolean);
     var name = segs[0] || "songs";
     var params = {};
-    if (segs[1]) params.id = segs[1];
+    if (segs[1]) {
+      // 路径里的 id 可能被浏览器按 URL 编码（中文专辑/艺术家 id）：在这里解回来
+      try { params.id = decodeURIComponent(segs[1]); } catch (e) { params.id = segs[1]; }
+    }
     if (queryPart) {
       queryPart.split("&").forEach(function (kv) {
         var p = kv.split("=");
@@ -1407,13 +1410,14 @@
   }
 
   /* ---------- P3 Album Detail ---------- */
-  function renderAlbumDetail(id) {
+  function albumDetailPage(id) {
     var album = repo.getAlbum(id);
     if (!album) {
-      mount(emptyState({ icon: "warn", title: "找不到这张专辑", desc: "它可能已经不在曲库里了。", tone: "danger" }));
-      return;
+      return {
+        found: false, title: "专辑",
+        html: emptyState({ icon: "warn", title: "找不到这张专辑", desc: "它可能已经不在曲库里了。", tone: "danger" })
+      };
     }
-    setTopbarTitle(album.title);
     var tracks = repo.getAlbumTracks(id);
     var others = repo.getAlbums().filter(function (a) { return a.id !== id; }).slice(0, 10);
     var onlineTracks = tracks.filter(function (t) {
@@ -1431,7 +1435,6 @@
       albumHint = "其中 " + previewCount + " 首只有 30 秒试听；下载整张会自动跳过它们。";
     }
     var html =
-      '<div class="page-scroll">' +
       '<div class="detail-hero">' +
       '<div class="detail-cover">' + coverBox({
         key: album.coverId || album.title,
@@ -1468,43 +1471,53 @@
       '<div class="related-shelf"><div class="section-header"><h2 class="section-title">相关专辑</h2></div>' +
       '<div class="h-scroll-row">' +
       others.map(function (a) { return albumCardHtml(a, { small: true }); }).join("") +
-      "</div></div>" +
-      "</div>";
-    mount(html);
+      "</div></div>";
+    return {
+      found: true, title: album.title, html: html,
+      data: { album: album, tracks: tracks, downloadTracks: downloadTracks }
+    };
+  }
 
-    var vlist = createVirtualList({
-      viewport: $("#album-vlist"),
-      rowHeight: 44,
-      renderRow: function (track, index) { return rowsFromHtml(trackRowHtml(track, index, { noAlbum: true })); }
-    });
-    currentVirtualList = vlist;
-    vlist.setItems(tracks, { resetScroll: true });
-    activeRefresh = function () { vlist.refresh(); };
-    bindTrackListInteractions($("#album-vlist"), function () { return vlist.getItems(); });
+  function bindAlbumDetailList(root, page) {
+    if (!root || !page || !page.found) return;
+    var d = page.data;
+    var vp = root.querySelector("#album-vlist");
+    if (vp) {
+      var vlist = createVirtualList({
+        viewport: vp,
+        rowHeight: 44,
+        renderRow: function (track, index) { return rowsFromHtml(trackRowHtml(track, index, { noAlbum: true })); }
+      });
+      currentVirtualList = vlist;
+      vlist.setItems(d.tracks, { resetScroll: true });
+      activeRefresh = function () { vlist.refresh(); };
+      bindTrackListInteractions(vp, function () { return vlist.getItems(); });
+    }
+    bindAlbumGrid(root.querySelector(".h-scroll-row"));
+  }
 
+  function renderAlbumDetail(id) {
+    var page = albumDetailPage(id);
+    if (!page.found) {
+      setTopbarTitle("专辑");
+      mount(page.html);
+      return;
+    }
+    setTopbarTitle(page.title);
+    mount('<div class="page-scroll">' + page.html + "</div>");
+    bindAlbumDetailList(viewHost, page);
+    var d = page.data;
     onView(function (e) {
-      if (e.target.closest(".js-album-play")) {
-        playAlbum(album.id);
-        return;
-      }
+      if (e.target.closest(".js-album-play")) { playAlbum(d.album.id); return; }
       if (e.target.closest(".js-album-enqueue")) {
-        var n = player.appendQueue(tracks.map(function (t) { return t.id; }));
+        var n = player.appendQueue(d.tracks.map(function (t) { return t.id; }));
         toast("已加入 " + n + " 首到队列", { type: "success" });
         return;
       }
-      if (e.target.closest(".js-album-download")) {
-        downloadOnlineTracks(downloadTracks, album.title);
-        return;
-      }
-      if (e.target.closest(".js-album-redownload")) {
-        redownloadAlbumOnline(album);
-        return;
-      }
-      if (e.target.closest(".js-album-remove")) {
-        removeAlbumFromLibrary(album);
-      }
+      if (e.target.closest(".js-album-download")) { downloadOnlineTracks(d.downloadTracks, d.album.title); return; }
+      if (e.target.closest(".js-album-redownload")) { redownloadAlbumOnline(d.album); return; }
+      if (e.target.closest(".js-album-remove")) { removeAlbumFromLibrary(d.album); }
     });
-    bindAlbumGrid($(".h-scroll-row"));
   }
 
   /* ---------- P4 Artists ---------- */
@@ -1537,17 +1550,17 @@
     });
   }
 
-  function renderArtistDetail(id) {
+  function artistDetailPage(id) {
     var artist = repo.getArtist(id);
     if (!artist) {
-      mount(emptyState({ icon: "warn", title: "找不到这位艺术家", desc: "它可能已经不在曲库里了。", tone: "danger" }));
-      return;
+      return {
+        found: false, title: "艺术家",
+        html: emptyState({ icon: "warn", title: "找不到这位艺术家", desc: "它可能已经不在曲库里了。", tone: "danger" })
+      };
     }
-    setTopbarTitle(artist.name);
     var topTracks = repo.getArtistTracks(id).filter(function (t) { return !t.missing; }).slice(0, 10);
     var albums = repo.getArtistAlbums(id);
-    mount(
-      '<div class="page-scroll">' +
+    var html =
       '<div class="detail-hero">' +
       '<div class="artist-avatar-lg">' + coverBox({
         key: artist.coverId || artist.name,
@@ -1566,25 +1579,39 @@
       '<div class="track-table-head no-album"><span class="th-btn">#</span><span class="th-btn">标题</span><span class="th-btn th-right">时长</span><span class="th-btn th-right">格式</span></div>' +
       '<div class="vlist-viewport" id="artist-vlist"></div></div>' +
       '<div class="related-shelf"><div class="section-header"><h2 class="section-title">专辑</h2></div>' +
-      '<div class="album-grid">' + albums.map(function (a) { return albumCardHtml(a); }).join("") + "</div></div>" +
-      "</div>"
-    );
+      '<div class="album-grid">' + albums.map(function (a) { return albumCardHtml(a); }).join("") + "</div></div>";
+    return { found: true, title: artist.name, html: html, data: { artist: artist, topTracks: topTracks } };
+  }
 
-    var vlist = createVirtualList({
-      viewport: $("#artist-vlist"),
-      rowHeight: 44,
-      renderRow: function (track, index) { return rowsFromHtml(trackRowHtml(track, index, { noAlbum: true })); }
-    });
-    currentVirtualList = vlist;
-    vlist.setItems(topTracks, { resetScroll: true });
-    activeRefresh = function () { vlist.refresh(); };
-    bindTrackListInteractions($("#artist-vlist"), function () { return vlist.getItems(); });
-    bindAlbumGrid($(".album-grid"));
+  function bindArtistDetailList(root, page) {
+    if (!root || !page || !page.found) return;
+    var vp = root.querySelector("#artist-vlist");
+    if (vp) {
+      var vlist = createVirtualList({
+        viewport: vp,
+        rowHeight: 44,
+        renderRow: function (track, index) { return rowsFromHtml(trackRowHtml(track, index, { noAlbum: true })); }
+      });
+      currentVirtualList = vlist;
+      vlist.setItems(page.data.topTracks, { resetScroll: true });
+      activeRefresh = function () { vlist.refresh(); };
+      bindTrackListInteractions(vp, function () { return vlist.getItems(); });
+    }
+    bindAlbumGrid(root.querySelector(".album-grid"));
+  }
 
+  function renderArtistDetail(id) {
+    var page = artistDetailPage(id);
+    if (!page.found) {
+      setTopbarTitle("艺术家");
+      mount(page.html);
+      return;
+    }
+    setTopbarTitle(page.title);
+    mount('<div class="page-scroll">' + page.html + "</div>");
+    bindArtistDetailList(viewHost, page);
     onView(function (e) {
-      if (e.target.closest(".js-artist-play")) {
-        playArtist(id);
-      }
+      if (e.target.closest(".js-artist-play")) playArtist(id);
     });
   }
 
@@ -7155,6 +7182,18 @@
     /* Phase 4：列表页迁 Vue 后复用（HTML 生成 + 卡片绑定共用） */
     gridPage: gridPageOf,
     bindGridPage: bindGridPage,
+    /* Phase 4：专辑/艺术家详情迁 Vue 后复用 */
+    detailPage: function (kind, id) {
+      return kind === "artist" ? artistDetailPage(id) : albumDetailPage(id);
+    },
+    bindDetailList: function (root, kind, page) {
+      if (kind === "artist") bindArtistDetailList(root, page);
+      else bindAlbumDetailList(root, page);
+    },
+    playAlbum: playAlbum,
+    playArtist: playArtist,
+    redownloadAlbumOnline: redownloadAlbumOnline,
+    removeAlbumFromLibrary: removeAlbumFromLibrary,
     /* Phase 4：设置页迁 Vue 后复用（HTML 生成 + 交互绑定共用） */
     settingsPage: settingsPageHtml,
     bindSettingsDom: bindSettingsDom,
@@ -7830,8 +7869,11 @@
               : app.route.name === "settings" ? "设置"
                 : app.route.name === "albums" ? "专辑"
                   : app.route.name === "artists" ? "艺术家"
-                    : app.route.name === "playlists" ? "歌单" : "全部歌曲";
-      setTopbarTitle(vueTitle);
+                    : app.route.name === "playlists" ? "歌单"
+                      : app.route.name === "album" ? "专辑"
+                        : app.route.name === "artist" ? "艺术家" : "全部歌曲";
+      // album/artist 的标题由详情组件按实际数据设置（这里先设会被组件的 onMounted 覆盖/反覆盖）
+      if (app.route.name !== "album" && app.route.name !== "artist") setTopbarTitle(vueTitle);
       renderSidebar();
       updateTopbarActiveNav();
       viewHost.setAttribute("data-last-view", viewKey);
