@@ -142,6 +142,10 @@ check("Vue 视图：详情页模板", indexHtml.includes('id="tpl-detail-view"')
   vueApp.includes("DetailView") && app.includes("detailPage: function"));
 check("Vue 视图：歌单详情模板", indexHtml.includes('id="tpl-playlist-view"') &&
   vueApp.includes("PlaylistView") && app.includes("playlistDetailPage: playlistDetailPage"));
+check("Vue 视图：音源页模板", indexHtml.includes('id="tpl-sources-view"') &&
+  vueApp.includes("SourcesView") && app.includes("paintSources: renderPluginsCard"));
+check("Vue 视图：欢迎页模板", indexHtml.includes('id="tpl-welcome-view"') &&
+  vueApp.includes("WelcomeView") && app.includes("paintWizard: paintWizard"));
 check("Vue 视图：在线接管（详情动作转调 XPlayerApp）", vueApp.includes("OnlineDetailView") &&
   app.includes("onlineFetchPage: fetchOnlineDetailPage") && app.includes("scopeDialog: collectionScopeDialog"));
 check("Vue 视图：在线浏览页接管（详情仍走命令式）", vueApp.includes("function ownsRoute(") &&

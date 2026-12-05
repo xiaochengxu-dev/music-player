@@ -7210,6 +7210,9 @@
     /* Phase 4：歌单详情（静态 + 引用）迁 Vue 后复用 */
     playlistDetailPage: playlistDetailPage,
     bindPlaylistDetail: bindPlaylistDetail,
+    /* Phase 4：音源页 / 欢迎页迁 Vue 后复用（壳归 Vue，内容仍由命令式画笔填充） */
+    paintSources: renderPluginsCard,
+    paintWizard: paintWizard,
     /* Phase 4：设置页迁 Vue 后复用（HTML 生成 + 交互绑定共用） */
     settingsPage: settingsPageHtml,
     bindSettingsDom: bindSettingsDom,
@@ -7887,7 +7890,9 @@
                   : app.route.name === "artists" ? "艺术家"
                     : app.route.name === "playlists" ? "歌单"
                       : app.route.name === "album" ? "专辑"
-                        : app.route.name === "artist" ? "艺术家" : "全部歌曲";
+                        : app.route.name === "artist" ? "艺术家"
+                          : app.route.name === "sources" ? "音源"
+                            : app.route.name === "welcome" ? "欢迎" : "全部歌曲";
       // album/artist/playlist 的标题由详情组件按实际数据设置（这里先设会被组件的 onMounted 覆盖/反覆盖）
       if (app.route.name !== "album" && app.route.name !== "artist" && app.route.name !== "playlist") {
         setTopbarTitle(vueTitle);

@@ -24,7 +24,8 @@
 
   var OWNS = {
     songs: true, downloads: true, now: true, search: true, settings: true,
-    albums: true, artists: true, playlists: true, album: true, artist: true, playlist: true
+    albums: true, artists: true, playlists: true, album: true, artist: true, playlist: true,
+    sources: true, welcome: true
   };
 
   /** 归属判定：songs；以及全部在线路由（浏览 + 详情，详情仍保留命令式兜底给 ?store=off）。 */
@@ -986,11 +987,32 @@
     }
   };
 
+  /** 音源页（Phase 4 第十块）：壳归 Vue，内容仍由 renderPluginsCard 画笔填充（与命令式共用）。 */
+  var SourcesView = {
+    name: "SourcesView",
+    template: "#tpl-sources-view",
+    setup: function () {
+      Vue.onMounted(function () { App.paintSources(); });
+      return {};
+    }
+  };
+
+  /** 欢迎向导（Phase 4 第十一块）：壳归 Vue，步骤内容由 paintWizard 填充。 */
+  var WelcomeView = {
+    name: "WelcomeView",
+    template: "#tpl-welcome-view",
+    setup: function () {
+      Vue.onMounted(function () { App.paintWizard(); });
+      return {};
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
       DownloadsView: DownloadsView, NowView: NowView, SearchView: SearchView, SettingsView: SettingsView,
-      GridView: GridView, DetailView: DetailView, PlaylistView: PlaylistView
+      GridView: GridView, DetailView: DetailView, PlaylistView: PlaylistView,
+      SourcesView: SourcesView, WelcomeView: WelcomeView
     },
     setup: function () { return { route: route }; },
     template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
@@ -1006,7 +1028,9 @@
       '<grid-view v-if="route.name === \'playlists\'" kind="playlists"></grid-view>' +
       '<detail-view v-if="route.name === \'album\'" kind="album"></detail-view>' +
       '<detail-view v-if="route.name === \'artist\'" kind="artist"></detail-view>' +
-      '<playlist-view v-if="route.name === \'playlist\'"></playlist-view>'
+      '<playlist-view v-if="route.name === \'playlist\'"></playlist-view>' +
+      '<sources-view v-if="route.name === \'sources\'"></sources-view>' +
+      '<welcome-view v-if="route.name === \'welcome\'"></welcome-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);
