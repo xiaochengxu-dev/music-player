@@ -75,6 +75,13 @@ node tools/check-plugins.js      # L1 门禁：unofficial 禁止 / 未授权域�
 - **手工发布是「整份 `web/` 工作区」**：`deploy-xiaozhai.ps1` 用 `Copy-Item web/*` 打包、只跑
   `node --check`，**不跑 `check-plugins.js`**。所以发布前自己跑一遍门禁，并确认
   `web/plugins/unofficial/` 不存在——否则本机自用插件会被一起传上线（`git push` 的 webhook 链路走 commit，没有这个问题）。
+- **本地验证会被 SW 缓存骗**：改完前端在旧端口打开，看到的可能还是上一版（2026-12-05 连中两次：
+  改完的 `library.js` 没生效、线上设置页要刷两次）。换一个新端口（= 换 origin）或连刷两次再看，
+  否则会去查一个不存在的 bug。
+- **`lib.active` 不是「有曲库」**：它从启动就是 true（表示数据层归库管）。判断"有没有真实曲库"
+  用 `lib.mode !== "none"`（`hasLibrary()`）；用错会显示一个不存在的示例目录。
+- **空态有两套**：歌曲视图是 Vue（`web/index.html` 的 `#tpl-songs-view`），不经过 `app.js`
+  的 `renderSongsView`；改「曲库为空」的表现要同时改模板 + `UI.emptyState`，别只改一边。
 
 ## 4. 本机私有补充
 
