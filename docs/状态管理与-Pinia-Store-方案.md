@@ -582,10 +582,11 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 | **5** 迷你视图 | mini.js 重写为组件，删 `view` 副本 + `applyState`；`xplayer.mini.prefs` 缩为 `{mode,pin,viz}` | `useLyricStore` + 组件 | 单 `<audio>`、切视图不断播；mini 与主窗状态一致 | mini 出现第二份 player 状态 |
 | **6** 收尾 | 删旧 CustomEvent / 旧渲染器；可选引入 Vite 仅做打包 | — | 门禁恢复单轨 | — |
 
-**Phase 4 进展（2026-12-05）**：`#/online`（浏览页 + 详情页）、`#/downloads`、`#/now` 已迁 Vue（`OnlineView` /
-`OnlineDetailView` / `DownloadsView` / `NowView`）；命令式页面保留为 `?store=off` 兜底。浏览页现场（`tab` /
-`browseCache`）收进 `useOnlineStore`；下载进度与播放进度仍按 §6.6 不进 store（组件内轮询 / ticker）。
-search / settings 待迁。
+**Phase 4 进展（2026-12-05）**：`#/online`（浏览页 + 详情页）、`#/downloads`、`#/now`、`#/search` 已迁 Vue
+（`OnlineView` / `OnlineDetailView` / `DownloadsView` / `NowView` / `SearchView`）；命令式页面保留为
+`?store=off` 兜底。浏览页现场（`tab` / `browseCache`）收进 `useOnlineStore`；下载进度与播放进度仍按 §6.6
+不进 store（组件内轮询 / ticker）；搜索页的 HTML 生成/绑定由 `searchPageOf`/`bindSearchDom` 共用。
+**只剩 settings**。
 
 **Phase 1a 落地证据（2026-12-02）**
 
@@ -795,21 +796,21 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `dlBatches` | 2389 | L0 | 含回调 → `markRaw` Map |
 | `dlNotifyTimer` | 2462 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 4780 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4874 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4894 | 常量 | |
-| `PLUGIN_STATUS` | 5130 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4819 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4913 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 4933 | 常量 | |
+| `PLUGIN_STATUS` | 5169 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 6962 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 7284 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 7001 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 7327 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 7990 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 5207 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 5487 | L4 | 同上：自动启动去重集合 |
-| `svcList` | 5208 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `mainSizeTimer` | 8035 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 5246 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 5526 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 5247 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
-| `PKG_CATALOG_URL` | 6045 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7725 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `PKG_CATALOG_URL` | 6084 | 常量 | 插件目录地址（验签后使用） |
+| `viewScroll` | 7768 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 
@@ -983,6 +984,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `OnlineDetailView` | 336 | L4 | 在线详情组件（Phase 4 第二块：分页 / 关注 / 范围收藏 / 引用保存 / 下载 / 返回；动作全部转调 `XPlayerApp`） |
 | `DownloadsView` | 645 | L4 | 下载管理组件（Phase 4 第三块：队列镜像读 store，进度 400ms 轮询 `XPlayerApp.dlProgressMap()`；动作走 store 绑定） |
 | `NowView` | 737 | L4 | 现在播放组件（Phase 4 第四块：封面/信息/操作 + 歌词；20Hz 进度组件内 50ms ticker 调 `XPlayerApp.lyricTickNow()`） |
+| `SearchView` | 815 | L4 | 搜索页组件（Phase 4 第五块：Vue 接管路由/DOM/滚动；结果 HTML 与交互复用 `searchPageOf/bindSearchDom`，含虚拟列表与在线分组） |
 | app / show / hide | 190-205 | L4 | 挂载与显示切换；`__XPLAYER_VUE__` 供 app.js 反向调用 |
 
 ---
@@ -1034,6 +1036,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `xplayer:pwa` | CustomEvent | `{swSupported,registered,standalone,canInstall,updateReady}` | pwa.js | app.js | Phase 2 由 store 取代 |
 | `xplayer:host` | CustomEvent | host `state` | host.js | app.js、mini.js | Phase 2 由 store 取代 |
 | `xplayer:close-overlay` | CustomEvent | 无 | mock.js | app.js | 保留 |
+| `xplayer:search-rerender` | CustomEvent | 无 | app.js（搜索排序变化） | Vue `SearchView` | Phase 4：排序偏好是命令式字段，通知 Vue 重算页面 |
 | `xplayer-sync` | BroadcastChannel | `{type:"prefs",prefs}` | prefs.js（同名通道还有 mock.js:794、overlay.html:420 各建一份） | prefs.js | 保留 |
 | ~~`xplayer-sync` / `store-patch`~~ | — | — | — | — | **本轮不做**（无消费者 + 壳内无此通道，见 §6.4） |
 | `SKIP_WAITING` | postMessage | 无 | pwa.js:160 | sw.js:97-101 | 保留 |

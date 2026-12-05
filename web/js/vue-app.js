@@ -22,7 +22,7 @@
   var hostImp = document.getElementById("view-host");
   if (!hostVue || !hostImp) return;
 
-  var OWNS = { songs: true, downloads: true, now: true };
+  var OWNS = { songs: true, downloads: true, now: true, search: true };
 
   /** 归属判定：songs；以及全部在线路由（浏览 + 详情，详情仍保留命令式兜底给 ?store=off）。 */
   function ownsRoute(r) {
@@ -810,10 +810,59 @@
     }
   };
 
+  /** 搜索页（Phase 4 第五块）：Vue 接管路由、DOM 与滚动；结果 HTML 与交互仍由 app.js 的
+   * searchPageOf/bindSearchDom 统一生成/绑定（虚拟列表、在线分组、卡片、分组动作共用同一份）。 */
+  var SearchView = {
+    name: "SearchView",
+    template: "#tpl-search-view",
+    setup: function () {
+      var lib = S.stores && S.stores.library;
+      var root = Vue.ref(null);
+      var sortVersion = Vue.ref(0);
+      var query = Vue.computed(function () { return (route.params && route.params.q) || ""; });
+      var type = Vue.computed(function () { return (route.params && route.params.type) || ""; });
+      var page = Vue.computed(function () {
+        if (lib) lib.version;
+        sortVersion.value;
+        return App.searchPage(query.value, type.value);
+      });
+      var html = Vue.computed(function () { return page.value.html; });
+      var testid = Vue.computed(function () { return type.value ? "search-all" : "search-view"; });
+      var savedTop = 0;
+      var savedListTop = 0;
+      function bind(keepListScroll) {
+        if (!root.value || !page.value) return;
+        App.bindSearchDom(root.value, page.value, query.value, { keepListScroll: !!keepListScroll });
+        if (page.value.title) App.setTitle(page.value.title);
+      }
+      function onRerender() { sortVersion.value += 1; }
+      Vue.onMounted(function () {
+        App.syncSearchInput(query.value);
+        bind(false);
+        window.addEventListener("xplayer:search-rerender", onRerender);
+      });
+      Vue.onBeforeUpdate(function () {
+        if (!root.value) return;
+        savedTop = root.value.scrollTop;
+        var l = root.value.querySelector("#search-tracks");
+        savedListTop = l ? l.scrollTop : 0;
+      });
+      Vue.onUpdated(function () {
+        bind(true);
+        if (!root.value) return;
+        root.value.scrollTop = savedTop;
+        var l = root.value.querySelector("#search-tracks");
+        if (l && savedListTop) l.scrollTop = savedListTop;
+      });
+      Vue.onUnmounted(function () { window.removeEventListener("xplayer:search-rerender", onRerender); });
+      return { root: root, html: html, query: query, testid: testid };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
-      DownloadsView: DownloadsView, NowView: NowView
+      DownloadsView: DownloadsView, NowView: NowView, SearchView: SearchView
     },
     setup: function () { return { route: route }; },
     template: '<songs-view v-if="route.name === \'songs\'"></songs-view>' +
@@ -821,7 +870,8 @@
       '<online-detail-view v-if="route.name === \'online\' && route.params && route.params.kind && route.params.id"' +
       ' :key="route.params.kind + \'|\' + route.params.id" :kind="route.params.kind" :id="route.params.id"></online-detail-view>' +
       '<downloads-view v-if="route.name === \'downloads\'"></downloads-view>' +
-      '<now-view v-if="route.name === \'now\'"></now-view>'
+      '<now-view v-if="route.name === \'now\'"></now-view>' +
+      '<search-view v-if="route.name === \'search\'" :key="(route.params.q || \'\') + \'|\' + (route.params.type || \'\')"></search-view>'
   });
   app.use(S.pinia);
   app.mount(hostVue);

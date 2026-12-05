@@ -3006,7 +3006,9 @@
   function refreshAfterLibraryChange() {
     renderSidebar();
     if (app.route.name === "search") {
-      renderSearchView(app.route.params.q || app.searchQuery, { type: app.route.params.type || "" });
+      if (!(window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns && window.__XPLAYER_VUE__.owns(app.route))) {
+        renderSearchView(app.route.params.q || app.searchQuery, { type: app.route.params.type || "" });
+      }
     } else if (app.route.name === "online") {
       var vueOwnsOnline = !!(window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns &&
         window.__XPLAYER_VUE__.owns(app.route));
@@ -3061,7 +3063,7 @@
     function stillHere() {
       return !!(app.route && app.route.name === "search" && app.route.params.q === query);
     }
-    btn.addEventListener("click", function () {
+    function handler() {
       var box = $("#online-results");
       if (!box) return;
       btn.disabled = true;
@@ -3088,7 +3090,11 @@
         var retry = box.querySelector("[data-online-retry]");
         if (retry) retry.addEventListener("click", function () { btn.click(); });
       });
-    });
+    }
+    // 重渲染会重复调用本函数：替换上一次的监听，避免点一次发起 N 次搜索
+    if (btn.__xOnlineSearchHandler) btn.removeEventListener("click", btn.__xOnlineSearchHandler);
+    btn.__xOnlineSearchHandler = handler;
+    btn.addEventListener("click", handler);
   }
 
   function restoreOnlineResults(query) {
@@ -3707,33 +3713,18 @@
     return escapeHtml(text).replace(re, '<span class="hl">$1</span>');
   }
 
-  function renderSearchView(q, opts) {
-    setTopbarTitle("搜索");
-    var query = String(q || "");
-    // 只在不同关键词时才回写输入框：否则边打字边 trim 会把刚敲的空格吃掉
-    if (searchInput.value.trim() !== query) searchInput.value = query;
-    searchBox.classList.toggle("has-value", query.length > 0);
-    app.searchQuery = query;
-
-    if (!query) {
-      mount(emptyState({ icon: "info", title: "输入关键词开始搜索", desc: "可以搜歌曲名、艺术家、专辑或歌单。" }));
-      return;
-    }
-
-    var type = (opts && opts.type) || "";
+  /** 搜索结果页内容（不含外层 .page-scroll）：Vue 接管与命令式兜底共用同一份 HTML 生成。 */
+  function searchPageOf(query, type) {
     var res = repo.search(query);
-    if (type) {
-      renderSearchAll(query, type, res);
-      return;
+    if (!query) {
+      return {
+        title: "搜索",
+        html: emptyState({ icon: "info", title: "输入关键词开始搜索", desc: "可以搜歌曲名、艺术家、专辑或歌单。" }),
+        data: { tracks: [], albums: [], artists: [], playlists: [] },
+        tracks: [], items: [], type: ""
+      };
     }
-
-    /* 同一个关键词的重渲染（收藏/下载/播放在线曲目都会走这里）保留滚动位置：
-     * 以前 mount() 重建 + resetScroll:true 会把用户滚到的位置和虚拟列表位置一起清掉。 */
-    var prevView = viewHost.querySelector('[data-testid="search-view"]');
-    var sameQueryView = !!(prevView && prevView.getAttribute("data-query") === query);
-    var keepPageTop = sameQueryView ? prevView.scrollTop : 0;
-    var prevList = sameQueryView ? $("#search-tracks") : null;
-    var keepListTop = prevList ? prevList.scrollTop : 0;
+    if (type) return searchAllPageOf(query, type, res);
 
     var canNet = !!(window.XPlayerSources &&
       typeof window.XPlayerSources.isAvailable === "function" &&
@@ -3747,19 +3738,73 @@
     var playlists = res.playlists || [];
     var hasLocal = tracks.length + albums.length + artists.length + playlists.length > 0;
 
-    var html = '<div class="page-scroll search-view" data-testid="search-view" data-query="' + escapeHtml(query) + '">';
+    var html = "";
     if (!hasLocal) html += searchEmptyBlock(query, canNet, canOnline);
     if (tracks.length) html += songsGroupHtml(query, tracks);
     if (albums.length) html += albumsGroupHtml(query, albums);
     if (artists.length) html += artistsGroupHtml(query, artists);
     if (playlists.length) html += playlistsGroupHtml(query, playlists);
     html += onlineSectionHtml(query, canNet, canOnline);
-    html += "</div>";
-    mount(html);
 
-    if (tracks.length) {
+    return {
+      title: "搜索",
+      html: html,
+      data: { tracks: tracks, albums: albums, artists: artists, playlists: playlists },
+      tracks: tracks, items: [], type: ""
+    };
+  }
+
+  function searchAllPageOf(query, type, res) {
+    var labels = { songs: "歌曲", albums: "专辑", artists: "艺术家", playlists: "歌单" };
+    var label = labels[type];
+    if (!label) return searchPageOf(query, "");
+    var items = type === "songs" ? sortSearchTracks(res.tracks || [])
+      : type === "albums" ? (res.albums || [])
+        : type === "artists" ? (res.artists || [])
+          : (res.playlists || []);
+
+    var data = {
+      tracks: type === "songs" ? items : sortSearchTracks(res.tracks || []),
+      albums: res.albums || [],
+      artists: res.artists || [],
+      playlists: res.playlists || []
+    };
+
+    var html = '<div class="page-header"><div>' +
+      '<button type="button" class="btn btn-sm" data-back-search data-testid="back-search">‹ 返回搜索结果</button>' +
+      '<h1 class="page-title" style="margin-top:var(--s-3)">' + escapeHtml(query) + " · " + label + "</h1>" +
+      '<p class="page-subtitle">共 ' + items.length + " 条</p></div>" +
+      '<div class="group-actions">' +
+      (items.length ? '<button type="button" class="btn btn-sm btn-primary" data-search-play="' + type + '">播放全部</button>' : "") +
+      "</div></div>";
+
+    if (!items.length) {
+      html += '<div class="settings-row-desc">这个关键词下没有' + label + "。</div>";
+    } else if (type === "songs") {
+      html += '<div class="songs-view"><div class="track-table-head no-album">' +
+        '<span class="th-btn">#</span><span class="th-btn">标题</span><span class="th-btn th-right">时长</span><span class="th-btn th-right">格式</span>' +
+        "</div><div class=\"vlist-viewport\" id=\"search-tracks\" style=\"max-height:calc(100vh - 260px)\" data-testid=\"search-tracks\"></div></div>";
+    } else if (type === "albums") {
+      html += '<div class="album-grid">' + items.map(function (a) { return albumCardHtml(a, { query: query }); }).join("") + "</div>";
+    } else if (type === "artists") {
+      html += '<div class="artist-grid">' + items.map(function (a) { return artistCardHtml(a, { query: query }); }).join("") + "</div>";
+    } else {
+      html += '<div class="album-grid">' + items.map(function (pl) { return playlistCardHtml(pl, { query: query }); }).join("") + "</div>";
+    }
+    return { title: label, html: html, data: data, tracks: [], items: items, type: type };
+  }
+
+  /** 把搜索结果页的交互挂到给定根节点（Vue 与命令式共用）。 */
+  function bindSearchDom(root, page, query, opts) {
+    if (!root || !page) return;
+    var keepList = !!(opts && opts.keepListScroll);
+
+    function mountSongList(items) {
+      if (!items || !items.length) return;
+      var vp = root.querySelector("#search-tracks");
+      if (!vp) return;
       var vlist = createVirtualList({
-        viewport: $("#search-tracks"),
+        viewport: vp,
         rowHeight: 44,
         renderRow: function (track, index) {
           var node = rowsFromHtml(trackRowHtml(track, index, { noAlbum: true }));
@@ -3769,21 +3814,74 @@
         }
       });
       currentVirtualList = vlist;
-      vlist.setItems(tracks, { resetScroll: !sameQueryView });
-      if (keepListTop) {
-        var listBox = $("#search-tracks");
-        if (listBox) listBox.scrollTop = keepListTop;
-      }
+      vlist.setItems(items, { resetScroll: !keepList });
       activeRefresh = function () { vlist.refresh(); };
-      bindTrackListInteractions($("#search-tracks"), function () { return vlist.getItems(); });
+      bindTrackListInteractions(vp, function () { return vlist.getItems(); });
     }
 
-    bindAlbumGrid($("#search-albums .album-grid"));
-    bindArtistGrid($("#search-artists .artist-grid"));
-    bindPlaylistGrid($("#search-playlists .album-grid"));
+    if (page.type) {
+      if (page.type === "songs") mountSongList(page.items);
+      else if (page.type === "albums") bindAlbumGrid(root.querySelector(".album-grid"));
+      else if (page.type === "playlists") bindPlaylistGrid(root.querySelector(".album-grid"));
+      else if (page.type === "artists") bindArtistGrid(root.querySelector(".artist-grid"));
+      bindSearchViewActions(query, page.data, root);
+      return;
+    }
+
+    if (page.tracks.length) mountSongList(page.tracks);
+    bindAlbumGrid(root.querySelector("#search-albums .album-grid"));
+    bindArtistGrid(root.querySelector("#search-artists .artist-grid"));
+    bindPlaylistGrid(root.querySelector("#search-playlists .album-grid"));
     bindOnlineSearch(query);
     restoreOnlineResults(query);
-    bindSearchViewActions(query, { tracks: tracks, albums: albums, artists: artists, playlists: playlists });
+    bindSearchViewActions(query, page.data, root);
+  }
+
+  function syncSearchInput(query) {
+    var q = String(query || "");
+    if (searchInput.value.trim() !== q) searchInput.value = q;
+    searchBox.classList.toggle("has-value", q.length > 0);
+    app.searchQuery = q;
+  }
+
+  function renderSearchView(q, opts) {
+    setTopbarTitle("搜索");
+    var query = String(q || "");
+    // 只在不同关键词时才回写输入框：否则边打字边 trim 会把刚敲的空格吃掉
+    syncSearchInput(query);
+
+    if (!query) {
+      mount(emptyState({ icon: "info", title: "输入关键词开始搜索", desc: "可以搜歌曲名、艺术家、专辑或歌单。" }));
+      return;
+    }
+
+    var type = (opts && opts.type) || "";
+    if (type) {
+      var page = searchPageOf(query, type);
+      setTopbarTitle(page.title);
+      mount('<div class="page-scroll search-view" data-testid="search-all" data-query="' + escapeHtml(query) + '">' +
+        page.html + "</div>");
+      bindSearchDom(viewHost, page, query, { keepListScroll: false });
+      updateTopbarActiveNav();
+      return;
+    }
+
+    /* 同一个关键词的重渲染（收藏/下载/播放在线曲目都会走这里）保留滚动位置：
+     * 以前 mount() 重建 + resetScroll:true 会把用户滚到的位置和虚拟列表位置一起清掉。 */
+    var prevView = viewHost.querySelector('[data-testid="search-view"]');
+    var sameQueryView = !!(prevView && prevView.getAttribute("data-query") === query);
+    var keepPageTop = sameQueryView ? prevView.scrollTop : 0;
+    var prevList = sameQueryView ? $("#search-tracks") : null;
+    var keepListTop = prevList ? prevList.scrollTop : 0;
+
+    var mainPage = searchPageOf(query, "");
+    mount('<div class="page-scroll search-view" data-testid="search-view" data-query="' + escapeHtml(query) + '">' +
+      mainPage.html + "</div>");
+    bindSearchDom(viewHost, mainPage, query, { keepListScroll: sameQueryView });
+    if (keepListTop) {
+      var listBox = $("#search-tracks");
+      if (listBox) listBox.scrollTop = keepListTop;
+    }
     if (keepPageTop) {
       var nextView = viewHost.querySelector('[data-testid="search-view"]');
       if (nextView) nextView.scrollTop = keepPageTop;
@@ -3791,32 +3889,37 @@
     updateTopbarActiveNav();
   }
 
-  function bindSearchViewActions(query, data) {
-    Array.prototype.forEach.call(viewHost.querySelectorAll("[data-go-sources]"), function (btn) {
+  function bindSearchViewActions(query, data, root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll("[data-go-sources]"), function (btn) {
       btn.addEventListener("click", goToSources);
     });
-    Array.prototype.forEach.call(viewHost.querySelectorAll("[data-focus-search]"), function (btn) {
+    Array.prototype.forEach.call(root.querySelectorAll("[data-focus-search]"), function (btn) {
       btn.addEventListener("click", function () { searchInput.focus(); searchInput.select(); });
     });
-    var cta = viewHost.querySelector("[data-search-online-cta]");
+    var cta = root.querySelector("[data-search-online-cta]");
     if (cta) {
       cta.addEventListener("click", function () {
         var b = $("#btn-online-search");
         if (b) b.click();
       });
     }
-    var back = viewHost.querySelector("[data-back-search]");
+    var back = root.querySelector("[data-back-search]");
     if (back) {
       back.addEventListener("click", function () { navigate("search", { q: query }); });
     }
-    var sortSel = $("#search-sort");
+    var sortSel = root.querySelector("#search-sort");
     if (sortSel) {
       sortSel.addEventListener("change", function () {
         setSearchSort(sortSel.value);
-        renderSearchView(query, { type: app.route.params.type || "" });
+        if (window.__XPLAYER_VUE__ && window.__XPLAYER_VUE__.owns && window.__XPLAYER_VUE__.owns(app.route)) {
+          window.dispatchEvent(new CustomEvent("xplayer:search-rerender"));
+        } else {
+          renderSearchView(query, { type: app.route.params.type || "" });
+        }
       });
     }
-    Array.prototype.forEach.call(viewHost.querySelectorAll("[data-search-play]"), function (btn) {
+    Array.prototype.forEach.call(root.querySelectorAll("[data-search-play]"), function (btn) {
       btn.addEventListener("click", function () {
         playSearchGroup(btn.getAttribute("data-search-play"), data, query);
       });
@@ -3879,70 +3982,6 @@
   }
 
   /** 「查看全部」：带 q 的完整结果页（不再把用户丢回整个曲库）。 */
-  function renderSearchAll(query, type, res) {
-    var labels = { songs: "歌曲", albums: "专辑", artists: "艺术家", playlists: "歌单" };
-    var label = labels[type];
-    if (!label) { renderSearchView(query); return; }
-    setTopbarTitle(label);
-    var items = type === "songs" ? sortSearchTracks(res.tracks || [])
-      : type === "albums" ? (res.albums || [])
-        : type === "artists" ? (res.artists || [])
-          : (res.playlists || []);
-
-    var data = {
-      tracks: type === "songs" ? items : sortSearchTracks(res.tracks || []),
-      albums: res.albums || [],
-      artists: res.artists || [],
-      playlists: res.playlists || []
-    };
-
-    var html = '<div class="page-scroll search-view" data-testid="search-all">' +
-      '<div class="page-header"><div>' +
-      '<button type="button" class="btn btn-sm" data-back-search data-testid="back-search">‹ 返回搜索结果</button>' +
-      '<h1 class="page-title" style="margin-top:var(--s-3)">' + escapeHtml(query) + " · " + label + "</h1>" +
-      '<p class="page-subtitle">共 ' + items.length + " 条</p></div>" +
-      '<div class="group-actions">' +
-      (items.length ? '<button type="button" class="btn btn-sm btn-primary" data-search-play="' + type + '">播放全部</button>' : "") +
-      "</div></div>";
-
-    if (!items.length) {
-      html += '<div class="settings-row-desc">这个关键词下没有' + label + "。</div>";
-    } else if (type === "songs") {
-      html += '<div class="songs-view"><div class="track-table-head no-album">' +
-        '<span class="th-btn">#</span><span class="th-btn">标题</span><span class="th-btn th-right">时长</span><span class="th-btn th-right">格式</span>' +
-        "</div><div class=\"vlist-viewport\" id=\"search-tracks\" style=\"max-height:calc(100vh - 260px)\" data-testid=\"search-tracks\"></div></div>";
-    } else if (type === "albums") {
-      html += '<div class="album-grid">' + items.map(function (a) { return albumCardHtml(a, { query: query }); }).join("") + "</div>";
-    } else if (type === "artists") {
-      html += '<div class="artist-grid">' + items.map(function (a) { return artistCardHtml(a, { query: query }); }).join("") + "</div>";
-    } else {
-      html += '<div class="album-grid">' + items.map(function (pl) { return playlistCardHtml(pl, { query: query }); }).join("") + "</div>";
-    }
-    html += "</div>";
-    mount(html);
-
-    if (type === "songs" && items.length) {
-      var vlist = createVirtualList({
-        viewport: $("#search-tracks"),
-        rowHeight: 44,
-        renderRow: function (track, index) {
-          var node = rowsFromHtml(trackRowHtml(track, index, { noAlbum: true }));
-          var t = node.querySelector(".tr-title");
-          if (t) t.innerHTML = highlightText(track.title, query);
-          return node;
-        }
-      });
-      currentVirtualList = vlist;
-      vlist.setItems(items, { resetScroll: true });
-      activeRefresh = function () { vlist.refresh(); };
-      bindTrackListInteractions($("#search-tracks"), function () { return vlist.getItems(); });
-    }
-    if (type === "albums") bindAlbumGrid(viewHost.querySelector(".album-grid"));
-    else if (type === "playlists") bindPlaylistGrid(viewHost.querySelector(".album-grid"));
-    else if (type === "artists") bindArtistGrid(viewHost.querySelector(".artist-grid"));
-    bindSearchViewActions(query, data);
-  }
-
   function bindArtistGrid(grid) {
     UI.bindCards(grid, {
       open: function (cardEl) { navigate("artist", { id: cardEl.dataset.artist }); },
@@ -7084,6 +7123,10 @@
       });
       return map;
     },
+    /* Phase 4：搜索页迁 Vue 后复用（HTML 生成 + 交互绑定共用） */
+    searchPage: searchPageOf,
+    bindSearchDom: bindSearchDom,
+    syncSearchInput: syncSearchInput,
     /* Phase 4：现在播放页迁 Vue 后复用（20Hz 进度仍走原子快照 + 组件内 ticker） */
     lyricOf: lyricOf,
     sourceBadgeHtml: sourceBadgeHtml,
@@ -7741,11 +7784,13 @@
     var vue = window.__XPLAYER_VUE__;
     if (vue && vue.owns(app.route)) {
       vue.show(app.route);
+      if (app.route.name === "search") syncSearchInput(app.route.params.q || "");
       // Vue 接管后也要维护顶栏标题（以前 songs 在 Vue 下标题会停在上一个视图）
       var vueTitle = app.route.name === "online"
         ? (app.route.params && app.route.params.kind === "playlist" ? "在线歌单" : "在线")
         : app.route.name === "downloads" ? "下载管理"
-          : app.route.name === "now" ? "现在播放" : "全部歌曲";
+          : app.route.name === "now" ? "现在播放"
+            : app.route.name === "search" ? "搜索" : "全部歌曲";
       setTopbarTitle(vueTitle);
       renderSidebar();
       updateTopbarActiveNav();
