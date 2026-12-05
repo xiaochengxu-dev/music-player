@@ -591,9 +591,9 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 动作重渲染分别走 `xplayer:search-rerender` / `xplayer:settings-rerender`；列表页由 `gridPageOf`/`bindGridPage` 共用，
 详情页由 `detailPage`/`bindDetailList`、`playlistDetailPage`/`bindPlaylistDetail` 共用；音源/欢迎页外壳归 Vue，
 内容由 `paintSources`/`paintWizard` 画笔填充。
-**仍命令式**：迷你视图（独立 `view=mini`，不是路由）——Phase 5 起分块迁 Vue：队列列表、曲目/进度/控制区、
-歌词面板、标题栏已迁（`MiniQueue` / `MiniControls` / `MiniLyric` / `MiniBar`）；剩余档位台（XShell 调试台）
-与窗口尺寸/拖拽（宿主耦合，拖拽仍绑在 header 上）。
+**仍命令式**：迷你视图的**渲染区域**已全部迁 Vue（Phase 5：`MiniQueue` / `MiniControls` / `MiniLyric` /
+`MiniBar` / `MiniHarness`）；**窗口尺寸与拖拽**属于 XShell 宿主集成（`win.chrome set_size` / `win.set` / 置顶），
+拖拽仍绑在保留的 `header` 上，保留在 mini.js，不是视图。
 
 **Phase 1a 落地证据（2026-12-02）**
 
@@ -924,16 +924,16 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `rootEl` / `mwin` / `body` / `coverEl` / `coverChar` / `stageEl` / `artEl` / `artChar` / `ambientEl` / `lyricEl` / `lyricTrackEl` / `stageAlbumEl` / `stageArtistEl` / `chipsEl` / `posEl` / `nextEl` | 98-113 | L4 | DOM 引用 |
 | `titleEl` / `artistEl` / `curEl` / `durEl` / `seekEl` / `volEl` / `cPlay` / `cPrev` / `cNext` / `cShuffle` / `cRepeat` / `cMute` | 114-125 | L4 | DOM 引用 |
 | `btnViz` / `btnTheme` / `btnSkin` / `btnPin` / `btnPop` / `btnSettings` / `btnClose` / `btnList` / `btnLyrics` / `btnLyricsWin` / `mbarNow` / `listBody` / `listCount` / `mlistClose` / `mlistClear` / `toastEl` / `segMode` / `segTheme` / `segSkin` / `btnPopup` / `btnMin` / `btnLib` / `btnFull` | 126-148 | L4 | DOM 引用 |
-| `btnFullWin` | 190 | L4 | DOM 引用（重复 id 兜底） |
-| `toastTimer` | 251 | L4 | |
-| `view` | 264 | **删除** | player 状态副本 → 读 `usePlayerStore`/`useLiveProgress` |
+| `btnFullWin` | 189 | L4 | DOM 引用（重复 id 兜底） |
+| `toastTimer` | 250 | L4 | |
+| `view` | 263 | **删除** | player 状态副本 → 读 `usePlayerStore`/`useLiveProgress` |
 | `currentTrackId` / `queueSig` | 265/266 | L4 | 渲染签名 |
-| `applyState` | 288 | **删除** | 由 store 订阅取代 |
+| `applyState` | 287 | **删除** | 由 store 订阅取代 |
 | `trackSig` / `lyricKey` / `lyricLines` / `lyricSynced` / `lyricCur` | 331-335 | L4 | 歌词渲染态 |
-| `QUEUE_RENDER_CAP` | 576 | 常量 | 200 |
-| `Viz` | 853 | L4 | 频谱可视化（内部 15 个变量见附录 D） |
-| `sizeRequest` | 1282 | L4 | 窗口尺寸请求去重 |
-| `vizStarted` | 1607 | L4 | |
+| `QUEUE_RENDER_CAP` | 575 | 常量 | 200 |
+| `Viz` | 861 | L4 | 频谱可视化（内部 15 个变量见附录 D） |
+| `sizeRequest` | 1290 | L4 | 窗口尺寸请求去重 |
+| `vizStarted` | 1615 | L4 | |
 
 ### A.12 `web/js/ui.js` / `web/js/sw-register.js`
 
@@ -1002,6 +1002,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `MiniControls` | 1062 | L4 | 迷你视图曲目/进度/控制区（Phase 5 第二块：接管 `#mp-controls`，50ms ticker 读引擎进度，动作透传 `usePlayerStore`/引擎） |
 | `MiniLyric` | 1205 | L4 | 迷你视图歌词面板（Phase 5 第三块：接管 `#stage-lyric`，歌词同源 `repo.getLyric`，当前行跟随进度，点行 seek） |
 | `MiniBar` | 1287 | L4 | 迷你视图标题栏（Phase 5 第四块：接管 `#mbar` 子元素；header 保留给 mini.js 的拖拽；按钮转调 `XPlayerMiniView`/`XPlayerPrefs`） |
+| `MiniHarness` | 1327 | L4 | 迷你视图档位台（Phase 5 第五块：接管 `#harness`，仅 XShell 调试台可见；档位/主题/换皮 + 入口按钮） |
 | app / show / hide | 190-205 | L4 | 挂载与显示切换；`__XPLAYER_VUE__` 供 app.js 反向调用 |
 
 ---
@@ -1071,6 +1072,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `__XPLAYER_MINI_LYRIC_MOUNT__` / `__XPLAYER_MINI_LYRIC__` | window 全局 | 函数 / Vue app | vue-app.js | mini.js | Phase 5：迷你歌词面板由 Vue 接管，同上 |
 | `__XPLAYER_MINI_PREFS__` | window 全局 | Vue.reactive | mini.js | MiniBar | Phase 5：迷你偏好（档位/置顶/可视化）的响应式副本，供标题栏按钮回显 |
 | `__XPLAYER_MINI_BAR_MOUNT__` / `__XPLAYER_MINI_BAR__` | window 全局 | 函数 / Vue app | vue-app.js | mini.js | Phase 5：迷你标题栏由 Vue 接管，同上 |
+| `__XPLAYER_MINI_HARNESS_MOUNT__` / `__XPLAYER_MINI_HARNESS__` | window 全局 | 函数 / Vue app | vue-app.js | mini.js | Phase 5：迷你档位台由 Vue 接管，同上 |
 
 ---
 

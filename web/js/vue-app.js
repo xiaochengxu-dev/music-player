@@ -1323,6 +1323,45 @@
     }
   };
 
+  /** 迷你视图 · 档位台（Phase 5 第五块，仅 XShell 调试台可见）：接管 #harness。 */
+  var MiniHarness = {
+    name: "MiniHarness",
+    template: "#tpl-mini-harness",
+    setup: function () {
+      var MODES = [
+        { id: "bar", label: "迷你播放条" },
+        { id: "player", label: "小播放器" },
+        { id: "player-list", label: "小播放器 + 列表" }
+      ];
+      var THEMES = [{ id: "dark", label: "暗色" }, { id: "light", label: "白天" }];
+      var SKINS = [
+        { id: "amber", label: "琥珀", color: "#FF7A45" },
+        { id: "jade", label: "青翠", color: "#2FB98A" },
+        { id: "azure", label: "湛蓝", color: "#3E8EF7" },
+        { id: "violet", label: "紫罗兰", color: "#9B6BFF" },
+        { id: "crimson", label: "绯红", color: "#F2555A" }
+      ];
+      function prefs() { return global.__XPLAYER_MINI_PREFS__ || {}; }
+      var mode = Vue.computed(function () { return prefs().mode || "player"; });
+      var theme = Vue.computed(function () { return prefs().theme || "dark"; });
+      var skin = Vue.computed(function () { return prefs().skin || "amber"; });
+      function call(name, arg) {
+        var V = global.XPlayerMiniView;
+        if (V && typeof V[name] === "function") V[name](arg);
+      }
+      return {
+        modes: MODES, themes: THEMES, skins: SKINS,
+        mode: mode, theme: theme, skin: skin,
+        setMode: function (id) { call("setMode", id); },
+        setTheme: function (id) { call("setTheme", id); },
+        setSkin: function (id) { call("setSkin", id); },
+        openFull: function () { call("openFullUi"); },
+        openLyrics: function () { call("openLyricsWindow"); },
+        chooseLibrary: function () { call("chooseLibrary"); }
+      };
+    }
+  };
+
   var app = Vue.createApp({
     components: {
       SongsView: SongsView, OnlineView: OnlineView, OnlineDetailView: OnlineDetailView,
@@ -1408,6 +1447,22 @@
       miniBarApp.use(S.pinia);
       miniBarApp.mount(host);
       global.__XPLAYER_MINI_BAR__ = miniBarApp;
+    } catch (e) { /* 忽略 */ }
+  };
+
+  /* Phase 5：迷你视图的档位台（XShell 调试台） */
+  global.__XPLAYER_MINI_HARNESS_MOUNT__ = function () {
+    if (global.__XPLAYER_MINI_HARNESS__) return;
+    var host = document.getElementById("harness");
+    if (!host) return;
+    try {
+      var miniHarnessApp = Vue.createApp({
+        components: { MiniHarness: MiniHarness },
+        template: "<mini-harness></mini-harness>"
+      });
+      miniHarnessApp.use(S.pinia);
+      miniHarnessApp.mount(host);
+      global.__XPLAYER_MINI_HARNESS__ = miniHarnessApp;
     } catch (e) { /* 忽略 */ }
   };
 

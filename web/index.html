@@ -781,6 +781,31 @@
     </button>
   </script>
 
+  <script type="text/x-template" id="tpl-mini-harness">
+    <div class="harness-row" data-testid="mini-harness-vue">
+      <span class="harness-title">档位</span>
+      <div class="seg">
+        <button v-for="m in modes" :key="m.id" type="button" class="seg-btn" :class="{ 'is-on': mode === m.id }"
+                :data-val="m.id" @click="setMode(m.id)">{{ m.label }}</button>
+      </div>
+    </div>
+    <div class="harness-row">
+      <span class="harness-title">外观</span>
+      <div class="seg">
+        <button v-for="t in themes" :key="t.id" type="button" class="seg-btn" :class="{ 'is-on': theme === t.id }"
+                :data-val="t.id" @click="setTheme(t.id)">{{ t.label }}</button>
+      </div>
+      <div class="seg">
+        <button v-for="s in skins" :key="s.id" type="button" class="seg-btn" :class="{ 'is-on': skin === s.id }"
+                :data-val="s.id" @click="setSkin(s.id)"><span class="seg-dot" :style="{ background: s.color }"></span>{{ s.label }}</button>
+      </div>
+      <button type="button" class="hbtn" id="btn-popup" @click="openFull">回完整界面</button>
+      <button type="button" class="hbtn" id="btn-lyrics-win" @click="openLyrics">打开歌词窗</button>
+      <button type="button" class="hbtn" id="btn-lib" @click="chooseLibrary">选择音乐文件夹</button>
+      <button type="button" class="hbtn" id="btn-full" @click="openFull">完整界面</button>
+    </div>
+  </script>
+
   <script src="js/app.js"></script>
   <script src="js/store/bridge.js"></script>
   <script src="js/vue-app.js"></script>

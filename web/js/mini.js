@@ -158,34 +158,33 @@
     var btnLib = document.getElementById("btn-lib");
     var btnFull = document.getElementById("btn-full");
 
-    if (btnLib) {
-      btnLib.addEventListener("click", function () {
-        var library = window.XPlayerLibrary;
-        if (!library || !library.supported) {
-          toast("当前环境不支持选择文件夹");
-          return;
-        }
-        library
-          .pick()
-          .then(function (res) {
-            if (!res || res.cancelled) {
-              toast("未选择文件夹");
-              return;
-            }
-            var tracks = repo.getTracks();
-            toast("已载入 " + res.count + " 首本地歌曲");
-            if (tracks.length) {
-              player.playTrack(
-                tracks[0].id,
-                tracks.slice(0, 80).map(function (t) { return t.id; })
-              );
-            }
-          })
-          .catch(function (err) {
-            toast("载入失败：" + (err && err.message ? err.message : err));
-          });
-      });
+    function chooseLibrary() {
+      var library = window.XPlayerLibrary;
+      if (!library || !library.supported) {
+        toast("当前环境不支持选择文件夹");
+        return;
+      }
+      library
+        .pick()
+        .then(function (res) {
+          if (!res || res.cancelled) {
+            toast("未选择文件夹");
+            return;
+          }
+          var tracks = repo.getTracks();
+          toast("已载入 " + res.count + " 首本地歌曲");
+          if (tracks.length) {
+            player.playTrack(
+              tracks[0].id,
+              tracks.slice(0, 80).map(function (t) { return t.id; })
+            );
+          }
+        })
+        .catch(function (err) {
+          toast("载入失败：" + (err && err.message ? err.message : err));
+        });
     }
+    if (btnLib) btnLib.addEventListener("click", chooseLibrary);
 
     var btnFullWin = document.getElementById("btn-full-win");
 
@@ -821,6 +820,15 @@
       savePrefs();
       if (window.XPlayerPrefs) window.XPlayerPrefs.setSkin(skin);
     }
+
+    /* 档位台（Vue）的转调入口：切档要同时持久化并同步窗口尺寸 */
+    function setMode(mode) {
+      applyMode(mode);
+      savePrefs();
+      syncWindowSize();
+    }
+    function setTheme(theme) { commitTheme(theme); }
+    function setSkin(skin) { commitSkin(skin); }
 
     function syncSeg(container, value) {
       if (!container) return;
@@ -1632,13 +1640,17 @@
     if (global.__XPLAYER_MINI_BAR_MOUNT__) {
       try { global.__XPLAYER_MINI_BAR_MOUNT__(); } catch (e) { /* 忽略 */ }
     }
+    if (global.__XPLAYER_MINI_HARNESS_MOUNT__) {
+      try { global.__XPLAYER_MINI_HARNESS_MOUNT__(); } catch (e) { /* 忽略 */ }
+    }
 
     return {
       show: show, hide: hide,
       toggleList: toggleList, openLyricsWindow: openLyricsWindow,
       toggleViz: toggleViz, cycleSkin: cycleSkin, togglePin: togglePin,
       openSettings: openSettings, openFullUi: openFullUi,
-      minimizeWindow: minimizeWindow, closeWindow: closeWindow
+      minimizeWindow: minimizeWindow, closeWindow: closeWindow,
+      setMode: setMode, setTheme: setTheme, setSkin: setSkin, chooseLibrary: chooseLibrary
     };
   }
 
@@ -1658,7 +1670,11 @@
     openSettings: function () { if (api && api.openSettings) api.openSettings(); },
     openFullUi: function () { if (api && api.openFullUi) api.openFullUi(); },
     minimizeWindow: function () { if (api && api.minimizeWindow) api.minimizeWindow(); },
-    closeWindow: function () { if (api && api.closeWindow) api.closeWindow(); }
+    closeWindow: function () { if (api && api.closeWindow) api.closeWindow(); },
+    setMode: function (mode) { if (api && api.setMode) api.setMode(mode); },
+    setTheme: function (theme) { if (api && api.setTheme) api.setTheme(theme); },
+    setSkin: function (skin) { if (api && api.setSkin) api.setSkin(skin); },
+    chooseLibrary: function () { if (api && api.chooseLibrary) api.chooseLibrary(); }
   };
 
   /* app.js 比本文件先加载：启动视图就是迷你时，它那时还拿不到 XPlayerMiniView，
