@@ -1160,25 +1160,27 @@
     if (!ownRepo()) return original.getLyric(id);
     return { lines: [], offsetMs: 0, synced: false, hasWordLevel: false };
   };
+  /* 曲库目录：没有真实曲库时就是**空**——不要回落到 mock 的示例目录，
+   * 否则设置页会显示一个根本不存在的「本地音乐 / 外部 / 0 首歌曲」。
+   * 注意判据是 `lib.mode`：`lib.active` 只表示"数据层归库管"，启动时就是 true。 */
+  function hasLibrary() { return !lib.pending && lib.mode !== "none"; }
+
   repo.getDirectories = function () {
-    if (lib.pending) return [];
-    return lib.active ? [dirEntry()] : original.getDirectories();
+    return hasLibrary() ? [dirEntry()] : [];
   };
-  repo.addDirectory = function (pathStr) {
-    if (lib.active) return dirEntry();
-    return original.addDirectory(pathStr);
+  repo.addDirectory = function () {
+    return hasLibrary() ? dirEntry() : null;   // 真库模式下路径不由页面手填（走 choose()/pick()）
   };
   repo.recheckDirectory = function () {
     if (lib.mode === "shell" && lib.grantId) {
       scanGrant(lib.grantId, lib.rootName, lib.displayPath).catch(function () {});
       return dirEntry();
     }
-    if (lib.active) return dirEntry();
-    return original.recheckDirectory.apply(null, arguments);
+    return hasLibrary() ? dirEntry() : null;
   };
   repo.removeDirectory = function () {
-    if (lib.active) { clear(); return true; }
-    return original.removeDirectory.apply(null, arguments);
+    if (hasLibrary()) { clear(); return true; }
+    return false;
   };
 
   /* ---------------- 歌单（持久化） ---------------- */

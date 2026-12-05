@@ -6467,37 +6467,9 @@
             });
           return;
         }
-        openDialog({
-          title: "添加曲库文件夹",
-          renderBody: function (body) {
-            var field = el("label", "field-label");
-            field.appendChild(document.createTextNode("文件夹路径"));
-            var input = el("input", "text-input");
-            input.type = "text";
-            input.placeholder = "例如：G:\\Music";
-            field.appendChild(input);
-            body.appendChild(field);
-            setTimeout(function () { input.focus(); }, 30);
-          },
-          actions: [
-            { label: "取消" },
-            {
-              label: "添加并扫描",
-              variant: "primary",
-              onClick: function () {
-                var input = dialogBox.querySelector(".text-input");
-                var d = repo.addDirectory(input.value);
-                if (!d) {
-                  toast("请输入有效的路径", { type: "error" });
-                  return true;
-                }
-                toast("已添加「" + d.path + "」，开始扫描", { type: "success" });
-                renderSettingsView();
-                if (!app.scanActive) toggleScan();
-              }
-            }
-          ]
-        });
+        // 浏览器没有目录选择能力时，以前弹一个"手填路径"的对话框——那是 mock 时代的演示路径，
+        // 填了也只加一条假目录（0 首）。现在直接说清楚去哪儿打开，不演假动作。
+        toast("这个浏览器不能直接读取文件夹：请用 Chrome / Edge 打开，或装进 XShell 后在这里选目录", { type: "warn" });
       });
     }
 

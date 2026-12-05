@@ -182,6 +182,9 @@ check("数据层：写失败要响", library.includes("function noteStorageError
 check("数据层：导出/导入入口", library.includes("function exportData") && library.includes("function importData") &&
   app.includes("btn-data-export") && app.includes("btn-data-import"));
 check("数据层：持久化自检脚本存在", fs.existsSync(path.join(__dirname, "library-store.test.js")));
+/* 没有真实曲库时，设置页的「曲库目录」必须是空的——以前回落到 mock 的示例目录，
+ * 会显示一个根本不存在的「本地音乐 / 外部 / 0 首歌曲」。 */
+check("数据层：无曲库时不回落 mock 目录", library.includes('function hasLibrary() { return !lib.pending && lib.mode !== "none"; }'));
 
 check("播放器：重启恢复", mock.includes("xplayer.playback.v1") && mock.includes("function restorePlayback"));
 check("播放器：在线曲目解析", mock.includes("function resolveOnline"));
