@@ -788,9 +788,9 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `PLUGIN_STATUS` | 4430 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
 | `LYRIC_HOTKEY` | 6262 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 6554 | L4 | 向导步骤 |
+| `wizardStep` | 6526 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 7227 | L4 | 500ms 防抖定时器 |
+| `mainSizeTimer` | 7199 | L4 | 500ms 防抖定时器 |
 | `svcCache` | 4507 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
 | `svcAutoTried` | 4787 | L4 | 同上：自动启动去重集合 |
 | `svcList` | 4508 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
