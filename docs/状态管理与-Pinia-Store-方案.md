@@ -319,14 +319,14 @@
 
 ### 5.10 `useOnlineStore`（Phase 2 ✅ 已落地）
 
-- state：`lastQuery`、`lastResult: shallowRef<Result|null>`、`expand: ref<Record<string,boolean>>`、`tab`、`loading`、`errors`。
+- state：`lastQuery`、`lastResult: shallowRef<Result|null>`、`expand: ref<Record<string,boolean>>`、`tab`、
+  `browseCache: shallowRef<Record<string,{q,list}>>`（Phase 4 起：各 tab 的关键词+结果，含「在线 → 歌单」）。
 - 来源：[app.js:2595-2598](../web/js/app.js#L2595-L2598) 的 `app.online`。
-- `lastResult` 可能含 200×源数 条曲目 → **必须 `shallowRef`**。
-- `app.online` 另外几个**视图现场**字段只在 app.js 本地、不进 store：`group`（当前展开的派生专辑/艺术家组，重渲染后回到这一组）、
-  `playlistQuery` / `playlistResult`（「在线 → 歌单」搜歌单的关键词与结果，从详情返回/切 tab 回来时恢复）、
-  `browseCache`（「在线 → 专辑/艺术家」按关键词搜索的现场，只有当源没有 `listAlbums/listArtists` 时才用）、
+- `lastResult` / `browseCache` 可能含大量曲目 → **必须 `shallowRef`**。
+- **Phase 4 归属**：`tab` 与 `browseCache` 以 store 为主，`app.online` 保留镜像给 `?store=off` 兜底
+  （`onlineTabState / setOnlineTabState / onlineKeywordState / setOnlineKeywordState`）。
+- `app.online` 仍在本地、不进 store 的两个字段：`group`（当前展开的派生专辑/艺术家组，重渲染后回到这一组）、
   `inflight`（按 `kind|id` 共享首屏 `getPlaylist` 请求，防库变更重渲染打两次源）。
-  它们是 L4 视图局部状态，和 `lastResult` 一起被当作"在线搜索现场"。
 
 ### 5.11 `useCacheStore` / `useHostStore` / `usePwaStore`（Phase 2 ✅ 已落地，三个）
 
@@ -583,8 +583,8 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 | **6** 收尾 | 删旧 CustomEvent / 旧渲染器；可选引入 Vite 仅做打包 | — | 门禁恢复单轨 | — |
 
 **Phase 4 进展（2026-12-05）**：`#/online` 的**浏览页**已迁 Vue（`vue-app.js` 的 `OnlineView` + `ownsRoute` 按参数判定，
-详情仍命令式）；命令式浏览页保留为 `?store=off` 兜底。search / now / downloads / settings 待迁，
-视图现场（tab/关键词）下一步收进 `useOnlineStore`。
+详情仍命令式）；命令式浏览页保留为 `?store=off` 兜底。浏览页现场（`tab` / `browseCache`）已收进 `useOnlineStore`，
+`app.online` 只留镜像。search / now / downloads / settings 待迁。
 
 **Phase 1a 落地证据（2026-12-02）**
 
@@ -779,36 +779,36 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 |---|---|---|---|
 | `repo` / `player` | 7/8 | L1/L0 | 引用 |
 | `UI` / `escapeHtml` / `svgIcon` / `coverBox` / `emptyState` / `formatDuration` / `trackDisplayDuration` / `trackSourceBadge` / `isLossless` | 11-19 | L4 | 渲染别名，Phase 3 随视图 |
-| `toastStack` | 78 | L4 | DOM 节点 → `useToastStore` 渲染 |
+| `toastStack` | 109 | L4 | DOM 节点 → `useToastStore` 渲染 |
 | `menuEl` / `menuState` | 82/83 | L4 | 上下文菜单瞬时态，保持 |
 | `dialogBackdrop` / `dialogBox` / `dialogOnClose` | 196-198 | L4 | 对话框瞬时态 |
-| `app` | 356 | L2+L4 | 逐字段见下 |
-| `LOCKED_TRACK_ID` | 381 | 死代码 | 全仓仅 1 次出现（无读取），Phase 1a 删除 |
-| `activeRefresh` | 583 | L4 | 当前视图刷新钩子，Phase 3 删 |
+| `app` | 387 | L2+L4 | 逐字段见下 |
+| `LOCKED_TRACK_ID` | 412 | 死代码 | 全仓仅 1 次出现（无读取），Phase 1a 删除 |
+| `activeRefresh` | 614 | L4 | 当前视图刷新钩子，Phase 3 删 |
 | `navHistory` / `navPointer` | 771/772 | L2 | → `useUiStore` |
 | `searchInput` / `searchBox` | 904/905 | L4 | DOM 引用 |
-| `searchDebounce` | 1026 | L4 | 定时器（250ms） |
-| `viewHost` | 1136 | L4 | Vue 挂载点（Phase 3） |
-| `currentVirtualList` | 1137 | L4 | 虚拟列表实例 |
+| `searchDebounce` | 1057 | L4 | 定时器（250ms） |
+| `viewHost` | 1167 | L4 | Vue 挂载点（Phase 3） |
+| `currentVirtualList` | 1168 | L4 | 虚拟列表实例 |
 | `DL_KEY` / `DL_PAUSE_KEY` / `dlState` | 2023-2025 | L2 | → `useDownloadsStore` |
-| `dlBatches` | 2324 | L0 | 含回调 → `markRaw` Map |
-| `dlNotifyTimer` | 2393 | L4 | 400ms 节流定时器 |
+| `dlBatches` | 2355 | L0 | 含回调 → `markRaw` Map |
+| `dlNotifyTimer` | 2424 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 4711 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4805 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4825 | 常量 | |
-| `PLUGIN_STATUS` | 5061 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4738 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4832 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 4852 | 常量 | |
+| `PLUGIN_STATUS` | 5088 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 6893 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 7189 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 6920 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 7206 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 7889 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 5138 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 5418 | L4 | 同上：自动启动去重集合 |
-| `svcList` | 5139 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `mainSizeTimer` | 7906 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 5165 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 5445 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 5166 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
-| `PKG_CATALOG_URL` | 5976 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7630 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `PKG_CATALOG_URL` | 6003 | 常量 | 插件目录地址（验签后使用） |
+| `viewScroll` | 7647 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 
@@ -826,7 +826,8 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `preferences` | L2 | → `usePreferencesStore`（`theme` 字段删除） |
 | `searchQuery` | L2 | `useUiStore.searchQuery` |
 | `online`（`lastQuery`/`lastResult`/`expand`/`tab`） | L2 | `useOnlineStore` |
-| `online.group` / `online.playlistQuery` / `online.playlistResult` | L4 | 在线视图现场（展开的派生组、搜歌单关键词与结果）；重渲染/返回时恢复，不进 store |
+| `online.group` | L4 | 在线视图现场（展开的派生组）；重渲染/返回时恢复，不进 store |
+| `online.tab` / `online.browseCache` | L2 | Phase 4 起收进 `useOnlineStore`（app.online 只留镜像供 `?store=off`） |
 | `online.inflight` | L4 | 首屏请求共享表（`kind\|id` → Promise），防同一条目被重渲染打两次源 |
 | `wizardTimer` | L4 | 向导定时器 |
 

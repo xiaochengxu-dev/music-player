@@ -123,6 +123,8 @@ check("数据层：批量入库", library.includes("function saveTracks(") &&
 check("数据层：引用型歌单", library.includes("function normalizeRef(") &&
   library.includes("normalizeRef(pl.ref)"));
 check("数据层：引用换源", library.includes("repo.updatePlaylistRef"));
+check("数据层：在线浏览现场进 store",
+  read("js/store/online.js").includes("browseCache") && app.includes("setOnlineKeywordState"));
 check("Vue 视图：在线浏览页模板", indexHtml.includes('id="tpl-online-view"') &&
   indexHtml.includes('data-testid="online-view-vue"'));
 check("Vue 视图：在线浏览页接管（详情仍走命令式）", vueApp.includes("function ownsRoute(") &&

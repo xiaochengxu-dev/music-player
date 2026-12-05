@@ -237,6 +237,8 @@
 
       var tab = Vue.ref(App.onlineTab() || "");
       if (!tabs.some(function (t) { return t[0] === tab.value; })) tab.value = tabs.length ? tabs[0][0] : "";
+      // 首次进入也把 tab 落到 store（线上现场以 store 为主，app.online 只做兜底镜像）
+      if (tab.value) App.setOnlineTab(tab.value);
 
       var items = Vue.ref([]);
       var status = Vue.ref("");

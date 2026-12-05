@@ -56,6 +56,37 @@
     } catch (e) { /* store 未启用时忽略 */ }
   }
 
+  /* Phase 4：在线浏览页的"现场"（tab / 关键词结果）以 store 为主，
+   * app.online 保留一份镜像，供 ?store=off / Vue 不可用时兜底。 */
+  function onlineStoreHandle() {
+    var SS = window.__XPLAYER_STORES__;
+    return (SS && SS.enabled && SS.stores) ? SS.stores.online : null;
+  }
+  function onlineTabState() {
+    var st = onlineStoreHandle();
+    if (st) return st.tab || "";
+    return (app.online && app.online.tab) || "";
+  }
+  function setOnlineTabState(tab) {
+    if (!app.online) app.online = {};
+    app.online.tab = tab;
+    var st = onlineStoreHandle();
+    if (st) st.tab = tab;
+    onlinePublish();
+  }
+  function onlineKeywordState(tab) {
+    var st = onlineStoreHandle();
+    if (st && typeof st.getKeyword === "function") return st.getKeyword(tab);
+    return (app.online && app.online.browseCache && app.online.browseCache[tab]) || null;
+  }
+  function setOnlineKeywordState(tab, data) {
+    if (!app.online) app.online = {};
+    app.online.browseCache = app.online.browseCache || {};
+    app.online.browseCache[tab] = data;
+    var st = onlineStoreHandle();
+    if (st && typeof st.setKeyword === "function") st.setKeyword(tab, data);
+  }
+
   function formatLongDuration(ms) {
     if (!ms || ms < 0) return "0 分钟";
     var mins = Math.round(ms / 60000);
@@ -3956,11 +3987,11 @@
     if (caps.albums) tabs.push(["albums", "专辑"]);
     if (caps.artists) tabs.push(["artists", "艺术家"]);
     if (caps.playlists) tabs.push(["playlists", "歌单"]);
-    if (!app.online.tab || !tabs.some(function (t) { return t[0] === app.online.tab; })) {
-      app.online.tab = tabs[0][0];
-      onlinePublish();
+    var initialTab = onlineTabState();
+    if (!initialTab || !tabs.some(function (t) { return t[0] === initialTab; })) {
+      setOnlineTabState(tabs[0][0]);
     }
-    var tab = app.online.tab;
+    var tab = onlineTabState();
 
     /* 源声明了 albums / artists 但没有列表接口（只支持关键词搜索）：给它「搜专辑 / 搜艺术家」，
      * 而不是一个永远空的列表。卡片点进去仍是 getAlbum / getArtist 详情（可关注、可收藏范围）。 */
@@ -3974,7 +4005,7 @@
       var label = kindTab === "albums" ? "专辑" : "艺术家";
       var placeholder = kindTab === "albums" ? "搜专辑，例如：ZARD / 1993" : "搜艺术家，例如：刘德华 / ZARD";
       var sources = S.capSources(kindTab);
-      var cache = (app.online.browseCache || {})[kindTab];
+      var cache = onlineKeywordState(kindTab);
       mount(
         '<div class="page-scroll">' +
         '<div class="page-header"><div><h1 class="page-title">在线</h1>' +
@@ -4013,8 +4044,7 @@
         grid.innerHTML = '<div class="settings-row-desc">正在搜「' + escapeHtml(q) + "」…</div>";
         window.XPlayerSources.search(q, { sources: sources, limit: 200, timeoutMs: 12000 }).then(function (r) {
           var list = (kindTab === "albums" ? r && r.albums : r && r.artists) || [];
-          app.online.browseCache = app.online.browseCache || {};
-          app.online.browseCache[kindTab] = { q: q, list: list };
+          setOnlineKeywordState(kindTab, { q: q, list: list });
           if (!grid.isConnected) return;   // 用户已经切走：只留缓存
           paint(list, r && r.errors);
         }).catch(function (e) {
@@ -4027,8 +4057,7 @@
       onView(function (e) {
         var t = e.target.closest("[data-online-tab]");
         if (t) {
-          app.online.tab = t.getAttribute("data-online-tab");
-          onlinePublish();
+          setOnlineTabState(t.getAttribute("data-online-tab"));
           renderOnlineView();
         }
       });
@@ -4052,7 +4081,7 @@
       );
       var plGrid = $("#online-grid");
       var plInput = $("#online-playlist-q");
-      /** 渲染/恢复这一批歌单结果（缓存来自 app.online.playlistResult）。 */
+      /** 渲染/恢复这一批歌单结果（缓存来自在线浏览页现场）。 */
       function paintPlaylists(list, errors) {
         if (!list.length) {
           plGrid.innerHTML = '<div class="settings-row-desc">没有搜到歌单' +
@@ -4064,8 +4093,9 @@
       }
       // 回到这个页（从详情返回 / 切 tab 再切回 / 库变更重渲染）时恢复上次的关键词与结果，
       // 不用让用户重新输入一遍——以前这里每次都从空输入框开始。
-      if (app.online.playlistQuery) plInput.value = app.online.playlistQuery;
-      if (app.online.playlistResult) paintPlaylists(app.online.playlistResult);
+      var plCache = onlineKeywordState("playlists");
+      if (plCache && plCache.q) plInput.value = plCache.q;
+      if (plCache && plCache.list) paintPlaylists(plCache.list);
 
       function runPlaylistSearch() {
         var q = String(plInput.value || "").trim();
@@ -4076,8 +4106,7 @@
         plGrid.innerHTML = '<div class="settings-row-desc">正在搜「' + escapeHtml(q) + "」…</div>";
         window.XPlayerSources.search(q, { sources: plSources, limit: 200, timeoutMs: 12000 }).then(function (r) {
           var list = (r && r.playlists) || [];
-          app.online.playlistQuery = q;
-          app.online.playlistResult = list;
+          setOnlineKeywordState("playlists", { q: q, list: list });
           if (!plGrid.isConnected) return;   // 用户已经切走：只留缓存，不往旧节点里画
           paintPlaylists(list, r && r.errors);
         }).catch(function (e) {
@@ -4090,8 +4119,7 @@
       onView(function (e) {
         var t = e.target.closest("[data-online-tab]");
         if (t) {
-          app.online.tab = t.getAttribute("data-online-tab");
-      onlinePublish();
+          setOnlineTabState(t.getAttribute("data-online-tab"));
           renderOnlineView();
         }
       });
@@ -4128,8 +4156,7 @@
     onView(function (e) {
       var t = e.target.closest("[data-online-tab]");
       if (t) {
-        app.online.tab = t.getAttribute("data-online-tab");
-      onlinePublish();
+        setOnlineTabState(t.getAttribute("data-online-tab"));
         renderOnlineView();
       }
     });
@@ -6984,20 +7011,10 @@
     onlineCardHtml: onlineCardHtml,
     openOnlineDetail: openOnlineDetail,
     quickPlayOnline: quickPlayOnline,
-    onlineTab: function () { return (app.online && app.online.tab) || ""; },
-    setOnlineTab: function (tab) {
-      if (!app.online) app.online = {};
-      app.online.tab = tab;
-      onlinePublish();
-    },
-    onlineKeyword: function (tab) {
-      return (app.online && app.online.browseCache && app.online.browseCache[tab]) || null;
-    },
-    setOnlineKeyword: function (tab, data) {
-      if (!app.online) app.online = {};
-      app.online.browseCache = app.online.browseCache || {};
-      app.online.browseCache[tab] = data;
-    },
+    onlineTab: onlineTabState,
+    setOnlineTab: setOnlineTabState,
+    onlineKeyword: onlineKeywordState,
+    setOnlineKeyword: setOnlineKeywordState,
     loadOnlineTab: function (tab) {
       var S = window.XPlayerSources;
       if (!S) return Promise.resolve([]);
