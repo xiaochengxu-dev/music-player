@@ -3739,6 +3739,78 @@
     }
     var tab = app.online.tab;
 
+    /* 源声明了 albums / artists 但没有列表接口（只支持关键词搜索）：给它「搜专辑 / 搜艺术家」，
+     * 而不是一个永远空的列表。卡片点进去仍是 getAlbum / getArtist 详情（可关注、可收藏范围）。 */
+    if ((tab === "albums" || tab === "artists") &&
+        !S.supports(tab === "albums" ? "listAlbums" : "listArtists")) {
+      renderOnlineKeywordTab(tab);
+      return;
+    }
+
+    function renderOnlineKeywordTab(kindTab) {
+      var label = kindTab === "albums" ? "专辑" : "艺术家";
+      var placeholder = kindTab === "albums" ? "搜专辑，例如：ZARD / 1993" : "搜艺术家，例如：刘德华 / ZARD";
+      var sources = S.capSources(kindTab);
+      var cache = (app.online.browseCache || {})[kindTab];
+      mount(
+        '<div class="page-scroll">' +
+        '<div class="page-header"><div><h1 class="page-title">在线</h1>' +
+        '<p class="page-subtitle">在支持' + label + '的源里按关键词搜' + label + ' · 也可以直接在搜索页搜</p></div>' +
+        onlineTabsHtml(tabs, kindTab) + "</div>" +
+        '<div class="online-playlist-search">' +
+        '<input type="text" class="text-input" id="online-keyword-q" data-testid="online-keyword-search" ' +
+        'placeholder="' + placeholder + '" autocomplete="off" aria-label="搜在线' + label + '" />' +
+        '<button type="button" class="btn btn-primary" id="online-keyword-search-btn">搜' + label + "</button>" +
+        "</div>" +
+        '<div id="online-keyword-grid" class="album-grid"><div class="settings-row-desc">输入关键词后搜' + label + '；结果点卡片进详情。</div></div>' +
+        "</div>"
+      );
+      var grid = $("#online-keyword-grid");
+      var input = $("#online-keyword-q");
+      function paint(list, errors) {
+        if (!list.length) {
+          grid.innerHTML = '<div class="settings-row-desc">没有搜到' + label +
+            (errors && errors.length ? "（部分源失败）" : "") + "，换个关键词试试。</div>";
+          return;
+        }
+        grid.innerHTML = list.map(function (it) { return onlineCardHtml(it, kindTab); }).join("");
+        bindOnlineCards(grid);
+      }
+      // 切 tab / 从详情返回 / 库变更重渲染时恢复上次关键词与结果
+      if (cache && cache.q) {
+        input.value = cache.q;
+        if (cache.list) paint(cache.list);
+      }
+      function run() {
+        var q = String(input.value || "").trim();
+        if (!q) {
+          grid.innerHTML = '<div class="settings-row-desc">先输入关键词</div>';
+          return;
+        }
+        grid.innerHTML = '<div class="settings-row-desc">正在搜「' + escapeHtml(q) + "」…</div>";
+        window.XPlayerSources.search(q, { sources: sources, limit: 200, timeoutMs: 12000 }).then(function (r) {
+          var list = (kindTab === "albums" ? r && r.albums : r && r.artists) || [];
+          app.online.browseCache = app.online.browseCache || {};
+          app.online.browseCache[kindTab] = { q: q, list: list };
+          if (!grid.isConnected) return;   // 用户已经切走：只留缓存
+          paint(list, r && r.errors);
+        }).catch(function (e) {
+          if (!grid.isConnected) return;
+          grid.innerHTML = '<div class="settings-row-desc">搜索失败：' + escapeHtml((e && e.message) || e) + "</div>";
+        });
+      }
+      $("#online-keyword-search-btn").addEventListener("click", run);
+      input.addEventListener("keydown", function (e) { if (e.key === "Enter") run(); });
+      onView(function (e) {
+        var t = e.target.closest("[data-online-tab]");
+        if (t) {
+          app.online.tab = t.getAttribute("data-online-tab");
+          onlinePublish();
+          renderOnlineView();
+        }
+      });
+    }
+
     // 源声明了 playlists 但没有列表接口：给「搜歌单」，不要显示一个永远空的列表
     if (tab === "playlists" && !S.supports("listPlaylists")) {
       var plSources = S.capSources("playlists");

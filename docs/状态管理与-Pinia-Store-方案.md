@@ -324,6 +324,7 @@
 - `lastResult` 可能含 200×源数 条曲目 → **必须 `shallowRef`**。
 - `app.online` 另外几个**视图现场**字段只在 app.js 本地、不进 store：`group`（当前展开的派生专辑/艺术家组，重渲染后回到这一组）、
   `playlistQuery` / `playlistResult`（「在线 → 歌单」搜歌单的关键词与结果，从详情返回/切 tab 回来时恢复）、
+  `browseCache`（「在线 → 专辑/艺术家」按关键词搜索的现场，只有当源没有 `listAlbums/listArtists` 时才用）、
   `inflight`（按 `kind|id` 共享首屏 `getPlaylist` 请求，防库变更重渲染打两次源）。
   它们是 L4 视图局部状态，和 `lastResult` 一起被当作"在线搜索现场"。
 
@@ -788,21 +789,21 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `dlBatches` | 2142 | L0 | 含回调 → `markRaw` Map |
 | `dlNotifyTimer` | 2211 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 4398 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4492 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4512 | 常量 | |
-| `PLUGIN_STATUS` | 4748 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4470 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4564 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 4584 | 常量 | |
+| `PLUGIN_STATUS` | 4820 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 6580 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 6844 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 6652 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 6916 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 7542 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 4825 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 5105 | L4 | 同上：自动启动去重集合 |
-| `svcList` | 4826 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `mainSizeTimer` | 7614 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 4897 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 5177 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 4898 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
-| `PKG_CATALOG_URL` | 5663 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7285 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `PKG_CATALOG_URL` | 5735 | 常量 | 插件目录地址（验签后使用） |
+| `viewScroll` | 7357 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 

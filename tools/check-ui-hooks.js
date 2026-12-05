@@ -79,6 +79,8 @@ const APP_HOOKS = [
   ["在线歌单截断提示", "online-playlist-truncated"],
   ["在线歌单关键词搜索", 'data-testid="online-playlist-search"'],
   ["在线页歌单搜索回退", '!S.supports("listPlaylists")'],
+  ["在线页专辑/艺术家搜索回退", '!S.supports(tab === "albums" ? "listAlbums" : "listArtists")'],
+  ["在线关键词搜索框", 'data-testid="online-keyword-search"'],
   ["在线详情加载更多", "data-online-load-more"],
   ["在线详情滚动自动加载", "footNearViewport"],
   ["在线详情短列表自动补页", "function autoFill"],
