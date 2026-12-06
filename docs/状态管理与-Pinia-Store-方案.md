@@ -406,7 +406,7 @@ var useLibraryStore = Pinia.defineStore("library", function () {
 | topic/通道 | 方向 | payload | owner |
 |---|---|---|---|
 | `xplayer-sync` / `prefs` | 双向 | `{theme, skin}` | prefs.js（Phase 2 后 store 代理） |
-| `xplayer.sync`（壳 ev.publish） | 主窗→歌词窗 | `{type:"player-state", state, track, lyric}` | mock.js `broadcastState` |
+| `xplayer.sync`（壳 ev.publish） | 主窗→歌词窗 | 轻量 tick：`{type:"player-state", state:{status,positionMs,durationMs}, trackId}`；换歌/歌词/`request-sync` 时追加 `track` + `lyric`（UTF-8 ≤56KB） | mock.js `broadcastState` |
 | `player-state`（BroadcastChannel） | 同上 | 同上 | 同上 |
 | `overlay-cmd` | 歌词窗→主窗 | `toggle/next/prev/close/request-sync` | [mock.js:1858-1872](../web/js/mock.js#L1858-L1872) |
 | `SKIP_WAITING` | page→SW | 无 | [pwa.js:160](../web/js/pwa.js#L160) → [sw.js:97-101](../web/sw.js#L97-L101) |
@@ -744,7 +744,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | 标识 | 行 | 归属 | 落点 / 说明 |
 |---|---|---|---|
 | `repo` | 520 | L1 | 数据仓库，保持 |
-| `player` | 1543 | L0 | 播放引擎，保持 |
+| `player` | 1637 | L0 | 播放引擎，保持 |
 | `USE_MOCK` | 253 | L1 | 由 `?mock=1` 派生，决定是否装载原型数据 |
 | `TOTAL_TRACKS` | 262 | L1 | mock 压测规模（5000 / 0） |
 | `XPLAYER_USE_MOCK`（window 全局） | 257 | 引导期 | `?mock=1` 的跨模块传递，[library.js:60](../web/js/library.js#L60) 读取 |
@@ -754,11 +754,12 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `tickTimer` / `lastTickAt` | 685/686 | L0 | 定时器，保持 |
 | `PLAYBACK_KEY` / `saveTimer` / `restoreDone` | 692/693/694 | L0 | 播放持久化，保持 |
 | `channel` | 775 | L0 | 跨窗通道，保持 |
-| `audioElCache` | 801 | L0 | `<audio>` 缓存，保持 |
+| `audioElCache` | 805 | L0 | `<audio>` 缓存，保持 |
 | `NORM_SETTING_KEY` / `NORM_CACHE_KEY` / `NORM_TARGET` / `NORM_CEIL_DB` / `NORM_MAX_BYTES` / `NORM_MAX_SECONDS` / `NORM_CACHE_MAX` | 800-806 | 常量/L1 | 引擎内部 |
 | `norm` / `normDecodeCtx` | 808/809 | L0 | `norm.gain` 只读镜像 → L3 |
 | `PRELOAD_KEY` / `preload` | 1140/1141 | L0 | `preload.enabled` 镜像 → `usePreferencesStore`；`trackId/url/pending/el` 留 L0 |
-| `lyricProvider` | 1443 | L1 | 注入点，保持 |
+| `lyricProvider` | 1447 | L1 | 注入点，保持 |
+| `lastRemoteTrackId` / `lastRemoteLyricKey` / `fullRetry` | — | L0 | 浮层广播的「上次整包」记账：只在换歌 / 歌词变化时带 track+lyric（避免 64KB 超限）；整包被 ev.publish 节流合并时 `fullRetry` 负责补发 |
 | `ARTISTS_SEED` / `ALBUMS_SEED` / `FEATURED_TRACKS` / `TITLE_PREFIX` / `TITLE_SUFFIX` / `FORMATS` / `TRACKS` / `trackById` / `artistById` / `albumById` / `baseAdded` / `ALBUMS` / `ARTISTS` / `PLAYLISTS` / `LYRICS` / `DIRECTORIES` | 37-479 | L1 | 仅 `?mock=1` 生效的原型数据 |
 
 ### A.2 `web/js/library.js`
@@ -811,15 +812,15 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `PLUGIN_STATUS` | 5238 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
 | `LYRIC_HOTKEY` | 7070 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 7421 | L4 | 向导步骤 |
+| `wizardStep` | 7426 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 8151 | L4 | 500ms 防抖定时器 |
+| `mainSizeTimer` | 8156 | L4 | 500ms 防抖定时器 |
 | `svcCache` | 5315 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
 | `svcAutoTried` | 5595 | L4 | 同上：自动启动去重集合 |
 | `svcList` | 5316 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
 | `PKG_CATALOG_URL` | 6153 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7862 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `viewScroll` | 7867 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 

@@ -12,14 +12,23 @@
   <meta name="apple-mobile-web-app-title" content="音匣">
   <link rel="stylesheet" href="css/tokens.css">
   <style>
-    /* Fully transparent desktop lyrics window (wry transparent overlay) */
-    html,
-    body {
+    /* 纯色圆角窗口：和主窗一样是实色面板，不再用透明底 + 描边框 */
+    html {
       margin: 0;
       padding: 0;
       width: 100%;
       height: 100%;
       background: transparent;
+      overflow: hidden;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-base);
+      border-radius: var(--r-lg);
       overflow: hidden;
       font-family: var(--font-ui);
       user-select: none;
@@ -39,9 +48,6 @@
 
     body[data-mode="editing"] {
       pointer-events: auto;
-      background: transparent;
-      box-shadow: inset 0 0 0 1px var(--overlay-edit-border);
-      border-radius: var(--r-lg);
       cursor: move;
     }
 
@@ -62,7 +68,7 @@
       gap: var(--s-1);
       padding: var(--s-4) var(--s-5);
       text-align: center;
-      /* 桌面歌词就该是「浮在壁纸上的字」：不加底板/毛玻璃，可读性交给描边和阴影 */
+      /* 底板由 body 的实色圆角承担；这里只排歌词 */
       background: transparent;
       transition: opacity var(--d-switch) var(--ease);
     }
@@ -83,9 +89,9 @@
       gap: var(--s-1);
       padding: var(--s-1) var(--s-2);
       border-radius: var(--r-pill);
-      background: var(--overlay-pill-bg);
+      /* 实色面板上，浮条要比底板亮一档才看得见 */
+      background: var(--bg-elev-3);
       border: 1px solid var(--overlay-pill-border);
-      backdrop-filter: blur(6px);
       transition: opacity var(--d-slow) var(--ease);
       z-index: 5;
     }
@@ -197,10 +203,7 @@
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      -webkit-text-stroke: calc(var(--overlay-font-base) * var(--overlay-stroke-ratio)) var(--overlay-stroke-color);
-      paint-order: stroke fill;
-      /* 关键：渐变填充是 background-clip:text，Chromium 会把 text-shadow 画在填充之上，
-         8 向阴影会把整句盖成黑块。可读性只交给描边，阴影只给非逐字行。 */
+      /* 实色底上不需要描边/阴影：两者都会盖住 background-clip:text 的填充 */
       text-shadow: none;
     }
 
@@ -216,9 +219,6 @@
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      -webkit-text-stroke: calc(var(--overlay-font-base) * var(--overlay-stroke-ratio)) var(--overlay-stroke-color);
-      paint-order: stroke fill;
-      /* 同上：阴影会盖住 background-clip:text 的填充 */
       text-shadow: none;
     }
 
@@ -268,69 +268,6 @@
       background: rgba(255, 255, 255, 0.12);
     }
 
-    /* ---- Wallpaper comparison test strip (prototype-only, ?harness=1) ---- */
-    .wallpaper-harness {
-      position: fixed;
-      inset: 0;
-      display: none;
-      z-index: -1;
-    }
-
-    body.show-wallpaper .wallpaper-harness {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      z-index: -1;
-    }
-
-    .wallpaper-harness .wp-dark {
-      background: linear-gradient(160deg, #0B0C0E 0%, #14161A 55%, #1C1F25 100%);
-    }
-
-    .wallpaper-harness .wp-light {
-      background: linear-gradient(160deg, #E8E4DC 0%, #CFC8BC 50%, #B9B1A4 100%);
-    }
-
-    /* 壁纸标签 / 对比开关只在 ?harness=1 的原型里出现，生产歌词窗不显示 */
-    .wp-tag,
-    .harness-toggle {
-      display: none;
-    }
-
-    body.show-wallpaper .wp-tag {
-      display: block;
-    }
-
-    body.show-wallpaper .harness-toggle {
-      display: block;
-    }
-
-    .wp-tag {
-      position: fixed;
-      top: var(--s-2);
-      font-size: var(--t-micro-size);
-      color: rgba(255, 255, 255, 0.55);
-      letter-spacing: 0.08em;
-      z-index: 4;
-      pointer-events: none;
-    }
-
-    .wp-tag.left { left: 25%; transform: translateX(-50%); }
-    .wp-tag.right { left: 75%; transform: translateX(-50%); color: rgba(20, 22, 26, 0.55); }
-
-    .harness-toggle {
-      position: fixed;
-      bottom: var(--s-2);
-      left: 50%;
-      transform: translateX(-50%);
-      font-size: var(--t-micro-size);
-      color: rgba(255, 255, 255, 0.4);
-      background: none;
-      border: 0;
-      cursor: pointer;
-      z-index: 7;
-      pointer-events: auto;
-    }
-
     @media (prefers-reduced-motion: reduce) {
       *,
       *::before,
@@ -342,14 +279,6 @@
   </style>
 </head>
 <body data-mode="locked">
-  <!-- Two-tone wallpaper strip to verify stroke readability on both extremes -->
-  <div class="wallpaper-harness" aria-hidden="true">
-    <div class="wp-dark"></div>
-    <div class="wp-light"></div>
-  </div>
-  <span class="wp-tag left" aria-hidden="true">深色壁纸</span>
-  <span class="wp-tag right" aria-hidden="true">浅色壁纸</span>
-
   <!-- Editing-state toolbar (auto-fades after 3s of no interaction) -->
   <div class="overlay-toolbar" id="overlay-toolbar" role="toolbar" aria-label="歌词窗控制">
     <button type="button" class="tb-btn" id="tb-prev" title="上一首" aria-label="上一首">
@@ -384,8 +313,6 @@
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 8L8 20"></path><path d="M20 14l-6 6"></path></svg>
   </div>
 
-  <button type="button" class="harness-toggle" id="harness-toggle">切换壁纸对比 (W)</button>
-
   <script src="js/host.js"></script>
   <!-- 整行歌词的进度估算（lineFill）与主窗/迷你窗共用一份口径 -->
   <script src="js/lyric.js"></script>
@@ -415,14 +342,6 @@
     var channel = null;
     var demoTimer = null;
     var fadeTimer = null;
-    // 壁纸对比是原型自检用的：只有 ?harness=1 才挂标签/开关/快捷键，生产歌词窗不带这些零件
-    function harnessEnabled() {
-      try {
-        return new URLSearchParams(location.search).get("harness") === "1";
-      } catch (e) {
-        return false;
-      }
-    }
 
     var host = window.XPlayerHost || null;
     var hostReady = host ? host.ready : Promise.resolve(null);
@@ -504,7 +423,11 @@
         linePrev.hidden = true;
         lineTr.hidden = true;
         lineCurrent.className = "line-current" + (playerState.status === "paused" ? " is-paused" : "");
-        lineCurrent.innerHTML = "纯音乐，请欣赏";
+        // 没有歌词对象但确实在放歌（在线曲目常这样）：降级成「♪ 歌名 · 歌手」，
+        // 别让用户在播放时看到「纯音乐，请欣赏」
+        lineCurrent.innerHTML = currentTrack
+          ? '<span class="line-instrumental">♪ ' + escapeHtml(currentTrack.title) + " · " + escapeHtml(currentTrack.artist) + "</span>"
+          : "纯音乐，请欣赏";
         return;
       }
       if (!lyric.lines.length) {
@@ -604,7 +527,9 @@
       }, 180);
     }
 
-    /* ---- Inbound sync from main window ---- */
+    /* ---- Inbound sync from main window ----
+     * 主窗每 tick 只发轻量包（state + trackId）；换歌/歌词迟到时才带 track + lyric。
+     * 所以：没有 track 不代表换歌，按 trackId 判断；没有 lyric 就沿用上一份。 */
     var lastSeenTrackId = null;
 
     if (channel) {
@@ -612,13 +537,20 @@
         var msg = ev.data || {};
         if (msg.type !== "player-state") return;
         playerState = msg.state || playerState;
-        var id = msg.track ? msg.track.id : null;
+        var id = Object.prototype.hasOwnProperty.call(msg, "trackId")
+          ? msg.trackId
+          : (msg.track ? msg.track.id : lastSeenTrackId);
         if (id !== lastSeenTrackId) {
-          lastSeenTrackId = id;
-          transitionTo(msg.track || null, msg.lyric || null);
+          if (msg.track) {
+            lastSeenTrackId = id;
+            transitionTo(msg.track, msg.lyric || null);
+          } else {
+            // 只收到「换歌了」的轻量包（整包可能丢了）：主动再要一次全量
+            try { channel.postMessage({ type: "overlay-cmd", cmd: "request-sync" }); } catch (e) {}
+          }
         } else {
-          currentTrack = msg.track || currentTrack;
-          lyric = msg.lyric || lyric;
+          if (msg.track) currentTrack = msg.track;
+          if (msg.lyric !== undefined) lyric = msg.lyric;
           render();
         }
       };
@@ -708,7 +640,6 @@
 
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") setMode("locked");
-      else if ((e.key === "w" || e.key === "W") && harnessEnabled()) toggleWallpaper();
       else if (e.key === "l" || e.key === "L") setMode(state.mode === "editing" ? "locked" : "editing");
     });
 
@@ -783,15 +714,6 @@
       }
       document.addEventListener("mousemove", onMove);
       document.addEventListener("mouseup", onUp);
-    });
-
-    /* Wallpaper comparison harness toggle (prototype-only) */
-    function toggleWallpaper() {
-      document.body.classList.toggle("show-wallpaper");
-    }
-    document.getElementById("harness-toggle").addEventListener("click", function (e) {
-      e.stopPropagation();
-      toggleWallpaper();
     });
 
     /* Ctrl + 滚轮调字号（和工具栏 ± 一致） */

@@ -7093,7 +7093,12 @@
     return ensureLyricHotkey()
       .then(function () { return findLyricWindow(); })
       .then(function (existing) {
-        if (existing) return host.setOverlay(existing.window_id, { visible: true }).then(function () { return true; });
+        if (existing) {
+          // 浮层已经开着（例如主窗刚重载过）：也要把「有浮层」的标记补上，
+          // 否则 mock.js 的 broadcastState 会一直以为没有浮层，歌词窗收不到任何状态
+          window.__xplayerRemoteWindows = 1;
+          return host.setOverlay(existing.window_id, { visible: true }).then(function () { return true; });
+        }
         var w = 720;
         var h = 180;
         var dpr = window.devicePixelRatio || 1;
@@ -8224,6 +8229,15 @@
         if (window.innerWidth >= 700 && window.innerHeight >= 500) return;
         var s = mainWindowSize();
         hostBoot.setMainSize(s.w, s.h).catch(function () { /* 老壳不改尺寸，保持原样 */ });
+      });
+    }
+
+    // 主窗重载（PWA 换版 / 手动刷新）后歌词窗可能还开着：用 win.list 重新对账。
+    // 不补这一步，mock.js 的 broadcastState 会一直以为「没有浮层」而不推状态，
+    // 歌词窗就永远停在初始文案（2026-12-06 的现场）。
+    if (hostBoot && hostBoot.has("win.list")) {
+      hostBoot.ready.then(function () {
+        refreshRemoteWindowCount().catch(function () { /* 老壳没有 win.list 就跳过 */ });
       });
     }
 

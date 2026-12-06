@@ -780,10 +780,14 @@
         onmessage: null,
         postMessage: function (msg) {
           try {
-            global
+            // 把 promise 交给调用方：壳的 ev.publish 会回 {delivered, coalesced}，
+            // 整包被 33ms 节流合并掉时要能重发（request-sync 的首帧就是这么丢的）
+            return global
               .__XSHELL__.call("ev.publish", { topic: "xplayer.sync", data: msg, target: "others" })
               .catch(function () {});
-          } catch (e) { /* 桥不可用时静默 */ }
+          } catch (e) {
+            return null;
+          }
         }
       };
       global.__XSHELL_EV__ = function (topic, data) {
@@ -1455,18 +1459,108 @@
     return repo.getLyric(trackId);
   }
 
-  function broadcastState() {
+  /* 桌面歌词窗只需要「状态 + 当前句」，不需要整份播放器状态。
+   * 以前每次 tick 都把 state（含 queue）+ 整份 track + 整份歌词塞进 ev.publish：
+   * 大队列 + 逐字歌词轻松超过壳的 64KB 上限，壳回 ETOOLARGE，浮层从此停在
+   * 「纯音乐，请欣赏」（2026-12-06 在 XShell 审计日志里抓到的就是这个）。
+   * 现在的口径：
+   *   - 每 tick：{ type, state:{status,positionMs,durationMs}, trackId }（~100B）
+   *   - 换歌 / 歌词迟到 / request-sync：再带上瘦身后的 track + lyric
+   */
+  var lastRemoteTrackId;      // undefined = 还没发过整包
+  var lastRemoteLyricKey = "";
+  var fullRetry = 0;          // 整包被节流合并后的补发次数
+
+  function lyricKeyOf(lyric) {
+    if (!lyric) return "null";
+    var lines = lyric.lines || [];
+    return lines.length + "|" + (lyric.synced ? 1 : 0) + "|" + (lyric.hasWordLevel ? 1 : 0);
+  }
+
+  /** JSON 序列化后的 UTF-8 字节数：壳按字节判 64KB，中文一个字 3 字节，不能按字符数算。 */
+  function utf8Bytes(value) {
+    var s = JSON.stringify(value) || "";
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s).length;
+    return unescape(encodeURIComponent(s)).length;
+  }
+
+  /** 整包里的歌词压到 ~56KB（UTF-8）以内：先丢逐字时间轴，还超就按行截断。 */
+  function fitLyric(lyric) {
+    if (!lyric) return null;
+    var LIMIT = 56000;
+    try {
+      if (utf8Bytes(lyric) > LIMIT) {
+        lyric = {
+          offsetMs: lyric.offsetMs || 0,
+          synced: !!lyric.synced,
+          hasWordLevel: false,
+          lines: (lyric.lines || []).map(function (l) {
+            return { t: l.t, text: l.text, tr: l.tr || null };
+          })
+        };
+      }
+      var lines = lyric.lines || [];
+      var keep = lines.length;
+      while (keep > 1 && utf8Bytes({ lines: lines.slice(0, keep) }) > LIMIT - 2000) {
+        keep = Math.floor(keep / 2);
+      }
+      if (keep < lines.length) {
+        lyric = { offsetMs: lyric.offsetMs, synced: lyric.synced, hasWordLevel: false, lines: lines.slice(0, keep) };
+      }
+      return lyric;
+    } catch (e) {
+      return null; // 循环引用之类：宁可没有歌词，也别让整包发不出去
+    }
+  }
+
+  function broadcastState(force) {
     if (!channel) return;
-    // 没有浮层窗口时不向壳广播（ev.publish 有 30 次/秒配额，别空转）
-    if (!global.__xplayerRemoteWindows) return;
+    // 哨兵只管壳内：ev.publish 有 30 次/秒配额，没浮层时别空转。
+    // 浏览器里的 BroadcastChannel 没有配额，不设哨兵（否则开两个标签页调试时浮层永远是死的）。
+    var shellChannel = !!(global.__XSHELL__ && typeof global.__XSHELL__.call === "function");
+    if (shellChannel && !global.__xplayerRemoteWindows) return;
     try {
       var track = state.trackId ? repo.getTrack(state.trackId) : null;
-      channel.postMessage({
+      var lyric = currentLyric(state.trackId);
+      var lyricKey = lyricKeyOf(lyric);
+      var full = !!force || state.trackId !== lastRemoteTrackId || lyricKey !== lastRemoteLyricKey;
+      var msg = {
         type: "player-state",
-        state: Object.assign({}, state),
-        track: track,
-        lyric: currentLyric(state.trackId)
-      });
+        state: {
+          status: state.status,
+          positionMs: state.positionMs,
+          durationMs: state.durationMs
+        },
+        trackId: state.trackId || null
+      };
+      if (full) {
+        // 只给浮层要用的字段：path/cover/queue 这些它不读，别塞进 64KB 配额里
+        msg.track = track
+          ? {
+            id: track.id,
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            durationMs: track.durationMs
+          }
+          : null;
+        msg.lyric = fitLyric(lyric);
+        lastRemoteTrackId = state.trackId;
+        lastRemoteLyricKey = lyricKey;
+      }
+      var sent = channel.postMessage(msg);
+      // 整包（换歌 / 首帧）被 ev.publish 的 33ms 节流合并掉时补发：轻量 tick 丢了无所谓，
+      // 整包丢了浮层就停在旧内容，所以只给整包重试（最多 3 次）
+      if (full && sent && typeof sent.then === "function") {
+        sent.then(function (r) {
+          if (r && r.delivered === 0 && r.coalesced && fullRetry < 3) {
+            fullRetry += 1;
+            setTimeout(function () { broadcastState(true); }, 60);
+          } else {
+            fullRetry = 0;
+          }
+        }).catch(function () {});
+      }
     } catch (e) {
       // Ignore BroadcastChannel restriction on file://
     }
@@ -1862,7 +1956,12 @@
         if (msg.cmd === "toggle") player.togglePlay();
         else if (msg.cmd === "next") player.next(false);
         else if (msg.cmd === "prev") player.prev();
-        else if (msg.cmd === "request-sync") broadcastState();
+        else if (msg.cmd === "request-sync") {
+          // 浮层主动要一帧 = 它确实开着；把「没有浮层」的旧标记纠正回来，
+          // 否则主窗重载后它会被 broadcastState 的哨兵一直挡住
+          global.__xplayerRemoteWindows = 1;
+          broadcastState(true);
+        }
         else if (msg.cmd === "close") {
           try {
             global.dispatchEvent(new CustomEvent("xplayer:close-overlay"));
