@@ -61,11 +61,10 @@
   /* Desktop Lyrics Overlay Tokens */
   --overlay-pill-bg: rgba(11, 12, 14, 0.84);
   --overlay-pill-border: rgba(255, 255, 255, 0.12);
-  --overlay-panel-bg: rgba(11, 12, 14, 0.42);
-  --overlay-edit-bg: rgba(11, 12, 14, 0.28);
   --overlay-edit-border: rgba(255, 122, 69, 0.55);
   --overlay-stroke-color: #000000;
-  --overlay-stroke-w: 3px;
+  /* 描边宽度 = 字号 × 比例（36px → ~3px）。固定 3px 在 24px 时会把 background-clip:text 的填充吃掉 */
+  --overlay-stroke-ratio: 0.0833;
   --overlay-text-shadow:
     -2px -2px 0 #000000,
      2px -2px 0 #000000,

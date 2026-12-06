@@ -45,7 +45,14 @@
       cursor: move;
     }
 
+    /* 编辑态把三行让到工具条下面：工具条占顶部 8–38px，字从 40px 起，否则会压住当前行 */
+    body[data-mode="editing"] .overlay-root {
+      padding-top: 40px;
+      padding-bottom: var(--s-2);
+    }
+
     .overlay-root {
+      box-sizing: border-box; /* 不带上 app.css 的全局 reset：不写这行，height:100% + padding 会撑出 32px 并裁掉底部 */
       width: 100%;
       height: 100%;
       display: flex;
@@ -55,10 +62,8 @@
       gap: var(--s-1);
       padding: var(--s-4) var(--s-5);
       text-align: center;
-      /* 半透明底：壁纸深浅都能读清歌词，同时透出后面的桌面 */
-      background: var(--overlay-panel-bg);
-      border-radius: var(--r-lg);
-      backdrop-filter: blur(10px);
+      /* 桌面歌词就该是「浮在壁纸上的字」：不加底板/毛玻璃，可读性交给描边和阴影 */
+      background: transparent;
       transition: opacity var(--d-switch) var(--ease);
     }
 
@@ -130,7 +135,13 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* ---- Lyric lines ---- */
+    /* ---- Lyric lines ----
+     * 三行自上而下：当前行（最大）→ 翻译（较小）→ 下一句（更小、更淡）。
+     * DOM 顺序是 prev/current/tr，用 order 摆成「当前在上」，避免改渲染逻辑。 */
+    .line-current { order: 0; }
+    .line-tr { order: 1; }
+    .line-prev { order: 2; }
+
     .line-prev {
       font-size: calc(var(--overlay-font-base) * 0.75);
       line-height: var(--overlay-line-height);
@@ -186,8 +197,11 @@
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      -webkit-text-stroke: var(--overlay-stroke-w) var(--overlay-stroke-color);
+      -webkit-text-stroke: calc(var(--overlay-font-base) * var(--overlay-stroke-ratio)) var(--overlay-stroke-color);
       paint-order: stroke fill;
+      /* 关键：渐变填充是 background-clip:text，Chromium 会把 text-shadow 画在填充之上，
+         8 向阴影会把整句盖成黑块。可读性只交给描边，阴影只给非逐字行。 */
+      text-shadow: none;
     }
 
     /* Line-level fallback: left-to-right fill over an estimated sung length
@@ -202,8 +216,10 @@
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      -webkit-text-stroke: var(--overlay-stroke-w) var(--overlay-stroke-color);
+      -webkit-text-stroke: calc(var(--overlay-font-base) * var(--overlay-stroke-ratio)) var(--overlay-stroke-color);
       paint-order: stroke fill;
+      /* 同上：阴影会盖住 background-clip:text 的填充 */
+      text-shadow: none;
     }
 
     /* ---- Loading skeleton (three fading grey placeholder blocks) ---- */
@@ -252,7 +268,7 @@
       background: rgba(255, 255, 255, 0.12);
     }
 
-    /* ---- Wallpaper comparison test strip (prototype-only) ---- */
+    /* ---- Wallpaper comparison test strip (prototype-only, ?harness=1) ---- */
     .wallpaper-harness {
       position: fixed;
       inset: 0;
@@ -272,6 +288,20 @@
 
     .wallpaper-harness .wp-light {
       background: linear-gradient(160deg, #E8E4DC 0%, #CFC8BC 50%, #B9B1A4 100%);
+    }
+
+    /* 壁纸标签 / 对比开关只在 ?harness=1 的原型里出现，生产歌词窗不显示 */
+    .wp-tag,
+    .harness-toggle {
+      display: none;
+    }
+
+    body.show-wallpaper .wp-tag {
+      display: block;
+    }
+
+    body.show-wallpaper .harness-toggle {
+      display: block;
     }
 
     .wp-tag {
@@ -385,6 +415,14 @@
     var channel = null;
     var demoTimer = null;
     var fadeTimer = null;
+    // 壁纸对比是原型自检用的：只有 ?harness=1 才挂标签/开关/快捷键，生产歌词窗不带这些零件
+    function harnessEnabled() {
+      try {
+        return new URLSearchParams(location.search).get("harness") === "1";
+      } catch (e) {
+        return false;
+      }
+    }
 
     var host = window.XPlayerHost || null;
     var hostReady = host ? host.ready : Promise.resolve(null);
@@ -670,7 +708,7 @@
 
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") setMode("locked");
-      else if (e.key === "w" || e.key === "W") toggleWallpaper();
+      else if ((e.key === "w" || e.key === "W") && harnessEnabled()) toggleWallpaper();
       else if (e.key === "l" || e.key === "L") setMode(state.mode === "editing" ? "locked" : "editing");
     });
 
