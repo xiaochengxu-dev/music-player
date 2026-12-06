@@ -591,6 +591,8 @@ xplayer.prefs      → { schema: 2, theme, skin, density, desktopLyric, overlayF
 动作重渲染分别走 `xplayer:search-rerender` / `xplayer:settings-rerender`；列表页由 `gridPageOf`/`bindGridPage` 共用，
 详情页由 `detailPage`/`bindDetailList`、`playlistDetailPage`/`bindPlaylistDetail` 共用；音源/欢迎页外壳归 Vue，
 内容由 `paintSources`/`paintWizard` 画笔填充。
+**滚动恢复**：`renderCurrentView()` 的 `viewScroll` 同时记录 Vue 容器（`#view-host-vue`）的 `.page-scroll`，
+`vue.show()` 后用 rAF 恢复（见用户故事文档 §10.32）。
 **仍命令式**：迷你视图的**渲染区域**已全部迁 Vue（Phase 5：`MiniQueue` / `MiniControls` / `MiniLyric` /
 `MiniBar` / `MiniHarness`）；**窗口尺寸与拖拽**属于 XShell 宿主集成（`win.chrome set_size` / `win.set` / 置顶），
 拖拽仍绑在保留的 `header` 上，保留在 mini.js，不是视图。
@@ -811,7 +813,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `LYRIC_HOTKEY` | 7070 | 常量 | `Ctrl+Alt+O` |
 | `wizardStep` | 7421 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 8140 | L4 | 500ms 防抖定时器 |
+| `mainSizeTimer` | 8151 | L4 | 500ms 防抖定时器 |
 | `svcCache` | 5315 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
 | `svcAutoTried` | 5595 | L4 | 同上：自动启动去重集合 |
 | `svcList` | 5316 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |

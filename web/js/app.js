@@ -7869,8 +7869,11 @@
     closeMenu();
     var viewKey = currentViewKey();
     var prevKey = viewHost.getAttribute("data-last-view") || "";
+    var hostVueEl = document.getElementById("view-host-vue");
     if (prevKey) {
-      var leaving = viewHost.querySelector(".page-scroll");
+      // 离开的可能是 Vue 视图（滚动在 #view-host-vue 的 .page-scroll 上）也可能是命令式视图
+      var leavingVue = hostVueEl && !hostVueEl.hidden ? hostVueEl.querySelector(".page-scroll") : null;
+      var leaving = leavingVue || viewHost.querySelector(".page-scroll");
       if (leaving) viewScroll[prevKey] = leaving.scrollTop;
     }
     /* Phase 3/4：Vue 接管的视图（songs、在线浏览页）与命令式渲染互斥。
@@ -7878,6 +7881,14 @@
     var vue = window.__XPLAYER_VUE__;
     if (vue && vue.owns(app.route)) {
       vue.show(app.route);
+      // Vue 视图的滚动恢复：show 之后 DOM 在 nextTick 更新，用 rAF 兜一帧
+      var restoreVueTop = viewScroll[viewKey] || 0;
+      if (restoreVueTop) {
+        requestAnimationFrame(function () {
+          var sc = hostVueEl && hostVueEl.querySelector(".page-scroll");
+          if (sc) sc.scrollTop = restoreVueTop;
+        });
+      }
       if (app.route.name === "search") syncSearchInput(app.route.params.q || "");
       // Vue 接管后也要维护顶栏标题（以前 songs 在 Vue 下标题会停在上一个视图）
       var vueTitle = app.route.name === "online"
