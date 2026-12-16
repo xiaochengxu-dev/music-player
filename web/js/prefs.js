@@ -1,16 +1,19 @@
-/* XPlayer 偏好统一存取（v2）—— 主题 / 换皮 / 界面偏好
+/* XPlayer 偏好统一存取（v3）—— 主题 / 换皮 / 界面偏好
  *
  * 为什么单独一个文件：
  *   以前主题只存在迷你播放器（xplayer.mini.prefs），大界面既不读也不写，
  *   于是「迷你切了浅色，回大界面又变黑」。现在这里是**唯一持久化与 DOM 应用者**，
  *   其它页面（歌词窗、迷你视图）通过 BroadcastChannel 同步，重启也记得。
  *
- * v2（Phase 2）新增：
- *   - 偏好从「只有 theme/skin」扩到一整套界面偏好（见 DEFAULT），全部落在一个键里；
- *   - 旧散键（overlayFontSize / overlayStyle / downloadPlaylist / searchSort / main.size /
- *     mini.prefs）**双读迁移 + 双写兼容**：迁移只做一次，写的时候旧键继续同步，
- *     这样 overlay.html / mini.js 这些还没改的读取方不会看到两套值。
- *   - `configure(patch)`：一次提交多个字段（store 的唯一写入口）。
+ * v3（XShell 固定配置）：
+ *   - XShell 里主题/偏好以 <AppData>/config.json 为唯一真值（xshell/docs/应用配置规范.md）：
+ *     主题写标准 `theme`（mode/skin/customAccent/density/motion），其余偏好写 `app`；
+ *     写回走 XPlayerConfig（读最新 → 只改自己动的字段 → 写回），不抹掉未知字段；
+ *   - 旧 `xplayer.prefs` / 旧散键 / `xplayer.mini.prefs` 只读一次，合并进 config 后删除，
+ *     之后壳内不再双写 localStorage（浏览器模式继续保持 localStorage，不迁移）；
+ *   - 读初值用壳在文档开始时同步注入的 `window.__XSHELL__.config`，首屏不闪。
+ *
+ * 浏览器/无注入（或旧缓存里没有 config.js）时行为与 v2 完全一致。
  *
  * 用法：
  *   XPlayerPrefs.get()               → { theme, skin }（老接口，保持不变）
@@ -45,6 +48,16 @@
   var MINI_MODES = { bar: 1, player: 1, "player-list": 1 };
   var MINI_VIZ = { bars: 1, wave: 1 };
 
+  /* 标准 config 的 theme 枚举（规范 §3）。customAccent 单独处理。 */
+  var STD_MODES = { dark: 1, light: 1, system: 1 };
+  var STD_SKINS = { amber: 1, jade: 1, azure: 1, violet: 1, crimson: 1, slate: 1, custom: 1 };
+  var STD_DENSITIES = { compact: 1, default: 1, comfortable: 1 };
+  var STD_MOTIONS = { full: 1, subtle: 1, reduced: 1, none: 1 };
+  var ACCENT_RE = /^#[0-9a-fA-F]{6}$/;
+
+  /* 进 config.app 的 XPlayer 私有偏好（schema 是 App 内部版本号，规范 §2 允许放 app） */
+  var APP_FIELDS = ["schema", "desktopLyric", "overlayFontSize", "overlayStyle", "downloadPlaylist", "searchSort", "mainSize", "mini"];
+
   var DEFAULT = {
     schema: SCHEMA,
     theme: "dark",
@@ -59,12 +72,29 @@
     mini: { mode: "player", pin: false, viz: "bars" }
   };
 
+  var CFG = global.XPlayerConfig || null;
+  var SHELL = !!(CFG && typeof CFG.isShell === "function" && CFG.isShell());
+
   var prefs = null;
   var storedBase = null;      // URL 覆盖前的落盘值（避免把 ?theme= 写进存储）
   var urlOverride = null;     // { theme?, skin? }
   var userSet = {};           // 用户显式 configure 过的字段（覆盖 URL 临时值）
   var subscribers = [];
   var channel = null;
+
+  function isObj(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v);
+  }
+  function has(obj, key) {
+    return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
+  }
+  function clone(v) {
+    if (v === undefined) return undefined;
+    try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
+  }
+  function warn(msg, err) {
+    if (global.console) global.console.warn("[prefs] " + msg, err || "");
+  }
 
   function clampSize(n) {
     var v = Number(n);
@@ -178,6 +208,27 @@
     return null;
   }
 
+  function hasLegacyKeys() {
+    try {
+      if (global.localStorage.getItem(KEY) != null) return true;
+      if (global.localStorage.getItem(LEGACY_KEY) != null) return true;
+      for (var i = 0; i < LEGACY_MAP.length; i += 1) {
+        if (global.localStorage.getItem(LEGACY_MAP[i].key) != null) return true;
+      }
+    } catch (e) { /* 隐私模式 */ }
+    return false;
+  }
+
+  function clearLegacyKeys() {
+    try {
+      global.localStorage.removeItem(KEY);
+      global.localStorage.removeItem(LEGACY_KEY);
+      for (var i = 0; i < LEGACY_MAP.length; i += 1) {
+        global.localStorage.removeItem(LEGACY_MAP[i].key);
+      }
+    } catch (e) { /* 忽略 */ }
+  }
+
   function readQuery() {
     try {
       var p = new URLSearchParams(global.location.search);
@@ -186,7 +237,110 @@
     return null;
   }
 
-  /** 落盘：v2 主键 + 旧键双写（兼容还没改的读取方：overlay.html / mini.js / app.js）。 */
+  /* ---------------- 标准 config ↔ XPlayer 偏好 ---------------- */
+
+  function systemTheme() {
+    try {
+      if (global.matchMedia && global.matchMedia("(prefers-color-scheme: light)").matches) return "light";
+    } catch (e) { /* 忽略 */ }
+    return "dark";
+  }
+
+  function modeFromConfig(mode) {
+    if (mode === "dark" || mode === "light") return mode;
+    if (mode === "system") return systemTheme();
+    return null;
+  }
+
+  function skinFromConfig(skin) {
+    return SKINS[skin] ? skin : null;
+  }
+
+  function densityFromConfig(d) {
+    if (d === "compact" || d === "comfortable") return d;
+    if (d === "default") return "comfortable";   // 标准默认值 ↔ XPlayer 舒适
+    return null;
+  }
+
+  /**
+   * 合并两份来源：config.json 为准（字段存在即用），旧 localStorage 只补 config 缺的字段。
+   * 这样「已有 config」不会因为残留旧键把用户改过的值盖回去。
+   */
+  function prefsFromConfig(raw, legacy) {
+    var out = {};
+    var theme = isObj(raw) && isObj(raw.theme) ? raw.theme : null;
+    var app = isObj(raw) && isObj(raw.app) ? raw.app : null;
+    var leg = isObj(legacy) ? legacy : {};
+
+    if (theme && typeof theme.mode === "string" && theme.mode !== "") {
+      var m = modeFromConfig(theme.mode);
+      if (m) out.theme = m;
+    } else if (leg.theme != null) out.theme = leg.theme;
+
+    if (theme && typeof theme.skin === "string" && theme.skin !== "") {
+      var s = skinFromConfig(theme.skin);
+      if (s) out.skin = s;
+    } else if (leg.skin != null) out.skin = leg.skin;
+
+    if (theme && has(theme, "density") && theme.density != null && theme.density !== "") {
+      var d = densityFromConfig(theme.density);
+      if (d) out.density = d;
+    } else if (leg.density != null) out.density = leg.density;
+
+    APP_FIELDS.forEach(function (f) {
+      if (f === "schema") return;
+      if (app && has(app, f)) out[f] = clone(app[f]);
+      else if (has(leg, f)) out[f] = clone(leg[f]);
+    });
+    return out;
+  }
+
+  /** 保证 config.theme 是标准信封；已有合法值（含 system / slate / custom / default）一律保留。 */
+  function ensureTheme(cfg) {
+    if (!isObj(cfg.theme)) cfg.theme = {};
+    var t = cfg.theme;
+    if (typeof t.mode !== "string" || !STD_MODES[t.mode]) t.mode = prefs.theme;
+    if (typeof t.skin !== "string" || !STD_SKINS[t.skin]) t.skin = prefs.skin;
+    if (typeof t.density !== "string" || !STD_DENSITIES[t.density]) t.density = prefs.density;
+    if (typeof t.motion !== "string" || !STD_MOTIONS[t.motion]) t.motion = "full";
+    if (!has(t, "customAccent")) t.customAccent = null;
+    else if (t.customAccent !== null && !(typeof t.customAccent === "string" && ACCENT_RE.test(t.customAccent))) {
+      t.customAccent = null;
+    }
+  }
+
+  /**
+   * 把当前偏好写回 config.json。
+   * full=true：迁移（写全部 app 字段 + 补齐 theme 缺省）；
+   * full=false：只写 patch 里动到的字段，其余保持文件里的最新值。
+   */
+  function persistShell(full, patch) {
+    if (!SHELL) return Promise.resolve(false);
+    var p = isObj(patch) ? patch : {};
+    return CFG.update(function (raw) {
+      var cfg = raw;
+      ensureTheme(cfg);
+
+      if (full) {
+        // 迁移：theme 缺的已由 ensureTheme 用（合并旧键后的）prefs 补齐，已有标准值不动
+      } else {
+        if (has(p, "theme")) cfg.theme.mode = prefs.theme;
+        if (has(p, "skin")) cfg.theme.skin = prefs.skin;
+        if (has(p, "density")) cfg.theme.density = prefs.density;
+      }
+
+      if (!isObj(cfg.app)) cfg.app = {};
+      APP_FIELDS.forEach(function (f) {
+        if (!full && !has(p, f)) return;
+        // 迁移只补 config 里还没有的字段：文件里已有（或被别的窗口刚改过的）值优先
+        if (full && has(cfg.app, f)) return;
+        cfg.app[f] = clone(prefs[f]);
+      });
+      return true;
+    }).then(function () { return true; });
+  }
+
+  /** 浏览器模式/无注入：v2 主键 + 旧键双写（overlay.html / mini.js / app.js 仍读旧键）。 */
   function persist() {
     var out = Object.assign({}, prefs);
     if (urlOverride) {
@@ -195,8 +349,7 @@
     }
     try { global.localStorage.setItem(KEY, JSON.stringify(out)); } catch (e) { /* 配额/隐私模式 */ }
 
-    // 旧键双写：读方（overlay.html 398-401、mini.js 67、app.js 5942-5946/5186/5197/5070/3077/4836）
-    // 在 Phase 3-5 逐个改读 v2 之前，必须保证它们看到的是同一份值。
+    // 旧键双写：读方（overlay.html、mini.js、app.js）在浏览器模式下继续兼容
     try {
       global.localStorage.setItem("xplayer.overlayFontSize", String(prefs.overlayFontSize));
       global.localStorage.setItem("xplayer.overlayStyle", prefs.overlayStyle);
@@ -257,7 +410,11 @@
     });
     if (same(next, prefs)) return false;
     prefs = next;
-    persist();
+    if (SHELL) {
+      persistShell(false, patch).catch(function (e) { warn("写 config.json 失败", e); });
+    } else {
+      persist();
+    }
     apply();
     notify();
     broadcast();
@@ -283,25 +440,53 @@
         var next = sanitize(msg.prefs, prefs);
         if (same(next, prefs)) return;
         prefs = next;
-        persist();
+        // 壳内：改动方已经写回 config.json，收方只同步内存，绝不回写（避免用旧快照覆盖）
+        if (!SHELL) persist();
         apply();
         notify();
       };
     }
   } catch (e) { channel = null; }
 
-  storedBase = sanitize(readStore(), DEFAULT);
-  prefs = sanitize(storedBase, DEFAULT);
+  var legacyKeysFound = false;
+  if (SHELL) {
+    // 壳内：config.json 注入快照优先；旧 localStorage 只补缺字段，随后一次性迁移并清理
+    var rawConfig = null;
+    try { rawConfig = CFG.initial(); } catch (e) { rawConfig = null; }
+    var legacy = null;
+    try {
+      legacyKeysFound = hasLegacyKeys();
+      if (legacyKeysFound) legacy = readStore();
+    } catch (e) { legacy = null; }
+    storedBase = sanitize(prefsFromConfig(rawConfig, legacy), DEFAULT);
+    prefs = sanitize(storedBase, DEFAULT);
+  } else {
+    storedBase = sanitize(readStore(), DEFAULT);
+    prefs = sanitize(storedBase, DEFAULT);
+  }
+
   var q = readQuery();
   if (q) {
     urlOverride = { theme: q.theme || null, skin: q.skin || null };
     prefs = sanitize({ theme: q.theme || prefs.theme, skin: q.skin || prefs.skin }, prefs); // 临时覆盖，不落盘
   }
-  // 首次加载即把 v2 结构写回（迁移只发生一次；之后就是纯读）
-  try {
-    var existing = global.localStorage.getItem(KEY);
-    if (!existing || safeParse(existing) === null || (safeParse(existing) || {}).schema !== SCHEMA) persist();
-  } catch (e) { /* 忽略 */ }
+
+  if (SHELL) {
+    // 旧键一次性迁移：写成功后才删旧副本；写失败保留旧键，下次启动再试
+    if (legacyKeysFound) {
+      persistShell(true, null).then(function () {
+        clearLegacyKeys();
+      }, function (e) {
+        warn("旧偏好迁移失败（保留 localStorage 旧键，下次重试）", e);
+      });
+    }
+  } else {
+    // 首次加载即把 v2 结构写回（迁移只发生一次；之后就是纯读）
+    try {
+      var existing = global.localStorage.getItem(KEY);
+      if (!existing || safeParse(existing) === null || (safeParse(existing) || {}).schema !== SCHEMA) persist();
+    } catch (e) { /* 忽略 */ }
+  }
   apply();
 
   global.XPlayerPrefs = {

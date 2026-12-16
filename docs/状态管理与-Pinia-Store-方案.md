@@ -791,36 +791,36 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 |---|---|---|---|
 | `repo` / `player` | 7/8 | L1/L0 | 引用 |
 | `UI` / `escapeHtml` / `svgIcon` / `coverBox` / `emptyState` / `formatDuration` / `trackDisplayDuration` / `trackSourceBadge` / `isLossless` | 11-19 | L4 | 渲染别名，Phase 3 随视图 |
-| `toastStack` | 109 | L4 | DOM 节点 → `useToastStore` 渲染 |
+| `toastStack` | 114 | L4 | DOM 节点 → `useToastStore` 渲染 |
 | `menuEl` / `menuState` | 82/83 | L4 | 上下文菜单瞬时态，保持 |
 | `dialogBackdrop` / `dialogBox` / `dialogOnClose` | 196-198 | L4 | 对话框瞬时态 |
-| `app` | 387 | L2+L4 | 逐字段见下 |
-| `LOCKED_TRACK_ID` | 412 | 死代码 | 全仓仅 1 次出现（无读取），Phase 1a 删除 |
-| `activeRefresh` | 614 | L4 | 当前视图刷新钩子，Phase 3 删 |
+| `app` | 392 | L2+L4 | 逐字段见下 |
+| `LOCKED_TRACK_ID` | 417 | 死代码 | 全仓仅 1 次出现（无读取），Phase 1a 删除 |
+| `activeRefresh` | 619 | L4 | 当前视图刷新钩子，Phase 3 删 |
 | `navHistory` / `navPointer` | 771/772 | L2 | → `useUiStore` |
 | `searchInput` / `searchBox` | 904/905 | L4 | DOM 引用 |
-| `searchDebounce` | 1060 | L4 | 定时器（250ms） |
-| `viewHost` | 1170 | L4 | Vue 挂载点（Phase 3） |
-| `currentVirtualList` | 1171 | L4 | 虚拟列表实例 |
+| `searchDebounce` | 1065 | L4 | 定时器（250ms） |
+| `viewHost` | 1175 | L4 | Vue 挂载点（Phase 3） |
+| `currentVirtualList` | 1176 | L4 | 虚拟列表实例 |
 | `DL_KEY` / `DL_PAUSE_KEY` / `dlState` | 2023-2025 | L2 | → `useDownloadsStore` |
-| `dlBatches` | 2448 | L0 | 含回调 → `markRaw` Map |
-| `dlNotifyTimer` | 2521 | L4 | 400ms 节流定时器 |
+| `dlBatches` | 2453 | L0 | 含回调 → `markRaw` Map |
+| `dlNotifyTimer` | 2526 | L4 | 400ms 节流定时器 |
 | `SEARCH_SORT_KEY` / `searchSortValue` | 3077/3078 | L2 | → `usePreferencesStore.searchSort` |
-| `lyricCacheKey` | 4878 | L4 | 渲染缓存 |
-| `STARTUP_KEY` | 4972 | 引导期 | 保留（index.html 内联脚本同读） |
-| `SKIN_LABELS` | 4992 | 常量 | |
-| `PLUGIN_STATUS` | 5238 | 常量 | 状态文案表 |
+| `lyricCacheKey` | 4891 | L4 | 渲染缓存 |
+| `STARTUP_KEY` | 4985 | 引导期 | 保留（index.html 内联脚本同读） |
+| `SKIN_LABELS` | 5005 | 常量 | |
+| `PLUGIN_STATUS` | 5251 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 7070 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 7426 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 7098 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 7454 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 8156 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 5315 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 5595 | L4 | 同上：自动启动去重集合 |
-| `svcList` | 5316 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `mainSizeTimer` | 8184 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 5328 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 5608 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 5329 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
-| `PKG_CATALOG_URL` | 6153 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7867 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `PKG_CATALOG_URL` | 6166 | 常量 | 插件目录地址（验签后使用） |
+| `viewScroll` | 7895 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 
@@ -858,9 +858,12 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 |---|---|---|---|
 | `API_VERSION` / `LOAD_TIMEOUT_MS` / `ID_RE` / `HOST_RE` / `KNOWN_CAPS` | 12-18 | 常量 | |
 | `STATE_KEY` / `CONFIG_KEY` | 14/15 | L1 | 持久化键，保持 |
-| `host` | 24 | L1 | |
+| `SCFG` / `pluginConfigs` / `pluginSecrets` / `pluginEntries` / `storePromise` | — | L1 | 壳内固定配置存储层（config.js）；`enabled`/非敏感配置进 `config.json`，凭据进 `secrets.json`；浏览器模式不启用 |
+| `configLoaded` / `secretsLoaded` | — | L1 | 壳内 `config.json` / `secrets.json` 读取成功标志；失败时拒绝保存，避免覆盖凭据 |
+| `SECRET_TOKENS` | — | L1 | 字段名分词兜底，补 `secret:true` 之外的凭据字段判断 |
+| `host` | 26 | L1 | |
 | `entries` / `defining` / `listeners` / `scanning` | 20-23 | L1 | 扫描瞬态 |
-| `api` | 550 | L1 | 对外 API |
+| `api` | 957 | L1 | 对外 API |
 | `list()` 投影 | 476-504 | L2 | `PluginSummary`（**剔除 `configValues`**） |
 
 ### A.6 `web/js/cache.js`
@@ -885,6 +888,10 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `DENSITIES` / `OVERLAY_STYLES` / `SORTS` / `MINI_MODES` / `MINI_VIZ` | 42-46 | 常量 | sanitize 的枚举白名单 |
 | `storedBase` / `urlOverride` / `userSet` | 63/64/65 | L1 | URL 临时覆盖不落盘（T10） |
 | `configure` / `getAll` / `persist` | 205/186/169 | L2 | 唯一写入口 + v2 落盘 + 旧键双写 |
+| `CFG` / `SHELL` | — | L1 | 固定配置层句柄 + 是否壳内模式；浏览器模式 `SHELL=false` |
+| `STD_MODES` / `STD_SKINS` / `STD_DENSITIES` / `STD_MOTIONS` / `ACCENT_RE` | — | 常量 | 标准 `theme` 枚举校验（规范 §3） |
+| `APP_FIELDS` | — | 常量 | 进 `config.app` 的 XPlayer 私有偏好字段表 |
+| `legacyKeysFound` | — | L1 | 旧 localStorage 键是否存在（一次性迁移后清理） |
 
 ### A.8 `web/js/host.js`
 
@@ -892,9 +899,9 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 |---|---|---|---|
 | `CAPS` | 17 | 常量 | 能力清单 |
 | `shell` / `capIndex` | 24/25 | L1 | 桥对象与能力索引 |
-| `state` | 32 | L2 | → `useHostStore` 只读投影 |
+| `state` | 33 | L2 | → `useHostStore` 只读投影 |
 | `picker`（`state.picker`） | 41 | L1 | 浏览器降级时的目录句柄，`listDir`/`openMedia` 依赖它，**不进 store** |
-| `ready` | 439 | L1 | Promise，保持 |
+| `ready` | 440 | L1 | Promise，保持 |
 
 ### A.9 `web/js/pwa.js`
 
@@ -927,16 +934,16 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `rootEl` / `mwin` / `body` / `coverEl` / `coverChar` / `stageEl` / `artEl` / `artChar` / `ambientEl` / `lyricEl` / `lyricTrackEl` / `stageAlbumEl` / `stageArtistEl` / `chipsEl` / `posEl` / `nextEl` | 98-113 | L4 | DOM 引用 |
 | `titleEl` / `artistEl` / `curEl` / `durEl` / `seekEl` / `volEl` / `cPlay` / `cPrev` / `cNext` / `cShuffle` / `cRepeat` / `cMute` | 114-125 | L4 | DOM 引用 |
 | `btnViz` / `btnTheme` / `btnSkin` / `btnPin` / `btnPop` / `btnSettings` / `btnClose` / `btnList` / `btnLyrics` / `btnLyricsWin` / `mbarNow` / `listBody` / `listCount` / `mlistClose` / `mlistClear` / `toastEl` / `segMode` / `segTheme` / `segSkin` / `btnPopup` / `btnMin` / `btnLib` / `btnFull` | 126-148 | L4 | DOM 引用 |
-| `btnFullWin` | 189 | L4 | DOM 引用（重复 id 兜底） |
-| `toastTimer` | 250 | L4 | |
-| `view` | 263 | **删除** | player 状态副本 → 读 `usePlayerStore`/`useLiveProgress` |
+| `btnFullWin` | 199 | L4 | DOM 引用（重复 id 兜底） |
+| `toastTimer` | 266 | L4 | |
+| `view` | 279 | **删除** | player 状态副本 → 读 `usePlayerStore`/`useLiveProgress` |
 | `currentTrackId` / `queueSig` | 265/266 | L4 | 渲染签名 |
-| `applyState` | 287 | **删除** | 由 store 订阅取代 |
+| `applyState` | 303 | **删除** | 由 store 订阅取代 |
 | `trackSig` / `lyricKey` / `lyricLines` / `lyricSynced` / `lyricCur` | 331-335 | L4 | 歌词渲染态 |
-| `QUEUE_RENDER_CAP` | 575 | 常量 | 200 |
-| `Viz` | 861 | L4 | 频谱可视化（内部 15 个变量见附录 D） |
-| `sizeRequest` | 1290 | L4 | 窗口尺寸请求去重 |
-| `vizStarted` | 1615 | L4 | |
+| `QUEUE_RENDER_CAP` | 591 | 常量 | 200 |
+| `Viz` | 877 | L4 | 频谱可视化（内部 15 个变量见附录 D） |
+| `sizeRequest` | 1306 | L4 | 窗口尺寸请求去重 |
+| `vizStarted` | 1631 | L4 | |
 
 ### A.12 `web/js/ui.js` / `web/js/sw-register.js`
 
@@ -954,6 +961,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `html` | index:13 | 引导期 | 启动视图判定；同作用域还有 `q` / `mode` / `last` / `wantMini`（[index.html:12-36](../web/index.html#L12-L36)） |
 | `root` / `linePrev` / `lineCurrent` / `lineTr` / `toolbar` / `fontLabel` | overlay:373-378 | L4 | 歌词窗 DOM 引用；`showSkeleton` 会整体替换 `linePrev`/`lineCurrent`/`lineTr` |
 | `savedFont` / `savedStyle` | overlay:398/400 | L4 | 旧偏好键的直读结果（迁移时同步改） |
+| `cfgApp` | overlay:357 | L4 | 壳内注入 config 的 `app` 快照（`overlayFontSize`/`overlayStyle` 初值） |
 
 ---
 
@@ -1008,6 +1016,21 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `MiniHarness` | 1327 | L4 | 迷你视图档位台（Phase 5 第五块：接管 `#harness`，仅 XShell 调试台可见；档位/主题/换皮 + 入口按钮） |
 | app / show / hide | 190-205 | L4 | 挂载与显示切换；`__XPLAYER_VUE__` 供 app.js 反向调用 |
 
+### A.16 `web/js/config.js`（M3 新增）
+
+| 标识 | 行 | 归属 | 说明 |
+|---|---|---|---|
+| `CONFIG_FILE` / `SECRETS_FILE` / `SCHEMA_VERSION` | — | 常量 | 固定文件 `config.json` / `secrets.json` 与信封版本 |
+| `queues` / `grantPromise` | — | 瞬态 | 按文件串行写队列（读最新→改→写）+ own 授权缓存 |
+| `XPlayerConfig` | — | window 全局 | 固定配置读写 API（`isShell/initial/read/update/readJson/updateJson`） |
+
+### A.17 `web/js/plugin-data.js`（M3 新增）
+
+| 标识 | 行 | 归属 | 说明 |
+|---|---|---|---|
+| `PREFIX` / `STORAGE_FILE` / `DECL_FILE` | — | 常量 | `ctx.storage` 的 localStorage 前缀与 `plugin-data/<id>/` 下的文件名 |
+| `XPlayerPluginData` | — | window 全局 | 插件数据镜像 API（`enabled/prepare/mirror`）；壳内把 localStorage 值镜像到文件 |
+
 ---
 
 ## 附录 B：持久化键表（全量 26 个）
@@ -1027,8 +1050,8 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `xplayer.libGrant` | library.js | library.js、app.js | L1 | 保留 |
 | `xplayer.cache.index` | cache.js | cache.js | L1 | 保留 |
 | `xplayer.library.media.index` | cache.js | cache.js | L1 | 保留 |
-| `xplayer.plugins.state` | plugins.js | plugins.js | L1 | 保留 |
-| `xplayer.plugins.config.<id>` | plugins.js | plugins.js | L1 | **保留且禁止入 store**（值是"默认 ⊕ 保存"，见 T14） |
+| `xplayer.plugins.state` | plugins.js | plugins.js | L1 | 保留（壳内只剩 `fingerprint`/`lastError` 等派生状态；`enabled` 进 `config.json`，见插件系统设计方案 §6） |
+| `xplayer.plugins.config.<id>` | plugins.js | plugins.js | L1 | 浏览器模式保留且禁止入 store（值是"默认 ⊕ 保存"，见 T14）；壳内一次性迁移到 `config.json` 的 `plugins.<id>.config`，凭据进 `secrets.json` |
 | `xplayer.downloads.v1` | app.js | app.js | L2 | 经 store 写 |
 | `xplayer.downloads.paused.v1` | app.js | app.js | L2 | 经 store 写 |
 | `xplayer.searchSort` | app.js | app.js | L2 | 并入 prefs v2 |
@@ -1043,6 +1066,13 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `xplayer:reload-for:<id>`（sessionStorage） | pwa.js | pwa.js | L0 | 保留 |
 
 > 另有 **CacheStorage** 两个名字（不是 localStorage）：`xplayer-shell-<VERSION>`、`xplayer-static-<VERSION>`（[sw.js:22-23](../web/sw.js#L22-L23)），归 SW 所有，store 不碰；引入 vendor 后 `CORE` 清单要同步扩。
+>
+> 壳内（XShell 注入 `window.__XSHELL__.config` 时）`XPlayerPrefs` 的真值是
+> `<DataRoot>/apps/<app_id>/data/config.json`（主题进 `theme`，其余进 `app`，
+> 见 xshell/docs/应用配置规范.md）；上表里的 `xplayer.prefs` / 旧散键只在浏览器模式继续使用，
+> 壳内首次加载时一次性迁移并删除。`web/js/config.js` 是两者共同的固定文件读写层。
+> 同源主窗/浮层共用 `config.json` 时，`config.js` 会在浏览器支持 Web Locks 时跨窗口串行
+> “读最新 → 改 → 写回”；`secrets.json` 读失败/损坏时保留旧内存值并拒绝保存（不当成空覆盖）。
 
 ---
 
@@ -1164,6 +1194,8 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `XPlayerLibrary` | [library.js:890](../web/js/library.js#L890) | app / mini | L1 |
 | `XPlayerLyric` | [lyric.js:129](../web/js/lyric.js#L129) | app / overlay / mini | L1 |
 | `XPlayerPrefs` | [prefs.js:134](../web/js/prefs.js#L134) | app / mini | L2（store 代理后仍保留 DOM 应用） |
+| `XPlayerConfig` | [config.js](../web/js/config.js) | prefs / plugins / overlay | L1（固定配置固定文件读写层） |
+| `XPlayerPluginData` | [plugin-data.js](../web/js/plugin-data.js) | plugins / sources | L1（插件数据镜像与 backup.data 声明） |
 | `XPlayerPWA` | [pwa.js:494](../web/js/pwa.js#L494) | app | L2（store 代理） |
 | `XPlayerApp` | [app.js:5018](../web/js/app.js#L5018) | mini.js（只转调） | L4（Phase 3 缩到 `setView` 等 6 个方法） |
 | `XPlayerMiniView` | [mini.js:1602](../web/js/mini.js#L1602) | app.js | L4 |

@@ -68,11 +68,21 @@
     } catch (e) { /* 忽略 */ }
 
     try {
-      var saved = JSON.parse(localStorage.getItem(LS_KEY) || "null");
-      if (saved && typeof saved === "object") {
-        ["mode", "theme", "skin", "pin", "viz"].forEach(function (k) {
-          if (saved[k] != null) prefs[k] = saved[k];
+      // 迷你偏好在统一偏好里（壳内来自 config.json；旧 localStorage 只作浏览器兜底）
+      var sharedMini = (window.XPlayerPrefs && window.XPlayerPrefs.getAll)
+        ? window.XPlayerPrefs.getAll().mini
+        : null;
+      if (sharedMini) {
+        ["mode", "pin", "viz"].forEach(function (k) {
+          if (sharedMini[k] != null) prefs[k] = sharedMini[k];
         });
+      } else {
+        var saved = JSON.parse(localStorage.getItem(LS_KEY) || "null");
+        if (saved && typeof saved === "object") {
+          ["mode", "theme", "skin", "pin", "viz"].forEach(function (k) {
+            if (saved[k] != null) prefs[k] = saved[k];
+          });
+        }
       }
     } catch (e) { /* localStorage 在 file:// 下可能受限，忽略 */ }
 
@@ -190,6 +200,12 @@
 
     /** 完整界面该占多大：和 app.js 读同一份偏好。 */
     function mainWindowSize() {
+      try {
+        var all = window.XPlayerPrefs && window.XPlayerPrefs.getAll ? window.XPlayerPrefs.getAll() : null;
+        if (all && all.mainSize && all.mainSize.w >= 700 && all.mainSize.h >= 500) {
+          return { w: all.mainSize.w, h: all.mainSize.h };
+        }
+      } catch (e) { /* 忽略 */ }
       try {
         var saved = JSON.parse(localStorage.getItem("xplayer.main.size") || "null");
         if (saved && saved.w >= 700 && saved.h >= 500) return { w: saved.w, h: saved.h };

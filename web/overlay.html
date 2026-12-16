@@ -313,6 +313,7 @@
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M20 8L8 20"></path><path d="M20 14l-6 6"></path></svg>
   </div>
 
+  <script src="js/config.js"></script>
   <script src="js/host.js"></script>
   <!-- 整行歌词的进度估算（lineFill）与主窗/迷你窗共用一份口径 -->
   <script src="js/lyric.js"></script>
@@ -351,10 +352,23 @@
     // 否则锁定后用户无法再点回来（逃生舱只剩壳的 Ctrl+Alt+L）。
     var allowClickThrough = !(window.__XSHELL__ && typeof window.__XSHELL__.call === "function");
 
+    /* 壳内以注入的 config.json（app.overlayFontSize / app.overlayStyle）为准；
+     * 浏览器模式仍读 localStorage。config 缺字段时退回旧键，等主窗完成一次性迁移。 */
+    var cfgApp = null;
     try {
-      var savedFont = parseInt(localStorage.getItem("xplayer.overlayFontSize"), 10);
+      if (window.XPlayerConfig && window.XPlayerConfig.isShell && window.XPlayerConfig.isShell()) {
+        var injected = window.XPlayerConfig.initial();
+        if (injected && injected.app && typeof injected.app === "object") cfgApp = injected.app;
+      }
+    } catch (e) { cfgApp = null; }
+    try {
+      var savedFont = (cfgApp && cfgApp.overlayFontSize != null)
+        ? parseInt(cfgApp.overlayFontSize, 10)
+        : parseInt(localStorage.getItem("xplayer.overlayFontSize"), 10);
       if (savedFont >= 24 && savedFont <= 72) state.fontSize = savedFont;
-      var savedStyle = localStorage.getItem("xplayer.overlayStyle");
+      var savedStyle = (cfgApp && cfgApp.overlayStyle)
+        ? cfgApp.overlayStyle
+        : localStorage.getItem("xplayer.overlayStyle");
       if (savedStyle === "single-line" || savedStyle === "two-line") state.style = savedStyle;
     } catch (e) { /* 忽略 */ }
 
@@ -381,6 +395,16 @@
     }
 
     function persistPrefs() {
+      if (window.XPlayerConfig && window.XPlayerConfig.isShell && window.XPlayerConfig.isShell()) {
+        // 只改自己这两个字段，读最新 config 再写回，不覆盖主窗刚写的插件/偏好
+        window.XPlayerConfig.update(function (cfg) {
+          if (!cfg.app || typeof cfg.app !== "object") cfg.app = {};
+          cfg.app.overlayFontSize = state.fontSize;
+          cfg.app.overlayStyle = state.style;
+          return true;
+        }).catch(function () { /* 写失败保留内存态，不退回旧键双写 */ });
+        return;
+      }
       try {
         localStorage.setItem("xplayer.overlayFontSize", String(state.fontSize));
         localStorage.setItem("xplayer.overlayStyle", state.style);

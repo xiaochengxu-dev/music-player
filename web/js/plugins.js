@@ -17,6 +17,8 @@
   var LOAD_TIMEOUT_MS = 3000;
   var STATE_KEY = "xplayer.plugins.state";   // { id: { enabled, fingerprint, lastError } }
   var CONFIG_KEY = "xplayer.plugins.config."; // per id（M3 会迁到 IndexedDB）
+  var SCFG = global.XPlayerConfig || null;    // 固定配置层（config.js）：壳内写 config.json/secrets.json
+  var SECRETS_FILE = "secrets.json";
   var ID_RE = /^[a-z][a-z0-9_-]{1,31}$/;
   var HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
   var KNOWN_CAPS = ["search", "resolve", "lyric", "cover", "albums", "artists", "playlists"];
@@ -45,6 +47,80 @@
     return h.toString(16);
   }
 
+  /* ---------------- 存储 ----------------
+   * 壳内（有 XPlayerConfig）：
+   *   config.plugins.<id>.enabled  启用意图
+   *   config.plugins.<id>.config   plugin.json config[] 里声明的非敏感字段
+   *   secrets.json.<id>            secret:true / type:"password" 字段（壳不读、不备份）
+   *   localStorage                 只留派生状态（fingerprint / lastError），不进 config
+   * 浏览器模式（无壳）：继续用旧 localStorage 键，行为不变。
+   */
+  var pluginConfigs = Object.create(null);   // id → 非敏感保存值（壳内）
+  var pluginSecrets = Object.create(null);   // id → 凭据字段值（壳内）
+  var pluginEntries = Object.create(null);   // id → 仅记 config.json 是否有条目（enabled）
+  var storePromise = null;
+  var configLoaded = false;
+  var secretsLoaded = false;
+
+  function isShellMode() {
+    return !!(SCFG && typeof SCFG.isShell === "function" && SCFG.isShell());
+  }
+  function isObj(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v);
+  }
+  function hasOwn(obj, key) {
+    return !!obj && Object.prototype.hasOwnProperty.call(obj, key);
+  }
+  function clone(v) {
+    if (v === undefined) return undefined;
+    try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
+  }
+
+  /** plugin.json config[] 的字段是否凭据。 */
+  function isSecretField(field) {
+    return !!(field && (field.secret === true || field.type === "password"));
+  }
+  var SECRET_TOKENS = ["pass", "pwd", "passphrase", "secret", "token", "apikey", "accesskey",
+    "privatekey", "clientsecret", "credential", "credentials", "authorization", "cookie",
+    "session", "auth", "key"];
+  function isSensitiveKeyName(key) {
+    var tokens = String(key == null ? "" : key)
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/[^A-Za-z0-9]+/g, " ")
+      .toLowerCase().split(/\s+/);
+    for (var i = 0; i < tokens.length; i += 1) {
+      if (SECRET_TOKENS.indexOf(tokens[i]) >= 0) return true;
+    }
+    return false;
+  }
+  /** manifest 声明优先；旧配置/字段改名时用字段名做第二层过滤。 */
+  function isSecretKey(meta, key) {
+    return isSecretField(fieldOf(meta, key)) || isSensitiveKeyName(key);
+  }
+  function fieldOf(meta, key) {
+    var list = (meta && Array.isArray(meta.config)) ? meta.config : [];
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i] && list[i].key === key) return list[i];
+    }
+    return null;
+  }
+  /** 按声明把一组配置值拆成「非敏感」与「凭据」两份。 */
+  function splitValues(meta, values) {
+    var pub = {};
+    var sec = {};
+    if (isObj(values)) {
+      Object.keys(values).forEach(function (k) {
+        var v = values[k];
+        if (isSecretKey(meta, k)) {
+          if (v !== undefined && v !== null && v !== "") sec[k] = clone(v);
+        } else {
+          pub[k] = clone(v);
+        }
+      });
+    }
+    return { pub: pub, sec: sec };
+  }
+
   function readState() {
     try { return JSON.parse(global.localStorage.getItem(STATE_KEY) || "{}"); } catch (e) { return {}; }
   }
@@ -53,14 +129,176 @@
   }
   function patchState(id, patch) {
     var s = readState();
-    s[id] = Object.assign({}, s[id] || {}, patch);
+    var cur = Object.assign({}, s[id] || {});
+    patch = patch || {};
+    Object.keys(patch).forEach(function (k) {
+      // 壳内 enabled 归 config.json，localStorage 只留派生状态
+      if (isShellMode() && k === "enabled") return;
+      cur[k] = patch[k];
+    });
+    s[id] = cur;
     writeState(s);
   }
-  function configOf(id) {
-    try { return JSON.parse(global.localStorage.getItem(CONFIG_KEY + id) || "{}"); } catch (e) { return {}; }
+
+  function readLegacyConfig(id) {
+    try {
+      var raw = global.localStorage.getItem(CONFIG_KEY + id);
+      if (raw == null) return { exists: false, invalid: false, values: {} };
+      var v = JSON.parse(raw);
+      return { exists: true, invalid: !isObj(v), values: isObj(v) ? v : {} };
+    } catch (e) {
+      return { exists: true, invalid: true, values: {} };
+    }
   }
-  function saveConfig(id, cfg) {
-    try { global.localStorage.setItem(CONFIG_KEY + id, JSON.stringify(cfg || {})); } catch (e) {}
+
+  function configOf(id) {
+    if (!isShellMode()) {
+      try { return JSON.parse(global.localStorage.getItem(CONFIG_KEY + id) || "{}"); } catch (e) { return {}; }
+    }
+    return Object.assign({}, clone(pluginConfigs[id] || {}), clone(pluginSecrets[id] || {}));
+  }
+
+  function fillStoreFromRaw(raw) {
+    pluginConfigs = Object.create(null);
+    pluginSecrets = Object.create(null);
+    pluginEntries = Object.create(null);
+    var plugins = (raw && isObj(raw.plugins)) ? raw.plugins : {};
+    Object.keys(plugins).forEach(function (id) {
+      var entry = plugins[id];
+      if (!isObj(entry)) return;
+      pluginEntries[id] = { enabled: entry.enabled === true };
+      if (isObj(entry.config)) pluginConfigs[id] = clone(entry.config);
+    });
+  }
+
+  function seedFromInjected() {
+    if (!isShellMode()) return;
+    try { fillStoreFromRaw(SCFG.initial()); } catch (e) { /* 注入缺失按空处理 */ }
+  }
+
+  /** 读固定文件（config.json + secrets.json）；force=true 时重读，迁移失败可安全重试。 */
+  function loadPersistent(force) {
+    if (!isShellMode()) return Promise.resolve();
+    if (storePromise && !force) return storePromise;
+    storePromise = Promise.resolve().then(function () {
+      return SCFG.read().then(function (raw) {
+        configLoaded = true;
+        fillStoreFromRaw(raw);
+        return SCFG.readJson(SECRETS_FILE).then(function (sec) {
+          secretsLoaded = true;
+          pluginSecrets = Object.create(null);
+          if (isObj(sec)) {
+            Object.keys(sec).forEach(function (id) {
+              if (isObj(sec[id])) pluginSecrets[id] = clone(sec[id]);
+            });
+          }
+        }, function (e) {
+          // 读失败/文件损坏时不能按空处理：保留旧缓存并拒绝写入，避免把已有凭据抹掉。
+          secretsLoaded = false;
+          if (global.console) global.console.warn("[plugins] secrets.json 读取失败，暂不覆盖凭据", e);
+        });
+      }, function (e) {
+        configLoaded = false;
+        secretsLoaded = false;
+        if (global.console) global.console.warn("[plugins] 读取 config.json/secrets.json 失败，先用注入快照", e);
+        seedFromInjected();
+      });
+    });
+    return storePromise;
+  }
+  function ensureStore() {
+    return isShellMode() ? loadPersistent(false) : Promise.resolve();
+  }
+
+  function requireWritable(needSecrets) {
+    if (!isShellMode()) return;
+    if (!configLoaded || (needSecrets && !secretsLoaded)) {
+      throw err("EPERM", "无法读取 config.json / secrets.json，暂不保存，避免覆盖旧配置或凭据");
+    }
+  }
+
+  /** 保存单个插件的配置：非敏感写 config.json，凭据写 secrets.json（浏览器模式写旧 localStorage 键）。 */
+  function saveConfig(id, cfg, meta) {
+    if (!isShellMode()) {
+      try { global.localStorage.setItem(CONFIG_KEY + id, JSON.stringify(cfg || {})); } catch (e) {}
+      return Promise.resolve();
+    }
+    try {
+      requireWritable(true);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    var split = splitValues(meta, cfg || {});
+    var nextPub = clone(split.pub);
+    var nextSec = clone(split.sec);
+    return SCFG.update(function (raw) {
+      if (!isObj(raw.plugins)) raw.plugins = {};
+      var entry = isObj(raw.plugins[id]) ? raw.plugins[id] : {};
+      entry.config = clone(nextPub);
+      if (typeof entry.enabled !== "boolean") entry.enabled = false;
+      raw.plugins[id] = entry;
+      return true;
+    }).then(function () {
+      return SCFG.updateJson(SECRETS_FILE, function (all) {
+        if (!isObj(all)) all = {};
+        if (Object.keys(nextSec).length) all[id] = clone(nextSec);
+        else delete all[id];
+        return true;
+      }, { backup: true });
+    }).then(function () {
+      pluginConfigs[id] = nextPub;
+      pluginSecrets[id] = nextSec;
+      if (!pluginEntries[id]) pluginEntries[id] = { enabled: false };
+    });
+  }
+
+  /** 启用状态写 config.plugins.<id>.enabled；浏览器模式仍写 localStorage 旧状态。 */
+  function writeEnabled(id, enabled) {
+    if (!isShellMode()) {
+      patchState(id, { enabled: !!enabled });
+      return Promise.resolve();
+    }
+    try {
+      requireWritable(false);
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    return SCFG.update(function (raw) {
+      if (!isObj(raw.plugins)) raw.plugins = {};
+      var entry = isObj(raw.plugins[id]) ? raw.plugins[id] : {};
+      entry.enabled = !!enabled;
+      raw.plugins[id] = entry;
+      return true;
+    }).then(function () {
+      pluginEntries[id] = { enabled: !!enabled };
+    });
+  }
+
+  /** 删除插件的配置文件条目（config.json 的 plugins.<id> 与 secrets.json 的同名项）。 */
+  function removePersistent(id) {
+    if (isShellMode()) {
+      try {
+        requireWritable(true);
+      } catch (e) {
+        return Promise.reject(e);
+      }
+    }
+    var s = readState();
+    if (s[id]) { delete s[id]; writeState(s); }
+    try { global.localStorage.removeItem(CONFIG_KEY + id); } catch (e2) {}
+    delete pluginEntries[id];
+    delete pluginConfigs[id];
+    if (!isShellMode()) { delete pluginSecrets[id]; return Promise.resolve(); }
+    return SCFG.update(function (raw) {
+      if (isObj(raw.plugins)) delete raw.plugins[id];
+      return true;
+    }).then(function () {
+      delete pluginSecrets[id];
+      return SCFG.updateJson(SECRETS_FILE, function (all) {
+        if (isObj(all)) delete all[id];
+        return true;
+      }, { backup: true });
+    });
   }
 
   /** config[] 里声明的默认值（schema 见 docs/插件系统设计方案.md §3.4）。 */
@@ -405,9 +643,20 @@
 
   /* ---------------- 扫描 ---------------- */
 
-  function scan() {
-    if (scanning) return Promise.resolve(api.list());
-    scanning = true;
+  function legacyCleanupRemoveConfigKey(id) {
+    try { global.localStorage.removeItem(CONFIG_KEY + id); } catch (e) { /* 忽略 */ }
+  }
+  function legacyCleanupRemoveStateEnabled(id) {
+    try {
+      var s = readState();
+      if (!s[id] || !hasOwn(s[id], "enabled")) return;
+      delete s[id].enabled;
+      if (!Object.keys(s[id]).length) delete s[id];
+      writeState(s);
+    } catch (e) { /* 忽略 */ }
+  }
+
+  function scanNow() {
     var found = [];
 
     function addBuiltin() {
@@ -472,10 +721,16 @@
     }
 
     return addBuiltin().then(addPrivate).then(addShared).then(function () {
+      // 固定配置文件 + secrets.json 的读取先于扫描完成：插件初始化必须等密钥加载完成
+      return loadPersistent(true);
+    }).then(function () {
       // 重建注册表（保留未变的 ready 状态）
       var prev = entries;
       entries = Object.create(null);
       var state = readState();
+      var pendingConfig = Object.create(null);
+      var pendingSecrets = Object.create(null);
+      var cleanups = [];
 
       found.forEach(function (f) {
         var e = { id: f.id, origin: f.origin, meta: null, code: f.code || "", status: "discovered", error: "" };
@@ -505,11 +760,76 @@
         e.meta = meta;
         e.fingerprint = fingerprintOf(e);
         var st = state[f.id] || {};
-        e.enabled = !!st.enabled;
-        e.fingerprintChanged = !!(st.fingerprint && st.fingerprint !== e.fingerprint);
-        if (!e.enabled) e.status = "disabled";
-        else if (e.fingerprintChanged) e.status = "need-confirm";
-        else e.status = "pending-load";
+
+        if (!isShellMode()) {
+          /* 浏览器模式：沿用旧 localStorage 状态（行为不变） */
+          e.enabled = !!st.enabled;
+          e.fingerprintChanged = !!(st.fingerprint && st.fingerprint !== e.fingerprint);
+          if (!e.enabled) e.status = "disabled";
+          else if (e.fingerprintChanged) e.status = "need-confirm";
+          else e.status = "pending-load";
+        } else {
+          /* 壳内：enabled 来自 config.json；旧 localStorage 的 enabled/配置只读一次并迁出。
+           * 派生状态（fingerprint/lastError）继续留在 localStorage，不进 config。 */
+          var legacyCfg = readLegacyConfig(f.id);
+          var entryExists = !!pluginEntries[f.id];
+          var legacyEnabled = typeof st.enabled === "boolean" ? st.enabled : null;
+          var enabled = false;
+          var enabledFromLegacy = false;
+          if (entryExists) enabled = pluginEntries[f.id].enabled === true;
+          else if (legacyEnabled !== null) { enabled = legacyEnabled; enabledFromLegacy = true; }
+
+          var publicCfg = clone(pluginConfigs[f.id] || {});
+          var secretCfg = clone(pluginSecrets[f.id] || {});
+          var cfgChanged = false;
+          var secChanged = false;
+          if (legacyCfg.exists && !legacyCfg.invalid) {
+            Object.keys(legacyCfg.values).forEach(function (k) {
+              var v = legacyCfg.values[k];
+              if (isSecretKey(meta, k)) {
+                // 凭据字段移入 secrets.json；已有值以 secrets.json 为准
+                if (!hasOwn(secretCfg, k) && v !== undefined && v !== null && v !== "") {
+                  secretCfg[k] = clone(v);
+                  secChanged = true;
+                }
+              } else if (!hasOwn(publicCfg, k)) {
+                // 非敏感字段进 config.plugins.<id>.config；已有值以 config.json 为准
+                publicCfg[k] = clone(v);
+                cfgChanged = true;
+              }
+            });
+          }
+          if (legacyCfg.exists && legacyCfg.invalid && global.console) {
+            global.console.warn("[plugins] " + f.id + " 的旧配置不是合法 JSON，保留旧键不迁移");
+          }
+
+          var needEntry = enabledFromLegacy || cfgChanged ||
+            (!entryExists && legacyCfg.exists && !legacyCfg.invalid && Object.keys(publicCfg).length > 0);
+          if (needEntry) {
+            pendingConfig[f.id] = { enabled: enabled, config: publicCfg };
+            pluginEntries[f.id] = { enabled: enabled };
+          }
+          if (secChanged) pendingSecrets[f.id] = secretCfg;
+          pluginConfigs[f.id] = publicCfg;
+          pluginSecrets[f.id] = secretCfg;
+
+          e.enabled = enabled;
+          e.fingerprintChanged = !!(st.fingerprint && st.fingerprint !== e.fingerprint);
+          if (!e.enabled) e.status = "disabled";
+          // enabled 是意图不是信任：本机没有上次确认过的指纹时必须重新确认
+          else if (!st.fingerprint || e.fingerprintChanged) e.status = "need-confirm";
+          else e.status = "pending-load";
+
+          var clean = {
+            id: f.id,
+            configKey: legacyCfg.exists && !legacyCfg.invalid,
+            stateEnabled: legacyEnabled !== null,
+            needConfig: !!pendingConfig[f.id],
+            needSecrets: !!pendingSecrets[f.id]
+          };
+          if (clean.configKey || clean.stateEnabled) cleanups.push(clean);
+        }
+
         // 保留上一次成功加载的实例（同指纹时不必重新执行）
         if (prev[f.id] && prev[f.id].behavior && prev[f.id].fingerprint === e.fingerprint) {
           e.behavior = prev[f.id].behavior;
@@ -530,15 +850,102 @@
         }
       });
 
-      scanning = false;
-      emit();
+      // 一次性迁移：把旧 localStorage 的配置/启用状态写进固定文件
+      var configWrite = Promise.resolve(true);
+      if (isShellMode() && Object.keys(pendingConfig).length) {
+        configWrite = !configLoaded ? Promise.resolve(false) : SCFG.update(function (raw) {
+          if (!isObj(raw.plugins)) raw.plugins = {};
+          Object.keys(pendingConfig).forEach(function (id) {
+            var cur = isObj(raw.plugins[id]) ? raw.plugins[id] : {};
+            var p = pendingConfig[id];
+            if (typeof p.enabled === "boolean") cur.enabled = p.enabled;
+            if (p.config !== undefined) cur.config = clone(p.config);
+            raw.plugins[id] = cur;
+          });
+          return true;
+        }).then(function () { return true; }, function (e) {
+          if (global.console) global.console.warn("[plugins] 迁移插件配置失败（保留旧键，下次重试）", e);
+          return false;
+        });
+      }
+      var secretsWrite = Promise.resolve(true);
+      if (isShellMode() && Object.keys(pendingSecrets).length) {
+        secretsWrite = !secretsLoaded ? Promise.resolve(false) : SCFG.updateJson(SECRETS_FILE, function (all) {
+          if (!isObj(all)) all = {};
+          Object.keys(pendingSecrets).forEach(function (id) {
+            var sec = pendingSecrets[id];
+            if (isObj(sec) && Object.keys(sec).length) all[id] = clone(sec);
+            else delete all[id];
+          });
+          return true;
+        }, { backup: true }).then(function () { return true; }, function (e) {
+          if (global.console) global.console.warn("[plugins] 迁移插件凭据失败（保留旧键，下次重试）", e);
+          return false;
+        });
+      }
 
-      // 已启用且未变化 → 自动加载
-      var jobs = Object.keys(entries).filter(function (id) { return entries[id].status === "pending-load"; });
-      return jobs.reduce(function (p, id) {
-        return p.then(function () { return load(id); });
-      }, Promise.resolve()).then(function () { return api.list(); });
-    }).catch(function (ex) {
+      return Promise.all([configWrite, secretsWrite]).then(function (res) {
+        var cfgOk = res[0];
+        var secOk = res[1];
+        cleanups.forEach(function (c) {
+          if (c.configKey) {
+            var ok = (!c.needConfig || cfgOk) && (!c.needSecrets || secOk);
+            if (ok) legacyCleanupRemoveConfigKey(c.id);
+          }
+          if (c.stateEnabled) {
+            if (!c.needConfig || cfgOk) legacyCleanupRemoveStateEnabled(c.id);
+          }
+        });
+
+        return preparePluginData().then(function () {
+          scanning = false;
+          emit();
+
+          // 已启用且未变化 → 自动加载
+          var jobs = Object.keys(entries).filter(function (id) { return entries[id].status === "pending-load"; });
+          return jobs.reduce(function (p, id) {
+            return p.then(function () { return load(id); });
+          }, Promise.resolve()).then(function () { return api.list(); });
+        });
+      });
+    });
+  }
+
+  function preparePluginData() {
+    var pd = global.XPlayerPluginData;
+    if (!pd || typeof pd.enabled !== "function" || !pd.enabled() ||
+        typeof pd.prepare !== "function") {
+      return Promise.resolve();
+    }
+    return Object.keys(entries).reduce(function (p, id) {
+      return p.then(function () {
+        var meta = entries[id] && entries[id].meta;
+        if (!meta) return null;
+        return pd.prepare(id, meta).catch(function (e) {
+          if (global.console) global.console.warn("[plugins] 准备插件数据失败", id, e);
+        });
+      });
+    }, Promise.resolve());
+  }
+
+  function reportL1Inventory(list) {
+    if (!host || typeof host.has !== "function" || !host.has("plugin.report") ||
+        typeof host.call !== "function") {
+      return Promise.resolve(list);
+    }
+    var items = (list || []).filter(function (p) { return p && p.origin === "builtin"; })
+      .map(function (p) { return { id: p.id, version: p.version || "" }; });
+    return host.call("plugin.report", { plugins: items }).then(function () { return list; },
+      function (e) {
+        if (global.console) global.console.warn("[plugins] 上报 L1 插件清单失败", e);
+        return list;
+      });
+  }
+
+  function scan() {
+    if (scanning) return Promise.resolve(api.list());
+    scanning = true;
+    return scanNow().then(reportL1Inventory).catch(function (ex) {
       scanning = false;
       emit();
       throw ex;
@@ -641,34 +1048,40 @@
         emit();
         return Promise.resolve(e);
       }
-      patchState(id, { enabled: true });
-      e.enabled = true;
-      return load(id);
+      return writeEnabled(id, true).then(function () {
+        // 用户显式启用即确认当前这份插件文件；指纹仍只存本机（派生状态不进 config）
+        patchState(id, { fingerprint: e.fingerprint });
+        e.enabled = true;
+        return load(id);
+      });
     },
 
     /** UI 确认过（首次启用 / 指纹变化）后调用。 */
     confirm: function (id) {
       var e = entries[id];
       if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
-      patchState(id, { enabled: true });
-      e.enabled = true;
-      e.fingerprintChanged = false;
-      return load(id);
+      return writeEnabled(id, true).then(function () {
+        patchState(id, { fingerprint: e.fingerprint });
+        e.enabled = true;
+        e.fingerprintChanged = false;
+        return load(id);
+      });
     },
 
     disable: function (id) {
       var e = entries[id];
       if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
-      patchState(id, { enabled: false });
-      e.enabled = false;
-      e.behavior = null;
-      e.spec = null;
-      e.ctx = null;
-      e.serviceBase = "";
-      if (global.XPlayerSources && global.XPlayerSources.remove) global.XPlayerSources.remove(id);
-      setStatus(id, "disabled");
-      emit();
-      return Promise.resolve(e);
+      return writeEnabled(id, false).then(function () {
+        e.enabled = false;
+        e.behavior = null;
+        e.spec = null;
+        e.ctx = null;
+        e.serviceBase = "";
+        if (global.XPlayerSources && global.XPlayerSources.remove) global.XPlayerSources.remove(id);
+        setStatus(id, "disabled");
+        emit();
+        return e;
+      });
     },
 
     remove: function (id) {
@@ -678,10 +1091,8 @@
       var grant = ownGrantId();
       if (!grant) return Promise.reject(err("EUNSUPPORTED", "没有私有目录授权"));
       return host.call("fs.remove", { dir: grant, rel: "plugins/" + id, recursive: true }).then(function () {
-        var s = readState();
-        delete s[id];
-        writeState(s);
-        try { global.localStorage.removeItem(CONFIG_KEY + id); } catch (err2) {}
+        return removePersistent(id);
+      }).then(function () {
         if (global.XPlayerSources && global.XPlayerSources.remove) global.XPlayerSources.remove(id);
         delete entries[id];
         emit();
@@ -692,29 +1103,33 @@
     configure: function (id, values) {
       var e = entries[id];
       if (!e) return Promise.reject(err("ENOENT", "没有这个插件"));
-      var before = JSON.stringify(configOf(id));
-      saveConfig(id, values || {});
-      var changed = before !== JSON.stringify(configOf(id));
-      // 保存后先确保「配置里的地址」已获主机授权，再决定是否（重新）加载
-      return approveConfigHosts(e.meta, mergedConfig(e.meta)).then(function (r) {
-        if (!r.ok) {
-          setStatus(id, "host-denied", r.reason);
-          emit();
-          return false;
-        }
-        // 运行中的插件 ctx.config 是加载时拍的快照：配置变了必须重载，
-        // 否则界面显示「已保存」但搜索/解析还在用旧地址。
-        // need-confirm / invalid 例外：插件文件变了必须先让用户确认，不能借保存配置绕过。
-        var blocked = e.status === "need-confirm" || e.status === "invalid";
-        var needsReload = !blocked && e.enabled && (changed ||
-          e.status === "need-config" || e.status === "host-denied" || e.status === "pending-load");
-        if (needsReload) {
-          return load(id).then(function () { return true; });
-        }
-        if (e.behavior && e.spec && typeof e.spec.configChanged === "function") {
-          return Promise.resolve(e.spec.configChanged(mergedConfig(e.meta))).then(function () { return true; }, function () { return true; });
-        }
-        return true;
+      // 壳内先等固定文件（含 secrets.json）读完，保存才不会把别的字段抹掉
+      return ensureStore().then(function () {
+        var before = JSON.stringify(configOf(id));
+        return Promise.resolve(saveConfig(id, values || {}, e.meta)).then(function () {
+          var changed = before !== JSON.stringify(configOf(id));
+          // 保存后先确保「配置里的地址」已获主机授权，再决定是否（重新）加载
+          return approveConfigHosts(e.meta, mergedConfig(e.meta)).then(function (r) {
+            if (!r.ok) {
+              setStatus(id, "host-denied", r.reason);
+              emit();
+              return false;
+            }
+            // 运行中的插件 ctx.config 是加载时拍的快照：配置变了必须重载，
+            // 否则界面显示「已保存」但搜索/解析还在用旧地址。
+            // need-confirm / invalid 例外：插件文件变了必须先让用户确认，不能借保存配置绕过。
+            var blocked = e.status === "need-confirm" || e.status === "invalid";
+            var needsReload = !blocked && e.enabled && (changed ||
+              e.status === "need-config" || e.status === "host-denied" || e.status === "pending-load");
+            if (needsReload) {
+              return load(id).then(function () { return true; });
+            }
+            if (e.behavior && e.spec && typeof e.spec.configChanged === "function") {
+              return Promise.resolve(e.spec.configChanged(mergedConfig(e.meta))).then(function () { return true; }, function () { return true; });
+            }
+            return true;
+          });
+        });
       });
     },
 
@@ -741,6 +1156,8 @@
   };
 
   global.XPlayerPlugins = api;
+  // 壳内先用注入快照填一份内存镜像（首屏/早期调用可见），scan 时再以固定文件为准重读
+  seedFromInjected();
 
   // 自启：等宿主握手完成后扫描（不阻塞首屏；失败只记警告）
   // 集成测试可置 window.__XPLAYER_NO_PLUGIN_AUTOINIT__ = true 关掉自动扫描，保证时序确定

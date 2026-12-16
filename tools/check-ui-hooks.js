@@ -192,7 +192,7 @@ check("主题：切视图不闪（head 预加载）", /<head>[\s\S]*js\/prefs\.j
 const indexScripts = Array.from(indexHtml.matchAll(/<script src="([^"]+)"><\/script>/g), (m) => m[1]);
 /* Phase 1a：vendored 运行时与 store 层也纳入装配顺序校验（vendor → store → app → bridge） */
 const RUNTIME_ORDER = [
-  "js/host.js", "js/sources.js", "js/cache.js", "js/plugins.js", "js/lyric.js", "js/library.js",
+  "js/config.js", "js/host.js", "js/sources.js", "js/cache.js", "js/plugins.js", "js/lyric.js", "js/library.js",
   "vendor/vue-3.5.13.global.prod.js", "vendor/pinia-3.0.3.iife.prod.js",
   "js/store/index.js", "js/store/library.js", "js/store/player.js", "js/store/live.js", "js/store/ui.js",
   "js/store/preferences.js", "js/store/sources.js", "js/store/cache.js", "js/store/host.js",

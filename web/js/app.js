@@ -37,7 +37,12 @@
    * prefs 不可用时返回 false，调用点自己退回旧的 localStorage.setItem。 */
   function writePrefs(patch) {
     var P = window.XPlayerPrefs;
-    if (P && typeof P.configure === "function") return P.configure(patch);
+    // configure 的返回值是“是否有变化”，不是“是否已写”；只要 prefs 可用就不要再退回旧键，
+    // 否则同值设置也会在壳内重新制造 legacy key。
+    if (P && typeof P.configure === "function") {
+      P.configure(patch);
+      return true;
+    }
     return false;
   }
 
@@ -3652,7 +3657,15 @@
   function getSearchSort() {
     if (searchSortValue) return searchSortValue;
     var v = "";
-    try { v = localStorage.getItem(SEARCH_SORT_KEY) || ""; } catch (e) { /* 忽略 */ }
+    var fromPrefs = false;
+    // 壳内偏好来自 config.json（XPlayerPrefs），旧 localStorage 键只在浏览器模式兜底
+    try {
+      var all = window.XPlayerPrefs && window.XPlayerPrefs.getAll ? window.XPlayerPrefs.getAll() : null;
+      if (all && all.searchSort) { v = all.searchSort; fromPrefs = true; }
+    } catch (e) { /* 忽略 */ }
+    if (!fromPrefs) {
+      try { v = localStorage.getItem(SEARCH_SORT_KEY) || ""; } catch (e) { /* 忽略 */ }
+    }
     searchSortValue = (v === "duration" || v === "format" || v === "title") ? v : "relevance";
     return searchSortValue;
   }
@@ -6959,14 +6972,29 @@
   function miniWindowSize() {
     var mode = "player";
     try {
-      var saved = JSON.parse(localStorage.getItem("xplayer.mini.prefs") || "null");
-      if (saved && MINI_MODE_SIZE[saved.mode]) mode = saved.mode;
-    } catch (e) { /* 隐私模式下忽略 */ }
+      var all = window.XPlayerPrefs && window.XPlayerPrefs.getAll ? window.XPlayerPrefs.getAll() : null;
+      if (all && all.mini && MINI_MODE_SIZE[all.mini.mode]) mode = all.mini.mode;
+      else {
+        var savedMini = JSON.parse(localStorage.getItem("xplayer.mini.prefs") || "null");
+        if (savedMini && MINI_MODE_SIZE[savedMini.mode]) mode = savedMini.mode;
+      }
+    } catch (e) {
+      try {
+        var saved = JSON.parse(localStorage.getItem("xplayer.mini.prefs") || "null");
+        if (saved && MINI_MODE_SIZE[saved.mode]) mode = saved.mode;
+      } catch (e2) { /* 隐私模式下忽略 */ }
+    }
     return MINI_MODE_SIZE[mode];
   }
 
   /** 完整界面该占多大：记住用户上次把大窗口拖成的大小。 */
   function mainWindowSize() {
+    try {
+      var all = window.XPlayerPrefs && window.XPlayerPrefs.getAll ? window.XPlayerPrefs.getAll() : null;
+      if (all && all.mainSize && all.mainSize.w >= 700 && all.mainSize.h >= 500) {
+        return { w: all.mainSize.w, h: all.mainSize.h };
+      }
+    } catch (e) { /* 忽略 */ }
     try {
       var saved = JSON.parse(localStorage.getItem(MAIN_SIZE_KEY) || "null");
       if (saved && saved.w >= 700 && saved.h >= 500) return { w: saved.w, h: saved.h };
@@ -8202,7 +8230,12 @@
       app.preferences.preloadNext = player.getPreload();
     }
     try {
-      app.preferences.downloadPlaylist = localStorage.getItem("xplayer.download.autoPlaylist.v1") === "1";
+      var bootPrefs = window.XPlayerPrefs && window.XPlayerPrefs.getAll ? window.XPlayerPrefs.getAll() : null;
+      if (bootPrefs && typeof bootPrefs.downloadPlaylist === "boolean") {
+        app.preferences.downloadPlaylist = bootPrefs.downloadPlaylist;
+      } else {
+        app.preferences.downloadPlaylist = localStorage.getItem("xplayer.download.autoPlaylist.v1") === "1";
+      }
     } catch (e) { /* 忽略 */ }
     app.route = parseHash();
     navHistory = [window.location.hash || "#/songs"];
@@ -8241,23 +8274,26 @@
       });
     }
 
-    // 从 localStorage 恢复歌词窗偏好（overlay.html 也读同一份）
-    try {
-      var savedFont = parseInt(localStorage.getItem("xplayer.overlayFontSize"), 10);
-      if (savedFont >= 24 && savedFont <= 72) app.preferences.overlayFontSize = savedFont;
-      var savedStyle = localStorage.getItem("xplayer.overlayStyle");
-      if (savedStyle === "single-line" || savedStyle === "two-line") app.preferences.overlayStyle = savedStyle;
-    } catch (e) { /* 忽略 */ }
-
-    // Phase 2：密度 / 桌面歌词开关从统一偏好恢复（此前两者都不落盘，重启回默认）
+    // 歌词窗偏好与密度 / 桌面歌词开关统一从 XPlayerPrefs 恢复（壳内来自 config.json；浏览器来自 localStorage）
     try {
       var allPrefs = window.XPlayerPrefs && window.XPlayerPrefs.getAll ? window.XPlayerPrefs.getAll() : null;
       if (allPrefs) {
+        if (allPrefs.overlayFontSize >= 24 && allPrefs.overlayFontSize <= 72) {
+          app.preferences.overlayFontSize = allPrefs.overlayFontSize;
+        }
+        if (allPrefs.overlayStyle === "single-line" || allPrefs.overlayStyle === "two-line") {
+          app.preferences.overlayStyle = allPrefs.overlayStyle;
+        }
         if (allPrefs.density) {
           app.density = allPrefs.density;
           app.preferences.density = allPrefs.density;
         }
         app.preferences.desktopLyric = allPrefs.desktopLyric !== false;
+      } else {
+        var savedFont = parseInt(localStorage.getItem("xplayer.overlayFontSize"), 10);
+        if (savedFont >= 24 && savedFont <= 72) app.preferences.overlayFontSize = savedFont;
+        var savedStyle = localStorage.getItem("xplayer.overlayStyle");
+        if (savedStyle === "single-line" || savedStyle === "two-line") app.preferences.overlayStyle = savedStyle;
       }
     } catch (e) { /* 忽略 */ }
 

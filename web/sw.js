@@ -17,7 +17,7 @@
  */
 "use strict";
 
-const VERSION = "v19";
+const VERSION = "v20";
 const CACHE_PREFIX = "xplayer";
 const SHELL_CACHE = CACHE_PREFIX + "-shell-" + VERSION;
 const STATIC_CACHE = CACHE_PREFIX + "-static-" + VERSION;
@@ -54,6 +54,8 @@ const CORE = [
   "./css/app.css",
   "./css/mini.css",
   "./js/mock.js",
+  "./js/config.js",
+  "./js/plugin-data.js",
   "./js/prefs.js",
   "./js/ui.js",
   "./js/library.js",

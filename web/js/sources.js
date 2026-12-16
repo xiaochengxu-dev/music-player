@@ -40,6 +40,24 @@
 
   /* ---------------- 插件上下文 ---------------- */
 
+  function mirrorPluginStorage(id) {
+    var pd = global.XPlayerPluginData;
+    if (!pd || typeof pd.enabled !== "function" || !pd.enabled() ||
+        typeof pd.mirror !== "function") {
+      return;
+    }
+    try {
+      var p = pd.mirror(id);
+      if (p && typeof p.catch === "function") {
+        p.catch(function (e) {
+          if (global.console) global.console.warn("[sources] 镜像插件数据失败", id, e);
+        });
+      }
+    } catch (e) {
+      if (global.console) global.console.warn("[sources] 镜像插件数据失败", id, e);
+    }
+  }
+
   function makeCtx(id) {
     var ns = "xplayer.src." + id + ".";
     return {
@@ -60,9 +78,11 @@
         },
         set: function (k, v) {
           try { global.localStorage.setItem(ns + k, JSON.stringify(v)); } catch (e) {}
+          mirrorPluginStorage(id);
         },
         del: function (k) {
           try { global.localStorage.removeItem(ns + k); } catch (e) {}
+          mirrorPluginStorage(id);
         }
       },
 
