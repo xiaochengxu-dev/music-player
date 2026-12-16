@@ -32,6 +32,67 @@
     return !!(host && typeof host.has === "function" && host.has("net.download"));
   }
 
+  function hasCredentialRequest() {
+    return !!(host && typeof host.has === "function" && host.has("credential.request"));
+  }
+
+  function decodeBase64Text(s) {
+    try {
+      var bin = global.atob ? global.atob(s) : "";
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+      if (global.TextDecoder) return new global.TextDecoder().decode(bytes);
+      return decodeURIComponent(Array.prototype.map.call(bytes, function (b) {
+        return "%" + (b < 16 ? "0" : "") + b.toString(16);
+      }).join(""));
+    } catch (e) {
+      return "";
+    }
+  }
+
+  /** 把 URL/headers/body 里命中的 token 交给壳替换；没有 token 返回 null。 */
+  function credentialRequestArgs(id, method, url, headers, body, timeoutMs) {
+    var P = global.XPlayerPlugins;
+    if (!hasCredentialRequest() || !P || typeof P.secretReplacements !== "function") return null;
+    var text = String(url || "") + "\n";
+    try { text += JSON.stringify(headers || {}); } catch (e) { text += "{}"; }
+    text += "\n" + (body == null ? "" : String(body));
+    var reps = P.secretReplacements(id, text);
+    var keys = Object.keys(reps);
+    if (!keys.length) return null;
+    var args = {
+      id: reps[keys[0]].id,
+      method: method,
+      url: url,
+      headers: headers || {},
+      replace: reps,
+      timeoutMs: Math.min(timeoutMs || 10000, 30000)
+    };
+    if (body != null) args.body = String(body);
+    return args;
+  }
+
+  function proxyMediaUrl(id, url, mime) {
+    var P = global.XPlayerPlugins;
+    if (!P || typeof P.mediaUrl !== "function") return Promise.resolve(url);
+    return P.mediaUrl(id, url, mime);
+  }
+
+  function proxyCover(source, url) {
+    if (!url) return Promise.resolve(url);
+    return proxyMediaUrl(source, url, "image/jpeg").catch(function () { return url; });
+  }
+
+  function proxyCoverList(list) {
+    return Promise.all((list || []).map(function (item) {
+      if (!item || !item.coverUrl) return Promise.resolve(item);
+      return proxyCover(item.source, item.coverUrl).then(function (url) {
+        item.coverUrl = url;
+        return item;
+      });
+    }));
+  }
+
   /** 已批准的私有主机（sys.info.net_hosts）。 */
   function approvedHosts() {
     var info = host && host.state && host.state.info;
@@ -91,6 +152,20 @@
         opts = opts || {};
         var headers = opts.headers || {};
         var method = opts.method || "GET";
+        if (hasNet()) {
+          var credArgs = credentialRequestArgs(id, method, url, headers,
+            opts.body == null ? null : opts.body, opts.timeoutMs);
+          if (credArgs) {
+            return host.call("credential.request", credArgs).then(function (r) {
+              return {
+                status: r && r.status,
+                headers: (r && r.headers) || {},
+                body: decodeBase64Text((r && r.body) || ""),
+                via: "shell-credential"
+              };
+            });
+          }
+        }
         if (hasNet()) {
           var args = {
             url: url,
@@ -315,7 +390,18 @@
         out.playlists = out.playlists.concat(r.data.playlists);
         if (r.error) out.errors.push(r.error);
       });
-      return out;
+      return Promise.all([
+        proxyCoverList(out.tracks),
+        proxyCoverList(out.albums),
+        proxyCoverList(out.artists),
+        proxyCoverList(out.playlists)
+      ]).then(function (groups) {
+        out.tracks = groups[0];
+        out.albums = groups[1];
+        out.artists = groups[2];
+        out.playlists = groups[3];
+        return out;
+      });
     });
   }
 
@@ -330,20 +416,24 @@
     if (typeof adapter.resolve === "function") {
       return Promise.resolve(adapter.resolve(track)).then(function (r) {
         if (!r || !r.url) throw makeError("ENOTPLAYABLE", "该曲目没有可用音源");
-        return {
-          url: r.url,
-          mime: r.mime || "audio/mpeg",
-          needsRedirect: !!r.needsRedirect,
-          strategy: r.strategy || "",
-          size: Number(r.size) || 0,
-          bitrate: Number(r.bitrate) || 0,
-          previewOnly: !!r.previewOnly,
-          expiresAt: r.expiresInMs ? Date.now() + r.expiresInMs : 0
-        };
+        return proxyMediaUrl(id, r.url, r.mime || "audio/mpeg").then(function (url) {
+          return {
+            url: url,
+            mime: r.mime || "audio/mpeg",
+            needsRedirect: !!r.needsRedirect,
+            strategy: r.strategy || "",
+            size: Number(r.size) || 0,
+            bitrate: Number(r.bitrate) || 0,
+            previewOnly: !!r.previewOnly,
+            expiresAt: r.expiresInMs ? Date.now() + r.expiresInMs : 0
+          };
+        });
       });
     }
     if (typeof adapter.streamUrl === "function") {
-      return Promise.resolve({ url: adapter.streamUrl(track), mime: "audio/mpeg", needsRedirect: true });
+      return proxyMediaUrl(id, adapter.streamUrl(track), "audio/mpeg").then(function (url) {
+        return { url: url, mime: "audio/mpeg", needsRedirect: true };
+      });
     }
     return Promise.reject(makeError("EUNSUPPORTED", "该音源没有实现 resolve"));
   }
@@ -530,7 +620,7 @@
         });
       });
       return out;
-    });
+    }).then(proxyCoverList);
   }
 
   function listArtists(opts) {
@@ -544,7 +634,7 @@
         });
       });
       return out;
-    });
+    }).then(proxyCoverList);
   }
 
   function listPlaylists(opts) {
@@ -558,7 +648,7 @@
         });
       });
       return out;
-    });
+    }).then(proxyCoverList);
   }
 
   /** 取一个源上的专辑/歌单/艺术家详情，统一返回 { info, tracks, page, total, hasMore } */
@@ -579,13 +669,19 @@
         var tracks = (res.tracks || []).map(function (t) {
           return normalize(t, source, entries[source] ? entries[source].name : source);
         });
-        return {
-          info: res.info || res.album || res.playlist || res.artist || {},
-          tracks: tracks,
-          page: Number(res.page) || 1,
-          total: Number(res.total) || 0,
-          hasMore: !!res.hasMore
-        };
+        var info = res.info || res.album || res.playlist || res.artist || {};
+        var infoCover = info && info.coverUrl
+          ? proxyCover(source, info.coverUrl).then(function (u) { info.coverUrl = u; })
+          : Promise.resolve();
+        return Promise.all([infoCover, proxyCoverList(tracks)]).then(function (all) {
+          return {
+            info: info,
+            tracks: all[1],
+            page: Number(res.page) || 1,
+            total: Number(res.total) || 0,
+            hasMore: !!res.hasMore
+          };
+        });
       });
   }
 

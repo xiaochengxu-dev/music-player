@@ -811,16 +811,16 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `SKIN_LABELS` | 5005 | 常量 | |
 | `PLUGIN_STATUS` | 5251 | 常量 | 状态文案表 |
 | `MINI_MODE_SIZE` / `MAIN_SIZE_KEY` / `MAIN_SIZE_DEFAULT` | 4831-4836 | 常量+L2 | `mainSize` → `usePreferencesStore` |
-| `LYRIC_HOTKEY` | 7098 | 常量 | `Ctrl+Alt+O` |
-| `wizardStep` | 7454 | L4 | 向导步骤 |
+| `LYRIC_HOTKEY` | 7108 | 常量 | `Ctrl+Alt+O` |
+| `wizardStep` | 7464 | L4 | 向导步骤 |
 | `playbarSig` / `queueSig` | 5323/5324 | L4 | 渲染签名缓存 |
-| `mainSizeTimer` | 8184 | L4 | 500ms 防抖定时器 |
-| `svcCache` | 5328 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
-| `svcAutoTried` | 5608 | L4 | 同上：自动启动去重集合 |
-| `svcList` | 5329 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
+| `mainSizeTimer` | 8194 | L4 | 500ms 防抖定时器 |
+| `svcCache` | 5349 | L4 | **v0.4 本地扩展**（并发开发中）：`service.id → {installed,running}` 的会话缓存，Phase 2 评估是否进 `useSourcesStore` |
+| `svcAutoTried` | 5629 | L4 | 同上：自动启动去重集合 |
+| `svcList` | 5350 | L1 | manifest 声明的托管服务清单（`{loaded,items}`），首屏前拉一次 |
 | `svcGuard` / `svcGuardTimer` / `SVC_RETRY_MAX` / `SVC_RETRY_DELAYS` | 4793-4796 | L0 | 引擎守护：崩溃退避重启（5s/20s/60s，最多 3 次），宿主侧调度，不进 store |
-| `PKG_CATALOG_URL` | 6166 | 常量 | 插件目录地址（验签后使用） |
-| `viewScroll` | 7895 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
+| `PKG_CATALOG_URL` | 6187 | 常量 | 插件目录地址（验签后使用） |
+| `viewScroll` | 7905 | L4 | 各视图离开时的滚动位置（`name\|id\|q\|kind\|type` 为键）：详情「返回」/搜索 ⇄「查看全部」回到原处，页内重渲染不跳顶 |
 | `xplayer.pkg.checked`（sessionStorage） | 5511/5512 | 引导期 | 每个会话只静默检查一次目录更新 |
 | `playlists`（返回深拷贝） | 683-692 | L1 | `repo.getPlaylists()` 每次返回 `trackIds.slice()`，**UI 拿到的是快照**，改不动真值——store 化时必须让 action 走写接口而不是改返回值 |
 
@@ -858,12 +858,14 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 |---|---|---|---|
 | `API_VERSION` / `LOAD_TIMEOUT_MS` / `ID_RE` / `HOST_RE` / `KNOWN_CAPS` | 12-18 | 常量 | |
 | `STATE_KEY` / `CONFIG_KEY` | 14/15 | L1 | 持久化键，保持 |
-| `SCFG` / `pluginConfigs` / `pluginSecrets` / `pluginEntries` / `storePromise` | — | L1 | 壳内固定配置存储层（config.js）；`enabled`/非敏感配置进 `config.json`，凭据进 `secrets.json`；浏览器模式不启用 |
-| `configLoaded` / `secretsLoaded` | — | L1 | 壳内 `config.json` / `secrets.json` 读取成功标志；失败时拒绝保存，避免覆盖凭据 |
+| `SCFG` / `pluginConfigs` / `pluginSecrets` / `pluginEntries` / `storePromise` | — | L1 | 壳内固定配置存储层（config.js）；`enabled`/非敏感配置进 `config.json`，密钥值由壳凭据管理，插件配置只拿 token；浏览器模式不启用 |
+| `SECRET_TOKEN_PREFIX` | 22 | L1 | 壳托管密钥占位符前缀（`__XSHELL_CRED_`） |
+| `configLoaded` / `secretsLoaded` | — | L1 | 壳内 `config.json` / `secrets.json`（或壳凭据元数据）读取成功标志；失败时拒绝保存，避免覆盖凭据 |
 | `SECRET_TOKENS` | — | L1 | 字段名分词兜底，补 `secret:true` 之外的凭据字段判断 |
-| `host` | 26 | L1 | |
+| `shellSecretMode` / `mediaCache` | 65/66 | L1 | 是否由壳保管密钥；媒体代理 URL 的内存缓存（只存无密 URL） |
+| `host` | 27 | L1 | |
 | `entries` / `defining` / `listeners` / `scanning` | 20-23 | L1 | 扫描瞬态 |
-| `api` | 957 | L1 | 对外 API |
+| `api` | 1174 | L1 | 对外 API |
 | `list()` 投影 | 476-504 | L2 | `PluginSummary`（**剔除 `configValues`**） |
 
 ### A.6 `web/js/cache.js`
@@ -1051,7 +1053,7 @@ node tools/check-store-coverage.js --require-store # Phase 1a 起：store 目录
 | `xplayer.cache.index` | cache.js | cache.js | L1 | 保留 |
 | `xplayer.library.media.index` | cache.js | cache.js | L1 | 保留 |
 | `xplayer.plugins.state` | plugins.js | plugins.js | L1 | 保留（壳内只剩 `fingerprint`/`lastError` 等派生状态；`enabled` 进 `config.json`，见插件系统设计方案 §6） |
-| `xplayer.plugins.config.<id>` | plugins.js | plugins.js | L1 | 浏览器模式保留且禁止入 store（值是"默认 ⊕ 保存"，见 T14）；壳内一次性迁移到 `config.json` 的 `plugins.<id>.config`，凭据进 `secrets.json` |
+| `xplayer.plugins.config.<id>` | plugins.js | plugins.js | L1 | 浏览器模式保留且禁止入 store（值是"默认 ⊕ 保存"，见 T14）；壳内一次性迁移到 `config.json` 的 `plugins.<id>.config`；新壳凭据进壳凭据管理（配置只留 token），旧壳仍进 `secrets.json` |
 | `xplayer.downloads.v1` | app.js | app.js | L2 | 经 store 写 |
 | `xplayer.downloads.paused.v1` | app.js | app.js | L2 | 经 store 写 |
 | `xplayer.searchSort` | app.js | app.js | L2 | 并入 prefs v2 |

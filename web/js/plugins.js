@@ -19,6 +19,7 @@
   var CONFIG_KEY = "xplayer.plugins.config."; // per id（M3 会迁到 IndexedDB）
   var SCFG = global.XPlayerConfig || null;    // 固定配置层（config.js）：壳内写 config.json/secrets.json
   var SECRETS_FILE = "secrets.json";
+  var SECRET_TOKEN_PREFIX = "__XSHELL_CRED_";
   var ID_RE = /^[a-z][a-z0-9_-]{1,31}$/;
   var HOST_RE = /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
   var KNOWN_CAPS = ["search", "resolve", "lyric", "cover", "albums", "artists", "playlists"];
@@ -61,6 +62,8 @@
   var storePromise = null;
   var configLoaded = false;
   var secretsLoaded = false;
+  var shellSecretMode = false;               // 凭据是否由壳保管（插件只拿 token）
+  var mediaCache = Object.create(null);      // pluginId + url → 壳媒体句柄
 
   function isShellMode() {
     return !!(SCFG && typeof SCFG.isShell === "function" && SCFG.isShell());
@@ -74,6 +77,66 @@
   function clone(v) {
     if (v === undefined) return undefined;
     try { return JSON.parse(JSON.stringify(v)); } catch (e) { return v; }
+  }
+
+  function hexOf(s) {
+    var out = "";
+    for (var i = 0; i < s.length; i += 1) {
+      var h = s.charCodeAt(i).toString(16);
+      out += (h.length < 2 ? "0" : "") + h;
+    }
+    return out;
+  }
+  /** 供插件 ctx.config 使用的非敏感占位符；同一插件/字段稳定。 */
+  function secretToken(id, key) {
+    return SECRET_TOKEN_PREFIX + hexOf(String(id)) + "_" + hexOf(String(key)) + "__";
+  }
+  function isSecretToken(v) {
+    return typeof v === "string" && v.indexOf(SECRET_TOKEN_PREFIX) === 0 &&
+      v.slice(-2) === "__";
+  }
+  function credentialIdFor(id) {
+    return "xp-" + id;
+  }
+  function hasShellSecretCaps() {
+    if (!isShellMode() || !host || typeof host.has !== "function") return false;
+    return ["credential.list", "credential.save", "credential.patch", "credential.delete",
+      "credential.request", "media.openUrl"].every(function (cap) { return host.has(cap); });
+  }
+  /** 把只含 token 的配置字段映射成 credential.request 的 replace 参数。 */
+  function secretReplacements(id, text) {
+    var out = Object.create(null);
+    var sec = pluginSecrets[id] || {};
+    Object.keys(sec).forEach(function (key) {
+      var v = sec[key];
+      if (isSecretToken(v) && (!text || String(text).indexOf(v) >= 0)) {
+        out[v] = { id: credentialIdFor(id), field: key };
+      }
+    });
+    return out;
+  }
+
+  /** 把含 token 的 URL 交给壳媒体代理；不含 token 的 URL 原样返回。 */
+  function mediaUrl(id, url, mime) {
+    var text = String(url || "");
+    if (!text) return Promise.resolve("");
+    var reps = secretReplacements(id, text);
+    if (!Object.keys(reps).length) return Promise.resolve(text);
+    if (!host || !host.has("media.openUrl")) {
+      return Promise.reject(err("EUNSUPPORTED", "当前壳不支持媒体凭据代理（需要 XShell 新版本）"));
+    }
+    var key = id + "\n" + text + "\n" + String(mime || "");
+    var hit = mediaCache[key];
+    if (hit && hit.expiresAt > Date.now() + 60 * 1000) return Promise.resolve(hit.url);
+    return host.call("media.openUrl", {
+      url: text,
+      mime: mime || "",
+      replace: reps
+    }).then(function (r) {
+      if (!r || !r.url) throw err("EIO", "媒体代理没有返回地址");
+      mediaCache[key] = { url: r.url, expiresAt: Number(r.expires_at) || 0 };
+      return r.url;
+    });
   }
 
   /** plugin.json config[] 的字段是否凭据。 */
@@ -176,6 +239,112 @@
     try { fillStoreFromRaw(SCFG.initial()); } catch (e) { /* 注入缺失按空处理 */ }
   }
 
+  function legacySecretsFrom(raw) {
+    var out = Object.create(null);
+    if (isObj(raw)) {
+      Object.keys(raw).forEach(function (id) {
+        if (isObj(raw[id])) out[id] = clone(raw[id]);
+      });
+    }
+    return out;
+  }
+
+  function shellTokenMapFrom(credentials) {
+    var out = Object.create(null);
+    (credentials || []).forEach(function (c) {
+      if (!c || typeof c.id !== "string" || c.id.indexOf("xp-") !== 0) return;
+      var id = c.id.slice(3);
+      if (!ID_RE.test(id) || !Array.isArray(c.fields)) return;
+      var obj = Object.create(null);
+      c.fields.forEach(function (f) {
+        if (typeof f === "string" && f) obj[f] = secretToken(id, f);
+      });
+      if (Object.keys(obj).length) out[id] = obj;
+    });
+    return out;
+  }
+
+  /** 把旧 secrets.json 里的字段补进壳凭据；只补壳里还没有的字段，绝不覆盖更新值。 */
+  function migrateLegacySecrets(legacy) {
+    var ids = Object.keys(legacy || {});
+    if (!ids.length) return Promise.resolve();
+    return host.call("credential.list", {}).then(function (r) {
+      var metaById = Object.create(null);
+      ((r && r.credentials) || []).forEach(function (c) {
+        if (c && c.id) metaById[c.id] = c;
+      });
+      return ids.reduce(function (p, id) {
+        return p.then(function () {
+          if (!ID_RE.test(id)) throw err("EINVAL", "secrets.json 有非法插件 id：" + id);
+          var vals = legacy[id] || {};
+          var fields = {};
+          Object.keys(vals).forEach(function (key) {
+            var v = vals[key];
+            if (v === undefined || v === null || v === "") return;
+            fields[key] = String(v);
+          });
+          if (!Object.keys(fields).length) return;
+          var credId = credentialIdFor(id);
+          var meta = metaById[credId];
+          if (!meta) {
+            return host.call("credential.save", {
+              id: credId,
+              kind: "plugin",
+              label: ("音匣插件 " + id).slice(0, 100),
+              fields: fields
+            });
+          }
+          var have = Object.create(null);
+          (meta.fields || []).forEach(function (f) { have[f] = true; });
+          var missing = {};
+          Object.keys(fields).forEach(function (key) {
+            if (!have[key]) missing[key] = fields[key];
+          });
+          if (!Object.keys(missing).length) return;
+          return host.call("credential.patch", { id: credId, fields: missing });
+        });
+      }, Promise.resolve());
+    });
+  }
+
+  /**
+   * 壳托管模式：secrets.json 只用来首次迁移；之后插件配置里只放 token。
+   * 任何一步失败都退回旧模式，文件原样保留，不拿空/部分状态覆盖用户凭据。
+   */
+  function loadShellSecrets() {
+    var legacy = null;
+    var readFailed = false;
+    return SCFG.readJson(SECRETS_FILE).then(function (sec) {
+      if (sec !== null && !isObj(sec)) throw err("EINVAL", "secrets.json 不是对象");
+      legacy = sec;
+      return migrateLegacySecrets(legacySecretsFrom(sec)).then(function () {
+        return host.call("credential.list", {});
+      }).then(function (r) {
+        pluginSecrets = shellTokenMapFrom(r && r.credentials);
+        shellSecretMode = true;
+        secretsLoaded = true;
+        if (legacy !== null && Object.keys(legacySecretsFrom(legacy)).length) {
+          return SCFG.updateJson(SECRETS_FILE, function () { return {}; }, { backup: true });
+        }
+      });
+    }, function (e) {
+      readFailed = true;
+      throw e;
+    }).catch(function (e) {
+      shellSecretMode = false;
+      if (!readFailed) {
+        pluginSecrets = legacySecretsFrom(legacy);
+        secretsLoaded = true;
+      } else {
+        pluginSecrets = Object.create(null);
+        secretsLoaded = false;
+      }
+      if (global.console) {
+        global.console.warn("[plugins] 壳凭据迁移失败，暂用 secrets.json", e);
+      }
+    });
+  }
+
   /** 读固定文件（config.json + secrets.json）；force=true 时重读，迁移失败可安全重试。 */
   function loadPersistent(force) {
     if (!isShellMode()) return Promise.resolve();
@@ -184,14 +353,16 @@
       return SCFG.read().then(function (raw) {
         configLoaded = true;
         fillStoreFromRaw(raw);
+        if (hasShellSecretCaps()) return loadShellSecrets();
         return SCFG.readJson(SECRETS_FILE).then(function (sec) {
-          secretsLoaded = true;
-          pluginSecrets = Object.create(null);
-          if (isObj(sec)) {
-            Object.keys(sec).forEach(function (id) {
-              if (isObj(sec[id])) pluginSecrets[id] = clone(sec[id]);
-            });
+          if (sec !== null && !isObj(sec)) {
+            secretsLoaded = false;
+            if (global.console) global.console.warn("[plugins] secrets.json 不是对象，暂不覆盖凭据");
+            return;
           }
+          pluginSecrets = legacySecretsFrom(sec);
+          shellSecretMode = false;
+          secretsLoaded = true;
         }, function (e) {
           // 读失败/文件损坏时不能按空处理：保留旧缓存并拒绝写入，避免把已有凭据抹掉。
           secretsLoaded = false;
@@ -200,6 +371,7 @@
       }, function (e) {
         configLoaded = false;
         secretsLoaded = false;
+        shellSecretMode = false;
         if (global.console) global.console.warn("[plugins] 读取 config.json/secrets.json 失败，先用注入快照", e);
         seedFromInjected();
       });
@@ -217,6 +389,32 @@
     }
   }
 
+  function refreshSecretTokens(id) {
+    return host.call("credential.list", {}).then(function (r) {
+      var tokenMap = shellTokenMapFrom(r && r.credentials);
+      if (tokenMap[id]) pluginSecrets[id] = tokenMap[id];
+      else delete pluginSecrets[id];
+    });
+  }
+
+  /** 只把本次新输入的密钥写进壳；token 代表「保持原值」，不发送也不覆盖。 */
+  function saveSecretValues(id, meta, fields) {
+    if (!Object.keys(fields).length) return refreshSecretTokens(id);
+    var credId = credentialIdFor(id);
+    return host.call("credential.list", {}).then(function (r) {
+      var exists = ((r && r.credentials) || []).some(function (c) {
+        return c && c.id === credId;
+      });
+      if (exists) return host.call("credential.patch", { id: credId, fields: fields });
+      return host.call("credential.save", {
+        id: credId,
+        kind: "plugin",
+        label: ("音匣插件 " + ((meta && meta.name) || id)).slice(0, 100),
+        fields: fields
+      });
+    }).then(function () { return refreshSecretTokens(id); });
+  }
+
   /** 保存单个插件的配置：非敏感写 config.json，凭据写 secrets.json（浏览器模式写旧 localStorage 键）。 */
   function saveConfig(id, cfg, meta) {
     if (!isShellMode()) {
@@ -231,6 +429,14 @@
     var split = splitValues(meta, cfg || {});
     var nextPub = clone(split.pub);
     var nextSec = clone(split.sec);
+    var newSecrets = {};
+    if (shellSecretMode) {
+      Object.keys(nextSec || {}).forEach(function (key) {
+        var v = nextSec[key];
+        if (isSecretToken(v)) return;
+        newSecrets[key] = String(v);
+      });
+    }
     return SCFG.update(function (raw) {
       if (!isObj(raw.plugins)) raw.plugins = {};
       var entry = isObj(raw.plugins[id]) ? raw.plugins[id] : {};
@@ -239,6 +445,10 @@
       raw.plugins[id] = entry;
       return true;
     }).then(function () {
+      if (shellSecretMode) {
+        if (Object.keys(newSecrets).length) return saveSecretValues(id, meta, newSecrets);
+        return refreshSecretTokens(id);
+      }
       return SCFG.updateJson(SECRETS_FILE, function (all) {
         if (!isObj(all)) all = {};
         if (Object.keys(nextSec).length) all[id] = clone(nextSec);
@@ -247,7 +457,7 @@
       }, { backup: true });
     }).then(function () {
       pluginConfigs[id] = nextPub;
-      pluginSecrets[id] = nextSec;
+      if (!shellSecretMode) pluginSecrets[id] = nextSec;
       if (!pluginEntries[id]) pluginEntries[id] = { enabled: false };
     });
   }
@@ -289,15 +499,22 @@
     delete pluginEntries[id];
     delete pluginConfigs[id];
     if (!isShellMode()) { delete pluginSecrets[id]; return Promise.resolve(); }
-    return SCFG.update(function (raw) {
-      if (isObj(raw.plugins)) delete raw.plugins[id];
-      return true;
+    var deleteCred = shellSecretMode
+      ? host.call("credential.delete", { id: credentialIdFor(id) })
+      : Promise.resolve();
+    return deleteCred.then(function () {
+      return SCFG.update(function (raw) {
+        if (isObj(raw.plugins)) delete raw.plugins[id];
+        return true;
+      });
     }).then(function () {
       delete pluginSecrets[id];
       return SCFG.updateJson(SECRETS_FILE, function (all) {
         if (isObj(all)) delete all[id];
         return true;
       }, { backup: true });
+    }).then(function () {
+      return true;
     });
   }
 
@@ -1141,11 +1358,14 @@
       var cfg = mergedConfig(e.meta);
       // 托管模式下地址不在配置里，测试也要用运行时注入的那个
       if (e.serviceBase) cfg.baseUrl = e.serviceBase;
-      return withTimeout(Promise.resolve(e.spec.test(cfg)), 8000)
+      return withTimeout(Promise.resolve(e.spec.test(cfg, e.ctx)), 8000)
         .catch(function (ex) { return { ok: false, message: (ex && ex.message) || String(ex) }; });
     },
 
     configOf: configOf,
+    isSecretToken: isSecretToken,
+    secretReplacements: secretReplacements,
+    mediaUrl: mediaUrl,
     onChange: function (fn) {
       listeners.push(fn);
       return function () {

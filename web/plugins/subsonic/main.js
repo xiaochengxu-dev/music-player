@@ -242,14 +242,14 @@ XPlayerPlugins.define({
   },
 
   /** 设置页「测试」：ping 一下，顺便告诉用户服务器名与版本。 */
-  async test(cfg) {
+  async test(cfg, ctx) {
     try {
       var b = String(cfg.baseUrl || "").trim().replace(/\/+$/, "");
       if (!b) return { ok: false, message: "还没填服务器地址" };
       if (!/\/rest$/i.test(b)) b += "/rest";
       var url = b + "/ping.view?u=" + encodeURIComponent(cfg.user || "") +
         "&p=" + encodeURIComponent(cfg.password || "") + "&v=1.16.1&c=XPlayer&f=json";
-      var data = await ctxJson(url);
+      var data = (ctx && typeof ctx.json === "function") ? await ctx.json(url) : await ctxJson(url);
       var r = data && data["subsonic-response"];
       if (!r) return { ok: false, message: "响应不像 Subsonic（地址可能少了 /rest）" };
       if (String(r.status) !== "ok") {

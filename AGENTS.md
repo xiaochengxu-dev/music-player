@@ -63,7 +63,8 @@ node tools/check-plugins.js      # L1 门禁：unofficial 禁止 / 未授权域�
 | UI 契约/结构门禁 | `node tools/check-ui-hooks.js`（组件唯一实现、单文档多视图契约、只有一个播放引擎、运行时装配顺序、样式作用域、歌词数据源） |
 | 视图切换自检 | 仓库根 `python -m http.server 8790` → 打开 `/test/view-switch-smoke.html` → 「开始自检」，标题变 `done-PASS` 即通过（断言切视图不重建 `<audio>`、currentTime 连续、快捷键分流、歌词 provider） |
 | 插件冒烟 | `node tools/plugin-smoke.js`（假宿主跑加载器 → 搜索 → resolve，末行 `全部通过`） |
-| Subsonic 冒烟 | `node tools/subsonic-smoke.js`（本地假服务器，8 项 ✓ 全过） |
+| Subsonic 冒烟 | `node tools/subsonic-smoke.js`（本地假服务器，全部通过） |
+| 壳托管密钥冒烟 | `node tools/shell-secrets-smoke.js`（mock `credential.*` + `media.openUrl`：迁移、token、代理请求/封面/播放） |
 | 发布 | `git push` 即发布；手动兜底 `powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy-xiaozhai.ps1` |
 
 ## 3. 最容易踩的坑
@@ -72,6 +73,9 @@ node tools/check-plugins.js      # L1 门禁：unofficial 禁止 / 未授权域�
 - **手工发一次可能把线上打回**：以前兜底脚本不注入 build-id，导致自动刷新失效；现在脚本按 webhook 口径注入并线上核对，`-SkipConf` 只跳 nginx reload。
 - **manifest 不声明未授权域名**：`web/manifest.webmanifest` 里出现未授权平台 host 等于公开发布该域名，历史上有过一次修正。
 - **私有源只存壳私有配置**：不进前端包、不进 localStorage 明文、不进日志/截图。
+- **插件密钥的新壳路径**：`secret:true` / `type:"password"` 字段迁到壳凭据，插件配置里只有
+  token；挂接点在 `plugins.js` 的 `loadShellSecrets/saveSecretValues` 与 `sources.js` 的
+  `credentialRequestArgs` / `P.mediaUrl`。不要退回把明文写进 `secrets.json`。
 - **手工发布是「整份 `web/` 工作区」**：`deploy-xiaozhai.ps1` 用 `Copy-Item web/*` 打包、只跑
   `node --check`，**不跑 `check-plugins.js`**。所以发布前自己跑一遍门禁，并确认
   `web/plugins/unofficial/` 不存在——否则本机自用插件会被一起传上线（`git push` 的 webhook 链路走 commit，没有这个问题）。

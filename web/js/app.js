@@ -5284,6 +5284,24 @@
     return list.filter(function (f) { return !f || !f.serviceManaged; });
   }
 
+  function isManagedSecret(v) {
+    var P = window.XPlayerPlugins;
+    return !!(P && typeof P.isSecretToken === "function" && P.isSecretToken(v));
+  }
+
+  /** 读面板表单；壳托管字段留空表示「保持原值」，不要把 token 清掉。 */
+  function readPluginForm(panel, cur) {
+    var merged = Object.assign({}, (cur && cur.configValues) || {});
+    if (!panel) return merged;
+    Array.prototype.forEach.call(panel.querySelectorAll("[data-plg-field]"), function (inp) {
+      var key = inp.getAttribute("data-plg-field");
+      var val = inp.type === "checkbox" ? inp.checked : inp.value;
+      if (isManagedSecret(merged[key]) && val === "") return;
+      merged[key] = val;
+    });
+    return merged;
+  }
+
   function pluginConfigHtml(p) {
     var tpl = userConfigFields(p);
     if (!tpl.length) return "";
@@ -5293,7 +5311,9 @@
       (missing ? "还缺 " + missing + " 项必填" : "已填写") + "</span></div>" +
       '<div class="plg-fields">' +
       tpl.map(function (f) {
-        var val = p.configValues && p.configValues[f.key] != null ? p.configValues[f.key] : "";
+        var raw = p.configValues && p.configValues[f.key] != null ? p.configValues[f.key] : "";
+        var managed = isManagedSecret(raw);
+        var val = managed ? "" : raw;
         var id = "plg-" + p.id + "-" + f.key;
         var input;
         if (f.type === "checkbox") {
@@ -5308,7 +5328,8 @@
         } else {
           input = '<input class="select-input" type="' + (f.type === "password" ? "password" : f.type === "number" ? "number" : "text") +
             '" id="' + id + '" data-plg-field="' + escapeHtml(f.key) + '" value="' + escapeHtml(String(val)) +
-            '" placeholder="' + escapeHtml(f.placeholder || "") + '"' + (f.required ? " required" : "") + ">";
+            '" placeholder="' + escapeHtml(managed ? "已由壳托管；留空不修改" : (f.placeholder || "")) +
+            '"' + (f.required ? " required" : "") + ">";
         }
         return '<label class="plg-field">' +
           '<span class="plg-field-label">' + escapeHtml(f.label || f.key) + (f.required ? " *" : "") + "</span>" +
@@ -6485,15 +6506,8 @@
               var input = panel ? panel.querySelector('[data-plg-field="baseUrl"]') : null;
               if (input) input.value = base;
               // 只改地址，别把已经填好的其它字段（如搜索源）一起覆盖掉
-              var vals = {};
-              if (panel) {
-                Array.prototype.forEach.call(panel.querySelectorAll("[data-plg-field]"), function (inp) {
-                  vals[inp.getAttribute("data-plg-field")] = inp.type === "checkbox" ? inp.checked : inp.value;
-                });
-              }
-              vals.baseUrl = base;
-              // 保留面板上看不到的键（如壳托管的 serviceExe）。
-              var merged = Object.assign({}, (p && p.configValues) || {}, vals);
+              var merged = readPluginForm(panel, p);
+              merged.baseUrl = base;
               return P.configure(id, merged).then(function () {
                 btn.disabled = false;
                 btn.textContent = "自动查找";
@@ -6552,13 +6566,9 @@
         if (act === "save") {
           var panel = box.querySelector('[data-plg-config="' + id + '"]');
           if (!panel) return;
-          var vals = {};
-          Array.prototype.forEach.call(panel.querySelectorAll("[data-plg-field]"), function (inp) {
-            vals[inp.getAttribute("data-plg-field")] = inp.type === "checkbox" ? inp.checked : inp.value;
-          });
-          // 保留面板上看不到的键（如壳托管的 serviceExe），别被一次「保存」抹掉。
           var cur = pluginById(id);
-          var merged = Object.assign({}, (cur && cur.configValues) || {}, vals);
+          // 保留面板上看不到的键（如壳托管的 serviceExe / 密钥 token）。
+          var merged = readPluginForm(panel, cur);
           btn.disabled = true;
           P.configure(id, merged).then(function (ok) {
             toast((ok === false ? "已保存，但主机未授权：" : "已保存：") + (cur ? cur.name : id),
